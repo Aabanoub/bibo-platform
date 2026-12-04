@@ -49,8 +49,10 @@ interface NetworkSnapshot {
   saveData?: boolean;
 }
 
+type ServerRoute = 'auto' | 'cloudflare' | 'evolve';
+
 interface ServerMeta {
-  provider: 'Cloudflare Global Edge' | 'Evolve Edge Fallback';
+  provider: 'Cloudflare Global Edge' | 'Evolve Edge Server';
   colo?: string;
   city?: string;
   country?: string;
@@ -152,6 +154,7 @@ export default function WifiSpeedTestPage() {
   const [jitterMs, setJitterMs] = useState<number>(0);
   const [downloadMbps, setDownloadMbps] = useState<number>(0);
   const [uploadMbps, setUploadMbps] = useState<number>(0);
+  const [serverRoute, setServerRoute] = useState<ServerRoute>('auto');
   const [serverMeta, setServerMeta] = useState<ServerMeta>({ provider: 'Cloudflare Global Edge' });
 
   const [downloadCurve, setDownloadCurve] = useState<number[]>([]);
@@ -254,35 +257,106 @@ export default function WifiSpeedTestPage() {
     } catch {}
   };
 
-  // Probe whether Cloudflare Speed CDN is reachable from the browser (CORS-enabled Anycast)
+  // Race or select optimal edge endpoint (Cloudflare Anycast vs Evolve Edge)
   const detectEndpoint = async (signal: AbortSignal): Promise<{ useCloudflare: boolean; meta: ServerMeta }> => {
-    try {
-      const res = await fetch(`${CF_DOWN_URL}?bytes=0&t=${Date.now()}`, {
+    const probeCloudflare = async (): Promise<{ useCloudflare: boolean; meta: ServerMeta; elapsed: number }> => {
+      const t0 = performance.now();
+      const res = await fetch(`${CF_DOWN_URL}?bytes=262144&t=${Date.now()}`, {
         cache: 'no-store',
         signal,
       });
-      if (res.ok) {
-        const colo = res.headers.get('cf-meta-colo') || undefined;
-        const city = res.headers.get('cf-meta-city') || undefined;
-        const country = res.headers.get('cf-meta-country') || undefined;
-        await res.arrayBuffer();
-        return {
-          useCloudflare: true,
-          meta: {
-            provider: 'Cloudflare Global Edge',
-            colo,
-            city,
-            country,
-          },
-        };
+      if (!res.ok) throw new Error('Cloudflare probe failed');
+      const colo = res.headers.get('cf-meta-colo') || undefined;
+      const city = res.headers.get('cf-meta-city') || undefined;
+      const country = res.headers.get('cf-meta-country') || undefined;
+      await res.arrayBuffer();
+      return {
+        useCloudflare: true,
+        elapsed: performance.now() - t0,
+        meta: {
+          provider: 'Cloudflare Global Edge',
+          colo,
+          city,
+          country,
+        },
+      };
+    };
+
+    const probeEvolve = async (): Promise<{ useCloudflare: boolean; meta: ServerMeta; elapsed: number }> => {
+      const t0 = performance.now();
+      const res = await fetch(`/api/speed?mode=download&size=262144&t=${Date.now()}`, {
+        cache: 'no-store',
+        signal,
+      });
+      if (!res.ok) throw new Error('Evolve probe failed');
+      await res.arrayBuffer();
+      return {
+        useCloudflare: false,
+        elapsed: performance.now() - t0,
+        meta: {
+          provider: 'Evolve Edge Server',
+        },
+      };
+    };
+
+    if (serverRoute === 'evolve') {
+      try {
+        const ev = await probeEvolve();
+        return { useCloudflare: ev.useCloudflare, meta: ev.meta };
+      } catch (err: any) {
+        if (err?.name === 'AbortError') throw err;
+        return { useCloudflare: true, meta: { provider: 'Cloudflare Global Edge' } };
       }
+    }
+
+    if (serverRoute === 'cloudflare') {
+      try {
+        const cf = await probeCloudflare();
+        return { useCloudflare: cf.useCloudflare, meta: cf.meta };
+      } catch (err: any) {
+        if (err?.name === 'AbortError') throw err;
+        return { useCloudflare: false, meta: { provider: 'Evolve Edge Server' } };
+      }
+    }
+
+    // Auto mode: race both probes so whichever route is least throttled by the ISP wins immediately
+    try {
+      const raceController = new AbortController();
+      const onParentAbort = () => raceController.abort();
+      signal.addEventListener('abort', onParentAbort, { once: true });
+
+      const winner = await Promise.any([
+        fetch(`${CF_DOWN_URL}?bytes=262144&t=${Date.now()}`, { cache: 'no-store', signal: raceController.signal }).then(async (res) => {
+          if (!res.ok) throw new Error('CF HTTP error');
+          const colo = res.headers.get('cf-meta-colo') || undefined;
+          const city = res.headers.get('cf-meta-city') || undefined;
+          const country = res.headers.get('cf-meta-country') || undefined;
+          await res.arrayBuffer();
+          return {
+            useCloudflare: true,
+            meta: { provider: 'Cloudflare Global Edge' as const, colo, city, country },
+          };
+        }),
+        fetch(`/api/speed?mode=download&size=262144&t=${Date.now()}`, { cache: 'no-store', signal: raceController.signal }).then(async (res) => {
+          if (!res.ok) throw new Error('Evolve HTTP error');
+          await res.arrayBuffer();
+          return {
+            useCloudflare: false,
+            meta: { provider: 'Evolve Edge Server' as const },
+          };
+        }),
+      ]);
+
+      raceController.abort();
+      signal.removeEventListener('abort', onParentAbort);
+      return winner;
     } catch (err: any) {
-      if (err?.name === 'AbortError') throw err;
+      if (signal.aborted || err?.name === 'AbortError') throw new DOMException('Aborted', 'AbortError');
     }
 
     return {
       useCloudflare: false,
-      meta: { provider: 'Evolve Edge Fallback' },
+      meta: { provider: 'Evolve Edge Server' },
     };
   };
 
@@ -333,11 +407,17 @@ export default function WifiSpeedTestPage() {
     const trimmedAvg =
       sorted.slice(0, trimmedCount).reduce((a, b) => a + b, 0) / trimmedCount;
 
-    let jitterSum = 0;
+    // Filter extreme transient spikes out of jitter so one TCP stall doesn't skew jitter to thousands of ms
+    const diffs: number[] = [];
     for (let i = 1; i < rtts.length; i++) {
-      jitterSum += Math.abs(rtts[i] - rtts[i - 1]);
+      diffs.push(Math.abs(rtts[i] - rtts[i - 1]));
     }
-    const jitter = rtts.length > 1 ? jitterSum / (rtts.length - 1) : 0;
+    diffs.sort((a, b) => a - b);
+    const trimmedDiffCount = Math.max(1, Math.floor(diffs.length * 0.75));
+    const jitter =
+      diffs.length > 0
+        ? diffs.slice(0, trimmedDiffCount).reduce((a, b) => a + b, 0) / trimmedDiffCount
+        : 0;
 
     return {
       avg: Math.round(trimmedAvg * 10) / 10,
@@ -375,12 +455,12 @@ export default function WifiSpeedTestPage() {
         steadyBaseBytes = totalBytes;
       }
 
-      // Compute rolling 1000ms sliding window Mbps for smooth live needle
-      const windowCutoff = now - 1000;
+      // Compute rolling 1200ms sliding window Mbps for smooth live needle
+      const windowCutoff = now - 1200;
       let recentStartBytes = 0;
       let recentStartTime = startTime;
-      for (let i = 0; i < samples.length; i++) {
-        if (samples[i].t >= windowCutoff) {
+      for (let i = samples.length - 1; i >= 0; i--) {
+        if (samples[i].t <= windowCutoff) {
           recentStartBytes = samples[i].bytes;
           recentStartTime = samples[i].t;
           break;
@@ -516,11 +596,11 @@ export default function WifiSpeedTestPage() {
         steadyBaseBytes = totalUploadedBytes;
       }
 
-      const windowCutoff = now - 1000;
+      const windowCutoff = now - 1200;
       let recentStartBytes = 0;
       let recentStartTime = startTime;
-      for (let i = 0; i < samples.length; i++) {
-        if (samples[i].t >= windowCutoff) {
+      for (let i = samples.length - 1; i >= 0; i--) {
+        if (samples[i].t <= windowCutoff) {
           recentStartBytes = samples[i].bytes;
           recentStartTime = samples[i].t;
           break;
@@ -822,7 +902,32 @@ export default function WifiSpeedTestPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Route Selector Pills */}
+          <div className="inline-flex items-center rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-[11px] font-semibold">
+            {(
+              [
+                { id: 'auto', label: 'Auto Best' },
+                { id: 'cloudflare', label: 'Cloudflare' },
+                { id: 'evolve', label: 'Evolve Edge' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={isRunning}
+                onClick={() => setServerRoute(opt.id)}
+                className={`rounded-lg px-2.5 py-1 transition disabled:opacity-50 ${
+                  serverRoute === opt.id
+                    ? 'bg-slate-700 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           {phase === 'complete' && (
             <button
               type="button"
