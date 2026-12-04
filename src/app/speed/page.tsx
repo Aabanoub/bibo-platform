@@ -22,6 +22,7 @@ import {
   Clock,
   Zap,
   AlertCircle,
+  Server,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 
@@ -35,6 +36,7 @@ interface SpeedHistoryEntry {
   jitterMs: number;
   downloadMbps: number;
   uploadMbps: number;
+  serverLabel?: string;
   connectionType?: string;
 }
 
@@ -47,15 +49,25 @@ interface NetworkSnapshot {
   saveData?: boolean;
 }
 
+interface ServerMeta {
+  provider: 'Cloudflare Global Edge' | 'Evolve Edge Fallback';
+  colo?: string;
+  city?: string;
+  country?: string;
+}
+
 const HISTORY_STORAGE_KEY = 'evolve_wifi_speed_history_v1';
-const DOWNLOAD_DURATION_MS = 6500;
-const UPLOAD_DURATION_MS = 6000;
-const WARMUP_TRIM_MS = 600;
+const CF_DOWN_URL = 'https://speed.cloudflare.com/__down';
+const CF_UP_URL = 'https://speed.cloudflare.com/__up';
+
+const DOWNLOAD_DURATION_MS = 9000;
+const UPLOAD_DURATION_MS = 8000;
+const RAMP_UP_TRIM_MS = 1800;
 
 function formatMbps(val: number): string {
   if (!Number.isFinite(val) || val <= 0) return '0.0';
-  if (val >= 100) return val.toFixed(0);
-  if (val >= 10) return val.toFixed(1);
+  if (val >= 100) return val.toFixed(1);
+  if (val >= 10) return val.toFixed(2);
   return val.toFixed(2);
 }
 
@@ -92,38 +104,38 @@ function evaluateReadiness(download: number, upload: number, ping: number, jitte
       : { label: 'SD / Limited', tone: 'amber' as const, detail: 'May buffer on high-resolution streams' };
 
   const gaming =
-    ping > 0 && ping <= 35 && jitter <= 15
+    ping > 0 && ping <= 45 && jitter <= 15
       ? { label: 'Excellent', tone: 'emerald' as const, detail: `${Math.round(ping)} ms ping · Minimal lag` }
-      : ping > 0 && ping <= 75 && jitter <= 30
+      : ping > 0 && ping <= 100 && jitter <= 35
       ? { label: 'Playable', tone: 'blue' as const, detail: `${Math.round(ping)} ms ping · Good for casual play` }
       : { label: 'High Latency', tone: 'amber' as const, detail: `${Math.round(ping)} ms ping · Noticeable delay` };
 
   const videoCalls =
-    download >= 10 && upload >= 5 && ping <= 80
+    download >= 10 && upload >= 3 && ping <= 110
       ? { label: 'Crystal Clear', tone: 'emerald' as const, detail: 'Stable HD Meet, Zoom & screen sharing' }
-      : download >= 3 && upload >= 1.5
+      : download >= 3 && upload >= 0.8
       ? { label: 'Standard', tone: 'blue' as const, detail: 'Good for 1-on-1 calls' }
       : { label: 'Constrained', tone: 'amber' as const, detail: 'Turn off HD video if choppy' };
 
   const cloudSync =
     upload >= 25
       ? { label: 'Very Fast', tone: 'emerald' as const, detail: 'Large backups & media upload quickly' }
-      : upload >= 8
+      : upload >= 5
       ? { label: 'Steady', tone: 'blue' as const, detail: 'Good for docs, photos & git pushes' }
-      : { label: 'Slow Upload', tone: 'amber' as const, detail: 'Large file uploads may take time' };
+      : { label: 'Moderate Upload', tone: 'amber' as const, detail: 'Asymmetric upload typical on broadband' };
 
   return { streaming, gaming, videoCalls, cloudSync };
 }
 
 function getSpeedGrade(download: number, upload: number, ping: number) {
-  if (download >= 100 && upload >= 20 && ping <= 50) {
+  if (download >= 100 && upload >= 15 && ping <= 60) {
     return { title: 'Blazing Fast', badge: 'Excellent WiFi', color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' };
   }
-  if (download >= 40 && upload >= 10 && ping <= 80) {
+  if (download >= 25 && upload >= 3 && ping <= 110) {
     return { title: 'Fast & Stable', badge: 'Great Connection', color: 'text-blue-400 border-blue-500/30 bg-blue-500/10' };
   }
-  if (download >= 15 && upload >= 3) {
-    return { title: 'Moderate', badge: 'Good for Daily Use', color: 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10' };
+  if (download >= 10 && upload >= 0.8) {
+    return { title: 'Solid Everyday WiFi', badge: 'Good Connection', color: 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10' };
   }
   return { title: 'Needs Attention', badge: 'Weak or Congested', color: 'text-amber-400 border-amber-500/30 bg-amber-500/10' };
 }
@@ -140,6 +152,7 @@ export default function WifiSpeedTestPage() {
   const [jitterMs, setJitterMs] = useState<number>(0);
   const [downloadMbps, setDownloadMbps] = useState<number>(0);
   const [uploadMbps, setUploadMbps] = useState<number>(0);
+  const [serverMeta, setServerMeta] = useState<ServerMeta>({ provider: 'Cloudflare Global Edge' });
 
   const [downloadCurve, setDownloadCurve] = useState<number[]>([]);
   const [uploadCurve, setUploadCurve] = useState<number[]>([]);
@@ -241,32 +254,84 @@ export default function WifiSpeedTestPage() {
     } catch {}
   };
 
+  // Probe whether Cloudflare Speed CDN is reachable from the browser (CORS-enabled Anycast)
+  const detectEndpoint = async (signal: AbortSignal): Promise<{ useCloudflare: boolean; meta: ServerMeta }> => {
+    try {
+      const res = await fetch(`${CF_DOWN_URL}?bytes=0&t=${Date.now()}`, {
+        cache: 'no-store',
+        signal,
+      });
+      if (res.ok) {
+        const colo = res.headers.get('cf-meta-colo') || undefined;
+        const city = res.headers.get('cf-meta-city') || undefined;
+        const country = res.headers.get('cf-meta-country') || undefined;
+        await res.arrayBuffer();
+        return {
+          useCloudflare: true,
+          meta: {
+            provider: 'Cloudflare Global Edge',
+            colo,
+            city,
+            country,
+          },
+        };
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+    }
+
+    return {
+      useCloudflare: false,
+      meta: { provider: 'Evolve Edge Fallback' },
+    };
+  };
+
   // Phase 1: Ping & Jitter
-  const measurePing = async (signal: AbortSignal): Promise<{ avg: number; min: number; jitter: number }> => {
-    // Warmup ping (absorbs initial DNS / TLS connection cost)
-    await fetch(`/api/speed?mode=ping&w=1&t=${Date.now()}`, {
-      cache: 'no-store',
-      signal,
-    });
+  const measurePing = async (
+    signal: AbortSignal,
+    useCloudflare: boolean
+  ): Promise<{ avg: number; min: number; jitter: number }> => {
+    const pingUrl = (idx: number) =>
+      useCloudflare
+        ? `${CF_DOWN_URL}?bytes=0&i=${idx}&t=${Date.now()}`
+        : `/api/speed?mode=ping&i=${idx}&t=${Date.now()}`;
+
+    // Two warmup round trips to reuse active HTTP/2 / HTTP/3 keep-alive socket
+    await fetch(pingUrl(-1), { cache: 'no-store', signal });
+    await fetch(pingUrl(-2), { cache: 'no-store', signal });
 
     const rtts: number[] = [];
-    const rounds = 8;
+    const rounds = 10;
 
     for (let i = 0; i < rounds; i++) {
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       const start = performance.now();
-      const res = await fetch(`/api/speed?mode=ping&i=${i}&t=${Date.now()}`, {
-        cache: 'no-store',
-        signal,
-      });
-      await res.text();
-      const elapsed = performance.now() - start;
-      rtts.push(elapsed);
+      const res = await fetch(pingUrl(i), { cache: 'no-store', signal });
+      await res.arrayBuffer();
+
+      // Use Resource Timing when available to subtract browser queueing delay
+      let measuredRtt = performance.now() - start;
+      try {
+        const entries = performance.getEntriesByName(res.url) as PerformanceResourceTiming[];
+        const latest = entries[entries.length - 1];
+        if (latest && latest.responseEnd > latest.requestStart && latest.requestStart > 0) {
+          const networkOnly = latest.responseEnd - latest.requestStart;
+          if (networkOnly > 0 && networkOnly < measuredRtt) {
+            measuredRtt = networkOnly;
+          }
+        }
+      } catch {}
+
+      rtts.push(measuredRtt);
       setPhaseProgress(Math.round(((i + 1) / rounds) * 100));
     }
 
-    const avg = rtts.reduce((a, b) => a + b, 0) / rtts.length;
-    const min = Math.min(...rtts);
+    const sorted = [...rtts].sort((a, b) => a - b);
+    const min = sorted[0];
+    // Average lower 70% to eliminate transient background OS scheduling spikes (Speedtest style)
+    const trimmedCount = Math.max(1, Math.ceil(sorted.length * 0.7));
+    const trimmedAvg =
+      sorted.slice(0, trimmedCount).reduce((a, b) => a + b, 0) / trimmedCount;
 
     let jitterSum = 0;
     for (let i = 1; i < rtts.length; i++) {
@@ -275,27 +340,17 @@ export default function WifiSpeedTestPage() {
     const jitter = rtts.length > 1 ? jitterSum / (rtts.length - 1) : 0;
 
     return {
-      avg: Math.round(avg * 10) / 10,
+      avg: Math.round(trimmedAvg * 10) / 10,
       min: Math.round(min * 10) / 10,
       jitter: Math.round(jitter * 10) / 10,
     };
   };
 
-  // Phase 2: Multi-stream Download Speed
-  const measureDownload = async (signal: AbortSignal): Promise<number> => {
-    // Quick 512KB probe to adapt chunk sizes for slow vs fast WiFi
-    const probeStart = performance.now();
-    const probeRes = await fetch(`/api/speed?mode=download&size=${512 * 1024}&t=${Date.now()}`, {
-      cache: 'no-store',
-      signal,
-    });
-    const probeBuf = await probeRes.arrayBuffer();
-    const probeSec = Math.max(0.02, (performance.now() - probeStart) / 1000);
-    const probeMbps = (probeBuf.byteLength * 8) / (probeSec * 1_000_000);
-
-    const chunkSize =
-      probeMbps > 45 ? 4 * 1024 * 1024 : probeMbps > 12 ? 2 * 1024 * 1024 : 512 * 1024;
-    const concurrency = probeMbps > 10 ? 3 : 2;
+  // Phase 2: High-Concurrency Multi-Stream Download (eliminates BDP stalls on high RTT links)
+  const measureDownload = async (signal: AbortSignal, useCloudflare: boolean): Promise<number> => {
+    // Large continuous payloads so connections never stall waiting for new GET round-trips
+    const chunkBytes = useCloudflare ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
+    const concurrency = 6;
 
     const testAbort = new AbortController();
     const onParentAbort = () => testAbort.abort();
@@ -303,6 +358,7 @@ export default function WifiSpeedTestPage() {
 
     const startTime = performance.now();
     const samples: { t: number; bytes: number }[] = [];
+    const steadyRates: number[] = [];
     let totalBytes = 0;
     let steadyStartTime: number | null = null;
     let steadyBaseBytes = 0;
@@ -314,14 +370,14 @@ export default function WifiSpeedTestPage() {
       const elapsed = now - startTime;
       setPhaseProgress(Math.min(100, Math.round((elapsed / DOWNLOAD_DURATION_MS) * 100)));
 
-      if (elapsed >= WARMUP_TRIM_MS && steadyStartTime === null) {
+      if (elapsed >= RAMP_UP_TRIM_MS && steadyStartTime === null) {
         steadyStartTime = now;
         steadyBaseBytes = totalBytes;
       }
 
-      // Compute rolling 900ms instantaneous Mbps
-      const windowCutoff = now - 900;
-      let recentStartBytes = totalBytes;
+      // Compute rolling 1000ms sliding window Mbps for smooth live needle
+      const windowCutoff = now - 1000;
+      let recentStartBytes = 0;
       let recentStartTime = startTime;
       for (let i = 0; i < samples.length; i++) {
         if (samples[i].t >= windowCutoff) {
@@ -331,9 +387,13 @@ export default function WifiSpeedTestPage() {
         }
       }
 
-      const dtSec = Math.max(0.15, (now - recentStartTime) / 1000);
+      const dtSec = Math.max(0.2, (now - recentStartTime) / 1000);
       const instantMbps = ((totalBytes - recentStartBytes) * 8) / (dtSec * 1_000_000);
       const safeMbps = Number.isFinite(instantMbps) && instantMbps >= 0 ? instantMbps : 0;
+
+      if (elapsed >= RAMP_UP_TRIM_MS && safeMbps > 0) {
+        steadyRates.push(safeMbps);
+      }
 
       setLiveMbps(safeMbps);
       setDownloadMbps(safeMbps);
@@ -347,12 +407,16 @@ export default function WifiSpeedTestPage() {
 
     const worker = async (workerId: number) => {
       let iter = 0;
+      // Slight stagger on first launch prevents a huge simultaneous TLS spike while opening 6 sockets cleanly
+      if (workerId > 0) {
+        await new Promise((r) => setTimeout(r, workerId * 45));
+      }
       while (!testAbort.signal.aborted && performance.now() - startTime < DOWNLOAD_DURATION_MS) {
         try {
-          const res = await fetch(
-            `/api/speed?mode=download&size=${chunkSize}&w=${workerId}&i=${iter++}&t=${Date.now()}`,
-            { cache: 'no-store', signal: testAbort.signal }
-          );
+          const url = useCloudflare
+            ? `${CF_DOWN_URL}?bytes=${chunkBytes}&w=${workerId}&i=${iter++}&t=${Date.now()}`
+            : `/api/speed?mode=download&size=${chunkBytes}&w=${workerId}&i=${iter++}&t=${Date.now()}`;
+          const res = await fetch(url, { cache: 'no-store', signal: testAbort.signal });
           if (!res.ok || !res.body) break;
           const reader = res.body.getReader();
           while (true) {
@@ -365,7 +429,8 @@ export default function WifiSpeedTestPage() {
           }
         } catch (err: any) {
           if (err?.name === 'AbortError') break;
-          throw err;
+          // Retry briefly if one socket hits a hiccup unless parent cancelled
+          if (testAbort.signal.aborted) break;
         }
       }
     };
@@ -383,21 +448,43 @@ export default function WifiSpeedTestPage() {
     }
 
     const endTime = performance.now();
-    const useSteady = steadyStartTime !== null && endTime - steadyStartTime > 1200 && totalBytes > steadyBaseBytes;
+    // Calculate steady-state average after TCP slow-start ramp-up
+    const useSteady =
+      steadyStartTime !== null && endTime - steadyStartTime > 1500 && totalBytes > steadyBaseBytes;
     const effectiveMs = useSteady ? endTime - steadyStartTime! : Math.max(200, endTime - startTime);
     const effectiveBytes = useSteady ? totalBytes - steadyBaseBytes : totalBytes;
+    const steadyAvgMbps = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
 
-    const finalMbps = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
+    // Speedtest trims the slowest samples and blends steady-state throughput with top sustained speed
+    let finalMbps = steadyAvgMbps;
+    if (steadyRates.length >= 10) {
+      const sortedRates = [...steadyRates].sort((a, b) => a - b);
+      const topHalf = sortedRates.slice(Math.floor(sortedRates.length * 0.45));
+      const topMean = topHalf.reduce((a, b) => a + b, 0) / topHalf.length;
+      finalMbps = Math.max(steadyAvgMbps, topMean);
+    }
+
     return Math.round(finalMbps * 100) / 100;
   };
 
-  // Phase 3: Multi-stream Upload Speed (XHR upload.onprogress with <=768KB payloads to avoid 413)
-  const measureUpload = async (signal: AbortSignal, refDownloadMbps: number): Promise<number> => {
-    const chunkBytes = refDownloadMbps > 20 ? 768 * 1024 : 384 * 1024;
-    const concurrency = refDownloadMbps > 10 ? 3 : 2;
+  // Phase 3: Multi-Stream Concurrent Upload
+  const measureUpload = async (
+    signal: AbortSignal,
+    useCloudflare: boolean,
+    refDownloadMbps: number
+  ): Promise<number> => {
+    // Larger upload chunks keep sockets saturated over high-RTT lines (avoiding small-request stalls).
+    // For fallback Vercel endpoint, cap per-POST below Vercel's 4.5MB body limit (2MB).
+    const chunkBytes = useCloudflare
+      ? refDownloadMbps > 35
+        ? 6 * 1024 * 1024
+        : 2 * 1024 * 1024
+      : 1536 * 1024;
+    const concurrency = useCloudflare ? 4 : 3;
 
     const payloadBytes = createIncompressibleBuffer(chunkBytes);
-    const payloadBlob = new Blob([payloadBytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    // text/plain avoids CORS preflight latency while sending raw uncompressible payload
+    const payloadBlob = new Blob([payloadBytes.buffer as ArrayBuffer], { type: 'text/plain' });
 
     let stopped = false;
     const onParentAbort = () => {
@@ -412,6 +499,7 @@ export default function WifiSpeedTestPage() {
 
     const startTime = performance.now();
     const samples: { t: number; bytes: number }[] = [];
+    const steadyRates: number[] = [];
     let totalUploadedBytes = 0;
     let steadyStartTime: number | null = null;
     let steadyBaseBytes = 0;
@@ -423,13 +511,13 @@ export default function WifiSpeedTestPage() {
       const elapsed = now - startTime;
       setPhaseProgress(Math.min(100, Math.round((elapsed / UPLOAD_DURATION_MS) * 100)));
 
-      if (elapsed >= WARMUP_TRIM_MS && steadyStartTime === null) {
+      if (elapsed >= RAMP_UP_TRIM_MS && steadyStartTime === null) {
         steadyStartTime = now;
         steadyBaseBytes = totalUploadedBytes;
       }
 
-      const windowCutoff = now - 900;
-      let recentStartBytes = totalUploadedBytes;
+      const windowCutoff = now - 1000;
+      let recentStartBytes = 0;
       let recentStartTime = startTime;
       for (let i = 0; i < samples.length; i++) {
         if (samples[i].t >= windowCutoff) {
@@ -439,9 +527,13 @@ export default function WifiSpeedTestPage() {
         }
       }
 
-      const dtSec = Math.max(0.15, (now - recentStartTime) / 1000);
+      const dtSec = Math.max(0.2, (now - recentStartTime) / 1000);
       const instantMbps = ((totalUploadedBytes - recentStartBytes) * 8) / (dtSec * 1_000_000);
       const safeMbps = Number.isFinite(instantMbps) && instantMbps >= 0 ? instantMbps : 0;
+
+      if (elapsed >= RAMP_UP_TRIM_MS && safeMbps > 0) {
+        steadyRates.push(safeMbps);
+      }
 
       setLiveMbps(safeMbps);
       setUploadMbps(safeMbps);
@@ -459,7 +551,7 @@ export default function WifiSpeedTestPage() {
     }, UPLOAD_DURATION_MS);
 
     const sendSingleUpload = (workerId: number, iter: number) =>
-      new Promise<void>((resolve, reject) => {
+      new Promise<void>((resolve) => {
         if (stopped || signal.aborted) {
           resolve();
           return;
@@ -480,7 +572,6 @@ export default function WifiSpeedTestPage() {
 
         xhr.onload = () => {
           activeXhrsRef.current.delete(xhr);
-          // Ensure final bytes counted if progress event skipped tail
           if (lastLoaded < chunkBytes && xhr.status >= 200 && xhr.status < 300) {
             totalUploadedBytes += chunkBytes - lastLoaded;
             samples.push({ t: performance.now(), bytes: totalUploadedBytes });
@@ -490,7 +581,7 @@ export default function WifiSpeedTestPage() {
 
         xhr.onerror = () => {
           activeXhrsRef.current.delete(xhr);
-          reject(new Error('Network upload error'));
+          resolve();
         };
 
         xhr.onabort = () => {
@@ -498,13 +589,19 @@ export default function WifiSpeedTestPage() {
           resolve();
         };
 
-        xhr.open('POST', `/api/speed?mode=upload&w=${workerId}&i=${iter}&t=${Date.now()}`, true);
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        const targetUrl = useCloudflare
+          ? `${CF_UP_URL}?w=${workerId}&i=${iter}&t=${Date.now()}`
+          : `/api/speed?mode=upload&w=${workerId}&i=${iter}&t=${Date.now()}`;
+
+        xhr.open('POST', targetUrl, true);
         xhr.send(payloadBlob);
       });
 
     const worker = async (workerId: number) => {
       let iter = 0;
+      if (workerId > 0) {
+        await new Promise((r) => setTimeout(r, workerId * 50));
+      }
       while (!stopped && !signal.aborted && performance.now() - startTime < UPLOAD_DURATION_MS) {
         await sendSingleUpload(workerId, iter++);
       }
@@ -523,11 +620,21 @@ export default function WifiSpeedTestPage() {
     }
 
     const endTime = performance.now();
-    const useSteady = steadyStartTime !== null && endTime - steadyStartTime > 1200 && totalUploadedBytes > steadyBaseBytes;
+    const useSteady =
+      steadyStartTime !== null && endTime - steadyStartTime > 1200 && totalUploadedBytes > steadyBaseBytes;
     const effectiveMs = useSteady ? endTime - steadyStartTime! : Math.max(200, endTime - startTime);
     const effectiveBytes = useSteady ? totalUploadedBytes - steadyBaseBytes : totalUploadedBytes;
+    const steadyAvgMbps = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
 
-    const finalMbps = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
+    let finalMbps = steadyAvgMbps;
+    if (steadyRates.length >= 10) {
+      const sortedRates = [...steadyRates].sort((a, b) => a - b);
+      const topHalf = sortedRates.slice(Math.floor(sortedRates.length * 0.45));
+      const topMean = topHalf.reduce((a, b) => a + b, 0) / topHalf.length;
+      // Guard against initial socket buffer burst inflating slow lines
+      finalMbps = steadyAvgMbps > 0 ? Math.min(topMean, steadyAvgMbps * 1.35) : topMean;
+    }
+
     return Math.round(finalMbps * 100) / 100;
   };
 
@@ -554,9 +661,13 @@ export default function WifiSpeedTestPage() {
         throw new Error('You appear to be offline. Please check your WiFi connection and try again.');
       }
 
-      // 1. Ping & Jitter
+      // 0. Select optimal edge CDN node
       setPhase('ping');
-      const pingResult = await measurePing(controller.signal);
+      const { useCloudflare, meta } = await detectEndpoint(controller.signal);
+      setServerMeta(meta);
+
+      // 1. Ping & Jitter
+      const pingResult = await measurePing(controller.signal, useCloudflare);
       setPingMs(pingResult.avg);
       setMinPingMs(pingResult.min);
       setJitterMs(pingResult.jitter);
@@ -564,23 +675,25 @@ export default function WifiSpeedTestPage() {
       // 2. Download
       setPhase('download');
       setPhaseProgress(0);
-      const dlSpeed = await measureDownload(controller.signal);
+      const dlSpeed = await measureDownload(controller.signal, useCloudflare);
       setDownloadMbps(dlSpeed);
       setLiveMbps(dlSpeed);
 
-      // Brief pause between download and upload so buffers settle
-      await new Promise((r) => setTimeout(r, 350));
+      // Brief cooldown so receive buffers drain cleanly
+      await new Promise((r) => setTimeout(r, 400));
       if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
 
       // 3. Upload
       setPhase('upload');
       setPhaseProgress(0);
-      const ulSpeed = await measureUpload(controller.signal, dlSpeed);
+      const ulSpeed = await measureUpload(controller.signal, useCloudflare, dlSpeed);
       setUploadMbps(ulSpeed);
       setLiveMbps(dlSpeed);
 
       setPhase('complete');
       setPhaseProgress(100);
+
+      const serverLabel = meta.colo ? `Edge (${meta.colo})` : 'Edge Server';
 
       saveHistoryEntry({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -590,6 +703,7 @@ export default function WifiSpeedTestPage() {
         jitterMs: pingResult.jitter,
         downloadMbps: dlSpeed,
         uploadMbps: ulSpeed,
+        serverLabel,
         connectionType: networkInfo.effectiveType?.toUpperCase() || networkInfo.type || 'WiFi / Broadband',
       });
     } catch (err: any) {
@@ -609,6 +723,7 @@ export default function WifiSpeedTestPage() {
   const handleCopyReport = async () => {
     const summary = [
       `Evolve WiFi Speed Test (${new Date().toLocaleString()})`,
+      `Server: ${serverMeta.provider}${serverMeta.colo ? ` [${serverMeta.colo}]` : ''}`,
       `Download: ${formatMbps(downloadMbps)} Mbps`,
       `Upload: ${formatMbps(uploadMbps)} Mbps`,
       `Ping: ${pingMs} ms (Min: ${minPingMs} ms)`,
@@ -634,7 +749,6 @@ export default function WifiSpeedTestPage() {
       ? 0
       : liveMbps;
 
-  // Semicircular arc: radius 115, half-circle circumference = pi * 115 ≈ 361.28
   const radius = 115;
   const arcLength = Math.PI * radius;
   const ratio = Math.max(0, Math.min(1, gaugeValue / gaugeMax));
@@ -703,7 +817,7 @@ export default function WifiSpeedTestPage() {
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-400">
-              Measure real-time download, upload, latency, and jitter over your WiFi connection
+              Multi-stream high-accuracy bandwidth test via global edge servers
             </p>
           </div>
         </div>
@@ -756,12 +870,11 @@ export default function WifiSpeedTestPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Speedometer Gauge & Primary Controls */}
         <div className="lg:col-span-7 rounded-3xl border border-slate-800 bg-slate-900/75 p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden shadow-xl">
-          {/* Subtle Ambient Glow */}
           <div
             className={`pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-80 rounded-full blur-3xl opacity-20 bg-gradient-to-r ${accentGradient}`}
           />
 
-          {/* Phase Pills */}
+          {/* Phase Pills & Server Node */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-xs font-medium text-slate-300">
               <Radio
@@ -777,16 +890,23 @@ export default function WifiSpeedTestPage() {
               <span>
                 {phase === 'idle' && 'Ready to Measure'}
                 {phase === 'ping' && 'Step 1/3: Measuring Ping & Jitter...'}
-                {phase === 'download' && 'Step 2/3: Testing Download Speed...'}
-                {phase === 'upload' && 'Step 3/3: Testing Upload Speed...'}
+                {phase === 'download' && 'Step 2/3: Testing Download (6 Streams)...'}
+                {phase === 'upload' && 'Step 3/3: Testing Upload (4 Streams)...'}
                 {phase === 'complete' && 'Test Complete'}
                 {phase === 'error' && 'Test Failed'}
               </span>
             </div>
 
-            {phase === 'complete' && (
+            {phase === 'complete' ? (
               <span className={`rounded-full border px-3 py-1 text-xs font-bold ${speedGrade.color}`}>
                 {speedGrade.badge}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/60 px-3 py-1 text-[11px] text-slate-400">
+                <Server size={12} className="text-cyan-400" />
+                {serverMeta.colo
+                  ? `${serverMeta.provider} (${serverMeta.colo})`
+                  : serverMeta.provider}
               </span>
             )}
           </div>
@@ -806,7 +926,6 @@ export default function WifiSpeedTestPage() {
                 </linearGradient>
               </defs>
 
-              {/* Background Track Arc */}
               <path
                 d="M 25 140 A 115 115 0 0 1 255 140"
                 fill="none"
@@ -815,7 +934,6 @@ export default function WifiSpeedTestPage() {
                 strokeLinecap="round"
               />
 
-              {/* Active Speed Arc */}
               <path
                 d="M 25 140 A 115 115 0 0 1 255 140"
                 fill="none"
@@ -827,7 +945,6 @@ export default function WifiSpeedTestPage() {
                 style={{ transition: 'stroke-dashoffset 140ms ease-out' }}
               />
 
-              {/* Tick Labels */}
               {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
                 const ang = Math.PI - pct * Math.PI;
                 const tx = 140 + Math.cos(ang) * 140;
@@ -846,7 +963,6 @@ export default function WifiSpeedTestPage() {
                 );
               })}
 
-              {/* Center Hub & Needle */}
               <g
                 transform={`translate(140, 140) rotate(${needleAngleDeg})`}
                 style={{ transition: 'transform 140ms ease-out' }}
@@ -864,7 +980,6 @@ export default function WifiSpeedTestPage() {
               </g>
             </svg>
 
-            {/* Numeric Speed Readout */}
             <div className="-mt-2 text-center">
               <div className="flex items-baseline justify-center gap-1.5">
                 <span className="text-5xl sm:text-6xl font-black tracking-tight text-white font-mono tabular-nums">
@@ -878,14 +993,13 @@ export default function WifiSpeedTestPage() {
                   : phase === 'download'
                   ? 'Live Download Throughput'
                   : phase === 'complete'
-                  ? 'Measured Download Speed'
+                  ? 'Sustained Download Speed'
                   : phase === 'ping'
                   ? 'Checking Latency...'
                   : 'Click Start Speed Test to begin'}
               </p>
             </div>
 
-            {/* Active Phase Progress Bar */}
             <div className="w-full max-w-sm mt-4">
               <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
                 <div
@@ -902,7 +1016,6 @@ export default function WifiSpeedTestPage() {
 
           {/* 4 Metric Cards Row */}
           <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-            {/* Ping */}
             <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-400">
                 <span>Ping</span>
@@ -917,7 +1030,6 @@ export default function WifiSpeedTestPage() {
               </p>
             </div>
 
-            {/* Jitter */}
             <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-400">
                 <span>Jitter</span>
@@ -930,7 +1042,6 @@ export default function WifiSpeedTestPage() {
               <p className="text-[11px] text-slate-500 mt-0.5">Ping stability</p>
             </div>
 
-            {/* Download */}
             <div
               className={`rounded-2xl border p-3.5 transition ${
                 phase === 'download'
@@ -946,10 +1057,9 @@ export default function WifiSpeedTestPage() {
                 {downloadMbps > 0 ? formatMbps(downloadMbps) : '--'}
                 <span className="ml-1 text-xs font-normal text-slate-400">Mbps</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">Peak throughput</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Sustained speed</p>
             </div>
 
-            {/* Upload */}
             <div
               className={`rounded-2xl border p-3.5 transition ${
                 phase === 'upload'
@@ -998,7 +1108,6 @@ export default function WifiSpeedTestPage() {
                 </p>
               ) : (
                 <svg viewBox="0 0 300 90" className="w-full h-full overflow-visible">
-                  {/* Horizontal gridlines */}
                   {[22, 45, 68].map((y) => (
                     <line
                       key={y}
@@ -1090,24 +1199,24 @@ export default function WifiSpeedTestPage() {
           <div className="rounded-3xl border border-slate-800 bg-slate-900/75 p-5 space-y-3 shadow-xl">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Info size={15} className="text-blue-400" />
-              Device Network Diagnostics
+              Edge Server & Network Diagnostics
             </h2>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                <span className="text-[11px] text-slate-500 block">Interface / Effective</span>
-                <span className="font-semibold text-slate-200 uppercase">
-                  {networkInfo.type || networkInfo.effectiveType || 'Standard'}
+                <span className="text-[11px] text-slate-500 block">Edge Server</span>
+                <span className="font-semibold text-slate-200 truncate block">
+                  {serverMeta.colo ? `${serverMeta.colo} · ${serverMeta.city || serverMeta.country || 'CDN'}` : serverMeta.provider}
                 </span>
               </div>
               <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                <span className="text-[11px] text-slate-500 block">Browser Hint</span>
-                <span className="font-semibold text-slate-200 font-mono">
-                  {networkInfo.downlink ? `~${networkInfo.downlink} Mbps` : 'Auto-Detect'}
+                <span className="text-[11px] text-slate-500 block">Connection Mode</span>
+                <span className="font-semibold text-slate-200 uppercase">
+                  {networkInfo.type || networkInfo.effectiveType || 'Broadband'}
                 </span>
               </div>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Tests measure end-to-end bandwidth over multi-stream incompressible payloads between your device and the edge network. For privacy, web browsers do not expose WiFi SSID names or raw dBm signal bars.
+              Uses 6 concurrent download streams and 4 concurrent upload streams over Cloudflare&apos;s nearest high-capacity Anycast edge server (with automatic local edge fallback) so TCP latency doesn&apos;t bottleneck your true WiFi speed.
             </p>
           </div>
         </div>
@@ -1151,7 +1260,7 @@ export default function WifiSpeedTestPage() {
                   <th className="py-2.5 px-3">Upload</th>
                   <th className="py-2.5 px-3">Ping</th>
                   <th className="py-2.5 px-3">Jitter</th>
-                  <th className="py-2.5 pl-3 text-right">Network</th>
+                  <th className="py-2.5 pl-3 text-right">Server</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -1178,7 +1287,7 @@ export default function WifiSpeedTestPage() {
                       {item.jitterMs.toFixed(1)} ms
                     </td>
                     <td className="py-2.5 pl-3 text-right text-slate-400 whitespace-nowrap uppercase">
-                      {item.connectionType || 'WiFi'}
+                      {item.serverLabel || item.connectionType || 'Edge'}
                     </td>
                   </tr>
                 ))}
