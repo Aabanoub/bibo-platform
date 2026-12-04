@@ -21,6 +21,7 @@ import {
   Settings,
   Wand2,
   Lock,
+  Wifi,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import NotificationBell from '@/components/NotificationBell';
@@ -42,6 +43,7 @@ const navItems: NavItem[] = [
   { label: 'Habits', href: '/habits', icon: <Activity size={20} /> },
   { label: 'QR Studio', href: '/qr', icon: <QrCode size={20} /> },
   { label: 'Photo Enhancer', href: '/enhance', icon: <Wand2 size={20} /> },
+  { label: 'WiFi Speed', href: '/speed', icon: <Wifi size={20} /> },
   { label: 'Weekly Review', href: '/review', icon: <Award size={20} /> },
   { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },

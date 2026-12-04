@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Settings as SettingsIcon,
   Wand2,
+  Wifi,
   LucideIcon,
 } from 'lucide-react';
 
@@ -33,6 +34,7 @@ export const AVAILABLE_NAV_OPTIONS: NavOption[] = [
   { id: 'chat', label: 'AI Chat', href: '/chat', icon: MessageSquare, description: 'AI assistant' },
   { id: 'qr', label: 'QR Studio', href: '/qr', icon: QrCode, description: 'QR generator' },
   { id: 'enhance', label: 'Photo Enhancer', href: '/enhance', icon: Wand2, description: 'AI photo quality enhancer' },
+  { id: 'speed', label: 'WiFi Speed', href: '/speed', icon: Wifi, description: 'Internet & WiFi speed test' },
   { id: 'review', label: 'Life Review', href: '/review', icon: Award, description: 'Weekly AI review' },
   { id: 'settings', label: 'Settings', href: '/settings', icon: SettingsIcon, description: 'Platform settings' },
 ];

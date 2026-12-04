@@ -1,0 +1,106 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+export const runtime = 'edge';
+
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, no-transform',
+  Pragma: 'no-cache',
+  Expires: '0',
+};
+
+// Pre-generate two 64KB blocks of incompressible random bytes once per Edge isolate.
+// Using two independent 64KB blocks rotated with XOR prevents gzip/brotli from inflating speeds.
+let blockA: Uint8Array | null = null;
+let blockB: Uint8Array | null = null;
+
+function getRandomBlocks(): [Uint8Array, Uint8Array] {
+  if (!blockA || !blockB) {
+    blockA = new Uint8Array(65536);
+    blockB = new Uint8Array(65536);
+    crypto.getRandomValues(blockA);
+    crypto.getRandomValues(blockB);
+  }
+  return [blockA, blockB];
+}
+
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+  const mode = searchParams.get('mode') || 'ping';
+
+  if (mode === 'ping') {
+    return NextResponse.json(
+      { ok: true, ts: Date.now() },
+      { status: 200, headers: NO_CACHE_HEADERS }
+    );
+  }
+
+  // Download test stream (default 4MB, clamped between 256KB and 16MB)
+  const rawSize = Number(searchParams.get('size') || 4 * 1024 * 1024);
+  const totalBytes = Math.max(256 * 1024, Math.min(16 * 1024 * 1024, Number.isFinite(rawSize) ? rawSize : 4 * 1024 * 1024));
+  const [a, b] = getRandomBlocks();
+
+  let sentBytes = 0;
+  let chunkIndex = 0;
+
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (sentBytes >= totalBytes) {
+        controller.close();
+        return;
+      }
+
+      const remaining = totalBytes - sentBytes;
+      const source = chunkIndex % 2 === 0 ? a : b;
+      const chunkSize = Math.min(source.byteLength, remaining);
+
+      // Copy a slice and tweak first 4 bytes per chunk so consecutive chunks are distinct
+      const out = source.slice(0, chunkSize);
+      out[0] = (out[0] + chunkIndex) & 0xff;
+      out[1] = (out[1] ^ (chunkIndex >> 3)) & 0xff;
+
+      controller.enqueue(out);
+      sentBytes += chunkSize;
+      chunkIndex += 1;
+    },
+  });
+
+  return new NextResponse(stream, {
+    status: 200,
+    headers: {
+      ...NO_CACHE_HEADERS,
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(totalBytes),
+      'Content-Encoding': 'identity',
+    },
+  });
+}
+
+export async function POST(request: NextRequest) {
+  let receivedBytes = 0;
+
+  try {
+    if (request.body) {
+      const reader = request.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          receivedBytes += value.byteLength;
+        }
+      }
+    } else {
+      const buf = await request.arrayBuffer();
+      receivedBytes = buf.byteLength;
+    }
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: 'Upload stream aborted' },
+      { status: 400, headers: NO_CACHE_HEADERS }
+    );
+  }
+
+  return NextResponse.json(
+    { ok: true, receivedBytes, ts: Date.now() },
+    { status: 200, headers: NO_CACHE_HEADERS }
+  );
+}
