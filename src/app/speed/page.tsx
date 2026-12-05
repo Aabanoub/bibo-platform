@@ -547,20 +547,51 @@ export default function WifiSpeedTestPage() {
     return Math.round(finalMbps * 100) / 100;
   };
 
-  // Phase 3: Multi-Stream Concurrent Upload
+  // Phase 3: Multi-Stream Concurrent Upload (adaptive chunk size prevents bufferbloat on slow uplinks)
   const measureUpload = async (
     signal: AbortSignal,
     useCloudflare: boolean,
     refDownloadMbps: number
   ): Promise<number> => {
-    // Larger upload chunks keep sockets saturated over high-RTT lines (avoiding small-request stalls).
-    // For fallback Vercel endpoint, cap per-POST below Vercel's 4.5MB body limit (2MB).
-    const chunkBytes = useCloudflare
-      ? refDownloadMbps > 35
-        ? 6 * 1024 * 1024
-        : 2 * 1024 * 1024
-      : 1536 * 1024;
-    const concurrency = useCloudflare ? 4 : 3;
+    let activeUseCloudflare = useCloudflare;
+
+    // Warmup 64KB upload so socket/TLS is ready and verify upload route succeeds
+    const warmupPayload = new Blob([createIncompressibleBuffer(65536).buffer as ArrayBuffer], {
+      type: 'text/plain',
+    });
+    const warmupUrl = activeUseCloudflare
+      ? `${CF_UP_URL}?w=warmup&t=${Date.now()}`
+      : `/api/speed?mode=upload&w=warmup&t=${Date.now()}`;
+
+    try {
+      const wRes = await fetch(warmupUrl, {
+        method: 'POST',
+        body: warmupPayload,
+        cache: 'no-store',
+        signal,
+      });
+      if (!wRes.ok && activeUseCloudflare) {
+        activeUseCloudflare = false;
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (activeUseCloudflare) {
+        activeUseCloudflare = false;
+      }
+    }
+
+    // Adaptive chunk sizes: keep upload requests completing well within 8s even on 0.5-1 Mbps lines
+    const chunkBytes =
+      refDownloadMbps >= 50
+        ? activeUseCloudflare
+          ? 3 * 1024 * 1024
+          : 1536 * 1024
+        : refDownloadMbps >= 15
+        ? 512 * 1024
+        : 192 * 1024;
+    const concurrency = refDownloadMbps >= 50 ? 4 : refDownloadMbps >= 15 ? 3 : 2;
 
     const payloadBytes = createIncompressibleBuffer(chunkBytes);
     // text/plain avoids CORS preflight latency while sending raw uncompressible payload
@@ -669,7 +700,7 @@ export default function WifiSpeedTestPage() {
           resolve();
         };
 
-        const targetUrl = useCloudflare
+        const targetUrl = activeUseCloudflare
           ? `${CF_UP_URL}?w=${workerId}&i=${iter}&t=${Date.now()}`
           : `/api/speed?mode=upload&w=${workerId}&i=${iter}&t=${Date.now()}`;
 
