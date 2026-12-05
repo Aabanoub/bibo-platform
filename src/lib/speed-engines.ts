@@ -1,0 +1,996 @@
+// ============================================================================
+// Hybrid Pro Speed Test Engines
+//   1. Hybrid Progressive Multi-Origin HTTPS (Cloudflare + Evolve Edge + Loaded Latency)
+//   2. M-Lab ndt7 Scientific WebSocket Engine (TCP BBR + Kernel Packet Loss & MinRTT)
+// ============================================================================
+
+export type SpeedEngineMode = 'hybrid' | 'mlab-ndt7';
+export type HybridRoutePreference = 'auto' | 'dual' | 'cloudflare' | 'evolve';
+export type SpeedPhase = 'idle' | 'ping' | 'download' | 'upload' | 'complete' | 'error';
+
+export type BufferbloatGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | '--';
+
+export interface ServerDescriptor {
+  engine: SpeedEngineMode;
+  provider: string;
+  location?: string;
+  protocol: string;
+}
+
+export interface SpeedLiveSnapshot {
+  phase: SpeedPhase;
+  liveMbps: number;
+  progress: number;
+  pingMs?: number;
+  minPingMs?: number;
+  jitterMs?: number;
+  downloadMbps?: number;
+  uploadMbps?: number;
+  downloadLoadedPingMs?: number;
+  uploadLoadedPingMs?: number;
+  packetLossPct?: number;
+  server?: ServerDescriptor;
+  downloadSample?: number;
+  uploadSample?: number;
+}
+
+export interface SpeedTestFinalResult {
+  engine: SpeedEngineMode;
+  pingMs: number;
+  minPingMs: number;
+  jitterMs: number;
+  downloadMbps: number;
+  uploadMbps: number;
+  downloadLoadedPingMs: number;
+  uploadLoadedPingMs: number;
+  bufferbloatGrade: BufferbloatGrade;
+  packetLossPct: number | null;
+  server: ServerDescriptor;
+  downloadCurve: number[];
+  uploadCurve: number[];
+}
+
+const CF_DOWN_URL = 'https://speed.cloudflare.com/__down';
+const CF_UP_URL = 'https://speed.cloudflare.com/__up';
+const MLAB_LOCATE_URL = 'https://locate.measurementlab.net/v2/nearest/ndt/ndt7';
+
+const HYBRID_DOWNLOAD_MS = 9500;
+const HYBRID_UPLOAD_MS = 8500;
+const RAMP_UP_TRIM_MS = 1800;
+
+export function createIncompressibleBuffer(sizeBytes: number): Uint8Array {
+  const buf = new Uint8Array(sizeBytes);
+  const step = 65536;
+  for (let offset = 0; offset < sizeBytes; offset += step) {
+    const len = Math.min(step, sizeBytes - offset);
+    const view = buf.subarray(offset, offset + len);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(view);
+    } else {
+      for (let i = 0; i < len; i++) {
+        view[i] = Math.floor(Math.random() * 256);
+      }
+    }
+  }
+  return buf;
+}
+
+export function computeBufferbloatGrade(
+  idlePingMs: number,
+  downLoadedMs: number,
+  upLoadedMs: number
+): BufferbloatGrade {
+  if (idlePingMs <= 0) return '--';
+  const maxLoaded = Math.max(downLoadedMs || 0, upLoadedMs || 0);
+  if (maxLoaded <= 0) return '--';
+  const delta = Math.max(0, maxLoaded - idlePingMs);
+  if (delta < 15) return 'A+';
+  if (delta < 45) return 'A';
+  if (delta < 110) return 'B';
+  if (delta < 250) return 'C';
+  return 'D';
+}
+
+function measureResourceRtt(resUrl: string, fallbackMs: number): number {
+  try {
+    const entries = performance.getEntriesByName(resUrl) as PerformanceResourceTiming[];
+    const latest = entries[entries.length - 1];
+    if (latest && latest.responseEnd > latest.requestStart && latest.requestStart > 0) {
+      const networkOnly = latest.responseEnd - latest.requestStart;
+      if (networkOnly > 0 && networkOnly < fallbackMs) {
+        return networkOnly;
+      }
+    }
+  } catch {}
+  return fallbackMs;
+}
+
+function filterOutlierAverage(values: number[], keepRatio = 0.7): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const count = Math.max(1, Math.ceil(sorted.length * keepRatio));
+  return sorted.slice(0, count).reduce((a, b) => a + b, 0) / count;
+}
+
+function computeFilteredJitter(rtts: number[]): number {
+  if (rtts.length < 2) return 0;
+  const diffs: number[] = [];
+  for (let i = 1; i < rtts.length; i++) {
+    diffs.push(Math.abs(rtts[i] - rtts[i - 1]));
+  }
+  return filterOutlierAverage(diffs, 0.75);
+}
+
+// ============================================================================
+// ENGINE 1: Hybrid Progressive Multi-Origin HTTPS + Loaded Latency
+// ============================================================================
+
+export async function runHybridSpeedTest(
+  routePreference: HybridRoutePreference,
+  signal: AbortSignal,
+  onProgress: (snap: SpeedLiveSnapshot) => void
+): Promise<SpeedTestFinalResult> {
+  onProgress({ phase: 'ping', liveMbps: 0, progress: 5 });
+
+  // Step 0: Probe endpoints to detect best route + edge server metadata
+  let cfAvailable = false;
+  let cfLatencyMs = Infinity;
+  let evLatencyMs = Infinity;
+  let cfMeta: { colo?: string; city?: string; country?: string } = {};
+
+  const probeCf = async () => {
+    const t0 = performance.now();
+    const res = await fetch(`${CF_DOWN_URL}?bytes=262144&t=${Date.now()}`, {
+      cache: 'no-store',
+      signal,
+    });
+    if (!res.ok) throw new Error('CF probe failed');
+    cfMeta = {
+      colo: res.headers.get('cf-meta-colo') || undefined,
+      city: res.headers.get('cf-meta-city') || undefined,
+      country: res.headers.get('cf-meta-country') || undefined,
+    };
+    await res.arrayBuffer();
+    cfLatencyMs = performance.now() - t0;
+    cfAvailable = true;
+  };
+
+  const probeEv = async () => {
+    const t0 = performance.now();
+    const res = await fetch(`/api/speed?mode=download&size=262144&t=${Date.now()}`, {
+      cache: 'no-store',
+      signal,
+    });
+    if (!res.ok) throw new Error('Evolve probe failed');
+    await res.arrayBuffer();
+    evLatencyMs = performance.now() - t0;
+  };
+
+  if (routePreference === 'cloudflare') {
+    await probeCf().catch(async (err) => {
+      if (err?.name === 'AbortError') throw err;
+      await probeEv();
+    });
+  } else if (routePreference === 'evolve') {
+    await probeEv().catch(async (err) => {
+      if (err?.name === 'AbortError') throw err;
+      await probeCf();
+    });
+  } else {
+    // Auto or Dual: probe both in parallel so we know exact reachability and relative latency
+    await Promise.allSettled([probeCf(), probeEv()]);
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (!cfAvailable && !Number.isFinite(evLatencyMs)) {
+      throw new Error('Unable to reach speed test servers. Please check your connection.');
+    }
+  }
+
+  const useDualDownload =
+    routePreference === 'dual' || (routePreference === 'auto' && cfAvailable && Number.isFinite(evLatencyMs));
+  const primaryCloudflare =
+    routePreference === 'cloudflare' ||
+    (routePreference !== 'evolve' && cfAvailable && cfLatencyMs <= evLatencyMs * 1.25);
+
+  const server: ServerDescriptor = useDualDownload
+    ? {
+        engine: 'hybrid',
+        provider: 'Dual-CDN (Cloudflare + Evolve)',
+        location: cfMeta.colo ? `${cfMeta.colo}${cfMeta.city ? ` · ${cfMeta.city}` : ''} + Edge` : 'Multi-Origin Edge',
+        protocol: 'Multi-Origin HTTPS',
+      }
+    : primaryCloudflare
+    ? {
+        engine: 'hybrid',
+        provider: 'Cloudflare Global Edge',
+        location: cfMeta.colo ? `${cfMeta.colo}${cfMeta.city ? ` · ${cfMeta.city}` : ''}` : undefined,
+        protocol: 'HTTPS Progressive',
+      }
+    : {
+        engine: 'hybrid',
+        provider: 'Evolve Edge Server',
+        location: 'Vercel Edge Network',
+        protocol: 'HTTPS Edge Stream',
+      };
+
+  onProgress({ phase: 'ping', liveMbps: 0, progress: 15, server });
+
+  // Step 1: Unloaded Ping & Jitter
+  const pingTargetUrl = (idx: number) =>
+    primaryCloudflare
+      ? `${CF_DOWN_URL}?bytes=0&i=${idx}&t=${Date.now()}`
+      : `/api/speed?mode=ping&i=${idx}&t=${Date.now()}`;
+
+  await fetch(pingTargetUrl(-1), { cache: 'no-store', signal });
+  const rtts: number[] = [];
+  const pingRounds = 10;
+
+  for (let i = 0; i < pingRounds; i++) {
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    const t0 = performance.now();
+    const res = await fetch(pingTargetUrl(i), { cache: 'no-store', signal });
+    await res.arrayBuffer();
+    const rawRtt = performance.now() - t0;
+    rtts.push(measureResourceRtt(res.url, rawRtt));
+    onProgress({
+      phase: 'ping',
+      liveMbps: 0,
+      progress: 15 + Math.round(((i + 1) / pingRounds) * 85),
+      server,
+    });
+  }
+
+  const pingMs = Math.round(filterOutlierAverage(rtts, 0.7) * 10) / 10;
+  const minPingMs = Math.round(Math.min(...rtts) * 10) / 10;
+  const jitterMs = Math.round(computeFilteredJitter(rtts) * 10) / 10;
+
+  onProgress({
+    phase: 'download',
+    liveMbps: 0,
+    progress: 0,
+    pingMs,
+    minPingMs,
+    jitterMs,
+    server,
+  });
+
+  // Step 2: Progressive Multi-Origin Download + Concurrent Loaded Ping
+  const downloadCurve: number[] = [];
+  const loadedDownPings: number[] = [];
+  let downloadMbps = 0;
+
+  {
+    const dlAbort = new AbortController();
+    const onParentAbort = () => dlAbort.abort();
+    signal.addEventListener('abort', onParentAbort, { once: true });
+
+    const startTime = performance.now();
+    const samples: { t: number; bytes: number }[] = [];
+    const steadyRates: number[] = [];
+    let totalBytes = 0;
+    let steadyStart: number | null = null;
+    let steadyBaseBytes = 0;
+
+    // Progressive chunk ladder matching Cloudflare methodology
+    const cfChunks = [1024 * 1024, 4 * 1024 * 1024, 10 * 1024 * 1024, 25 * 1024 * 1024];
+    const evChunks = [1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024, 8 * 1024 * 1024];
+
+    const sampler = setInterval(() => {
+      const now = performance.now();
+      const elapsed = now - startTime;
+      if (elapsed >= RAMP_UP_TRIM_MS && steadyStart === null) {
+        steadyStart = now;
+        steadyBaseBytes = totalBytes;
+      }
+
+      const cutoff = now - 1200;
+      let startBytes = 0;
+      let startT = startTime;
+      for (let i = samples.length - 1; i >= 0; i--) {
+        if (samples[i].t <= cutoff) {
+          startBytes = samples[i].bytes;
+          startT = samples[i].t;
+          break;
+        }
+      }
+
+      const dtSec = Math.max(0.2, (now - startT) / 1000);
+      const instant = ((totalBytes - startBytes) * 8) / (dtSec * 1_000_000);
+      const safeMbps = Number.isFinite(instant) && instant >= 0 ? instant : 0;
+
+      if (elapsed >= RAMP_UP_TRIM_MS && safeMbps > 0) {
+        steadyRates.push(safeMbps);
+      }
+
+      downloadCurve.push(safeMbps);
+      onProgress({
+        phase: 'download',
+        liveMbps: safeMbps,
+        progress: Math.min(100, Math.round((elapsed / HYBRID_DOWNLOAD_MS) * 100)),
+        pingMs,
+        minPingMs,
+        jitterMs,
+        downloadMbps: safeMbps,
+        downloadLoadedPingMs:
+          loadedDownPings.length > 0
+            ? Math.round(filterOutlierAverage(loadedDownPings, 0.75) * 10) / 10
+            : undefined,
+        server,
+        downloadSample: safeMbps,
+      });
+    }, 120);
+
+    // Concurrent loaded latency sampler (Bufferbloat detector)
+    const loadedPingLoop = async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      let idx = 0;
+      while (!dlAbort.signal.aborted && performance.now() - startTime < HYBRID_DOWNLOAD_MS - 600) {
+        try {
+          const t0 = performance.now();
+          const res = await fetch(pingTargetUrl(100 + idx++), {
+            cache: 'no-store',
+            signal: dlAbort.signal,
+          });
+          await res.arrayBuffer();
+          loadedDownPings.push(performance.now() - t0);
+        } catch {
+          if (dlAbort.signal.aborted) break;
+        }
+        await new Promise((r) => setTimeout(r, 1400));
+      }
+    };
+
+    const dlWorker = async (workerId: number, targetCf: boolean) => {
+      let stepIdx = 0;
+      if (workerId > 0) await new Promise((r) => setTimeout(r, workerId * 45));
+      while (!dlAbort.signal.aborted && performance.now() - startTime < HYBRID_DOWNLOAD_MS) {
+        const sizeList = targetCf ? cfChunks : evChunks;
+        const size = sizeList[Math.min(stepIdx, sizeList.length - 1)];
+        const url = targetCf
+          ? `${CF_DOWN_URL}?bytes=${size}&w=${workerId}&s=${stepIdx}&t=${Date.now()}`
+          : `/api/speed?mode=download&size=${size}&w=${workerId}&s=${stepIdx}&t=${Date.now()}`;
+        stepIdx += 1;
+
+        try {
+          const res = await fetch(url, { cache: 'no-store', signal: dlAbort.signal });
+          if (!res.ok || !res.body) break;
+          const reader = res.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              totalBytes += value.byteLength;
+              samples.push({ t: performance.now(), bytes: totalBytes });
+            }
+          }
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || dlAbort.signal.aborted) break;
+        }
+      }
+    };
+
+    const stopTimer = setTimeout(() => dlAbort.abort(), HYBRID_DOWNLOAD_MS);
+
+    // Split 6 streams across both Cloudflare and Evolve Edge in dual mode to force separate TCP sockets
+    const workerSpecs: boolean[] = useDualDownload
+      ? [true, false, true, false, true, false]
+      : Array.from({ length: 6 }, () => primaryCloudflare);
+
+    try {
+      await Promise.all([
+        loadedPingLoop(),
+        ...workerSpecs.map((useCf, idx) => dlWorker(idx, useCf)),
+      ]);
+    } finally {
+      clearTimeout(stopTimer);
+      clearInterval(sampler);
+      signal.removeEventListener('abort', onParentAbort);
+    }
+
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    const endTime = performance.now();
+    const useSteady = steadyStart !== null && endTime - steadyStart > 1500 && totalBytes > steadyBaseBytes;
+    const effectiveMs = useSteady ? endTime - steadyStart! : Math.max(200, endTime - startTime);
+    const effectiveBytes = useSteady ? totalBytes - steadyBaseBytes : totalBytes;
+    const steadyAvg = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
+
+    let finalDl = steadyAvg;
+    if (steadyRates.length >= 10) {
+      const sorted = [...steadyRates].sort((a, b) => a - b);
+      const topHalf = sorted.slice(Math.floor(sorted.length * 0.45));
+      const topMean = topHalf.reduce((a, b) => a + b, 0) / topHalf.length;
+      finalDl = Math.max(steadyAvg, topMean);
+    }
+    downloadMbps = Math.round(finalDl * 100) / 100;
+  }
+
+  const downloadLoadedPingMs =
+    loadedDownPings.length > 0
+      ? Math.round(filterOutlierAverage(loadedDownPings, 0.75) * 10) / 10
+      : pingMs;
+
+  await new Promise((r) => setTimeout(r, 400));
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  // Step 3: Adaptive Multi-Stream Upload + Concurrent Loaded Ping
+  onProgress({
+    phase: 'upload',
+    liveMbps: 0,
+    progress: 0,
+    pingMs,
+    minPingMs,
+    jitterMs,
+    downloadMbps,
+    downloadLoadedPingMs,
+    server,
+  });
+
+  const uploadCurve: number[] = [];
+  const loadedUpPings: number[] = [];
+  let uploadMbps = 0;
+
+  {
+    let uploadUseCf = primaryCloudflare;
+    const warmupBlob = new Blob([createIncompressibleBuffer(65536).buffer as ArrayBuffer], {
+      type: 'text/plain',
+    });
+    const warmupUrl = uploadUseCf
+      ? `${CF_UP_URL}?w=warmup&t=${Date.now()}`
+      : `/api/speed?mode=upload&w=warmup&t=${Date.now()}`;
+
+    try {
+      const wRes = await fetch(warmupUrl, {
+        method: 'POST',
+        body: warmupBlob,
+        cache: 'no-store',
+        signal,
+      });
+      if (!wRes.ok && uploadUseCf) uploadUseCf = false;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (uploadUseCf) uploadUseCf = false;
+    }
+
+    const chunkBytes =
+      downloadMbps >= 50
+        ? uploadUseCf
+          ? 3 * 1024 * 1024
+          : 1536 * 1024
+        : downloadMbps >= 15
+        ? 512 * 1024
+        : 192 * 1024;
+    const concurrency = downloadMbps >= 50 ? 4 : downloadMbps >= 15 ? 3 : 2;
+    const payloadBlob = new Blob([createIncompressibleBuffer(chunkBytes).buffer as ArrayBuffer], {
+      type: 'text/plain',
+    });
+
+    const activeXhrs = new Set<XMLHttpRequest>();
+    const ulPingAbort = new AbortController();
+    let stopped = false;
+    const onParentAbort = () => {
+      stopped = true;
+      ulPingAbort.abort();
+      activeXhrs.forEach((x) => {
+        try {
+          x.abort();
+        } catch {}
+      });
+    };
+    signal.addEventListener('abort', onParentAbort, { once: true });
+
+    const startTime = performance.now();
+    const samples: { t: number; bytes: number }[] = [];
+    const steadyRates: number[] = [];
+    let totalUploaded = 0;
+    let steadyStart: number | null = null;
+    let steadyBaseBytes = 0;
+
+    const sampler = setInterval(() => {
+      const now = performance.now();
+      const elapsed = now - startTime;
+      if (elapsed >= RAMP_UP_TRIM_MS && steadyStart === null) {
+        steadyStart = now;
+        steadyBaseBytes = totalUploaded;
+      }
+
+      const cutoff = now - 1200;
+      let startBytes = 0;
+      let startT = startTime;
+      for (let i = samples.length - 1; i >= 0; i--) {
+        if (samples[i].t <= cutoff) {
+          startBytes = samples[i].bytes;
+          startT = samples[i].t;
+          break;
+        }
+      }
+
+      const dtSec = Math.max(0.2, (now - startT) / 1000);
+      const instant = ((totalUploaded - startBytes) * 8) / (dtSec * 1_000_000);
+      const safeMbps = Number.isFinite(instant) && instant >= 0 ? instant : 0;
+
+      if (elapsed >= RAMP_UP_TRIM_MS && safeMbps > 0) {
+        steadyRates.push(safeMbps);
+      }
+
+      uploadCurve.push(safeMbps);
+      onProgress({
+        phase: 'upload',
+        liveMbps: safeMbps,
+        progress: Math.min(100, Math.round((elapsed / HYBRID_UPLOAD_MS) * 100)),
+        pingMs,
+        minPingMs,
+        jitterMs,
+        downloadMbps,
+        uploadMbps: safeMbps,
+        downloadLoadedPingMs,
+        uploadLoadedPingMs:
+          loadedUpPings.length > 0
+            ? Math.round(filterOutlierAverage(loadedUpPings, 0.75) * 10) / 10
+            : undefined,
+        server,
+        uploadSample: safeMbps,
+      });
+    }, 120);
+
+    const stopTimer = setTimeout(() => {
+      stopped = true;
+      ulPingAbort.abort();
+      activeXhrs.forEach((x) => {
+        try {
+          x.abort();
+        } catch {}
+      });
+    }, HYBRID_UPLOAD_MS);
+
+    const loadedUpPingLoop = async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      let idx = 0;
+      while (!stopped && !signal.aborted && performance.now() - startTime < HYBRID_UPLOAD_MS - 600) {
+        try {
+          const t0 = performance.now();
+          const res = await fetch(pingTargetUrl(300 + idx++), {
+            cache: 'no-store',
+            signal: ulPingAbort.signal,
+          });
+          await res.arrayBuffer();
+          loadedUpPings.push(performance.now() - t0);
+        } catch {
+          if (stopped || signal.aborted || ulPingAbort.signal.aborted) break;
+        }
+        await new Promise((r) => setTimeout(r, 1400));
+      }
+    };
+
+    const sendXhr = (workerId: number, iter: number) =>
+      new Promise<void>((resolve) => {
+        if (stopped || signal.aborted) {
+          resolve();
+          return;
+        }
+        const xhr = new XMLHttpRequest();
+        activeXhrs.add(xhr);
+        let lastLoaded = 0;
+
+        xhr.upload.onprogress = (ev) => {
+          if (stopped) return;
+          const delta = Math.max(0, ev.loaded - lastLoaded);
+          lastLoaded = ev.loaded;
+          if (delta > 0) {
+            totalUploaded += delta;
+            samples.push({ t: performance.now(), bytes: totalUploaded });
+          }
+        };
+
+        xhr.onload = () => {
+          activeXhrs.delete(xhr);
+          if (lastLoaded < chunkBytes && xhr.status >= 200 && xhr.status < 300) {
+            totalUploaded += chunkBytes - lastLoaded;
+            samples.push({ t: performance.now(), bytes: totalUploaded });
+          }
+          resolve();
+        };
+
+        xhr.onerror = () => {
+          activeXhrs.delete(xhr);
+          resolve();
+        };
+
+        xhr.onabort = () => {
+          activeXhrs.delete(xhr);
+          resolve();
+        };
+
+        const url = uploadUseCf
+          ? `${CF_UP_URL}?w=${workerId}&i=${iter}&t=${Date.now()}`
+          : `/api/speed?mode=upload&w=${workerId}&i=${iter}&t=${Date.now()}`;
+        xhr.open('POST', url, true);
+        xhr.send(payloadBlob);
+      });
+
+    const ulWorker = async (workerId: number) => {
+      let iter = 0;
+      if (workerId > 0) await new Promise((r) => setTimeout(r, workerId * 50));
+      while (!stopped && !signal.aborted && performance.now() - startTime < HYBRID_UPLOAD_MS) {
+        await sendXhr(workerId, iter++);
+      }
+    };
+
+    try {
+      await Promise.all([
+        loadedUpPingLoop(),
+        ...Array.from({ length: concurrency }, (_, idx) => ulWorker(idx)),
+      ]);
+    } finally {
+      clearTimeout(stopTimer);
+      clearInterval(sampler);
+      signal.removeEventListener('abort', onParentAbort);
+    }
+
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    const endTime = performance.now();
+    const useSteady = steadyStart !== null && endTime - steadyStart > 1200 && totalUploaded > steadyBaseBytes;
+    const effectiveMs = useSteady ? endTime - steadyStart! : Math.max(200, endTime - startTime);
+    const effectiveBytes = useSteady ? totalUploaded - steadyBaseBytes : totalUploaded;
+    const steadyAvg = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
+
+    let finalUl = steadyAvg;
+    if (steadyRates.length >= 10) {
+      const sorted = [...steadyRates].sort((a, b) => a - b);
+      const topHalf = sorted.slice(Math.floor(sorted.length * 0.45));
+      const topMean = topHalf.reduce((a, b) => a + b, 0) / topHalf.length;
+      finalUl = steadyAvg > 0 ? Math.min(topMean, steadyAvg * 1.35) : topMean;
+    }
+    uploadMbps = Math.round(finalUl * 100) / 100;
+  }
+
+  const uploadLoadedPingMs =
+    loadedUpPings.length > 0
+      ? Math.round(filterOutlierAverage(loadedUpPings, 0.75) * 10) / 10
+      : pingMs;
+
+  return {
+    engine: 'hybrid',
+    pingMs,
+    minPingMs,
+    jitterMs,
+    downloadMbps,
+    uploadMbps,
+    downloadLoadedPingMs,
+    uploadLoadedPingMs,
+    bufferbloatGrade: computeBufferbloatGrade(pingMs, downloadLoadedPingMs, uploadLoadedPingMs),
+    packetLossPct: null,
+    server,
+    downloadCurve,
+    uploadCurve,
+  };
+}
+
+// ============================================================================
+// ENGINE 2: M-Lab ndt7 WebSocket Protocol (TCP BBR + Packet Loss & MinRTT)
+// ============================================================================
+
+interface MLabLocateResult {
+  machine: string;
+  location?: { city?: string; country?: string };
+  urls?: {
+    'wss:///ndt/v7/download'?: string;
+    'wss:///ndt/v7/upload'?: string;
+  };
+}
+
+interface Ndt7MeasurementMsg {
+  AppInfo?: {
+    ElapsedTime?: number; // microseconds
+    NumBytes?: number;
+  };
+  BBRInfo?: {
+    MinRTT?: number; // microseconds
+    BW?: number;
+  };
+  TCPInfo?: {
+    RTT?: number; // microseconds
+    MinRTT?: number; // microseconds
+    BytesSent?: number;
+    BytesAcked?: number;
+    BytesRetrans?: number;
+    BytesReceived?: number;
+  };
+}
+
+export async function runMlabNdt7Test(
+  signal: AbortSignal,
+  onProgress: (snap: SpeedLiveSnapshot) => void
+): Promise<SpeedTestFinalResult> {
+  onProgress({ phase: 'ping', liveMbps: 0, progress: 10 });
+
+  const locateRes = await fetch(MLAB_LOCATE_URL, { cache: 'no-store', signal });
+  if (!locateRes.ok) {
+    throw new Error('Failed to locate nearest M-Lab ndt7 server.');
+  }
+  const locateData = await locateRes.json();
+  const candidates: MLabLocateResult[] = Array.isArray(locateData?.results) ? locateData.results : [];
+  const chosen = candidates.find(
+    (c) => c.urls?.['wss:///ndt/v7/download'] && c.urls?.['wss:///ndt/v7/upload']
+  );
+
+  if (!chosen || !chosen.urls?.['wss:///ndt/v7/download'] || !chosen.urls?.['wss:///ndt/v7/upload']) {
+    throw new Error('No nearby M-Lab ndt7 measurement servers available right now.');
+  }
+
+  const server: ServerDescriptor = {
+    engine: 'mlab-ndt7',
+    provider: 'M-Lab ndt7 (TCP BBR)',
+    location: chosen.location?.city
+      ? `${chosen.location.city}, ${chosen.location.country || ''}`.replace(/,\s*$/, '')
+      : chosen.machine,
+    protocol: 'WebSocket (ndt7)',
+  };
+
+  const dlUrl = chosen.urls['wss:///ndt/v7/download'];
+  const ulUrl = chosen.urls['wss:///ndt/v7/upload'];
+
+  onProgress({ phase: 'download', liveMbps: 0, progress: 0, server });
+
+  const downloadCurve: number[] = [];
+  const uploadCurve: number[] = [];
+  const dlRttSamplesMs: number[] = [];
+  const ulRttSamplesMs: number[] = [];
+  let minRttMs = 0;
+  let lastBytesSent = 0;
+  let lastBytesRetrans = 0;
+  let downloadMbps = 0;
+
+  // Phase 1 & 2: ndt7 Download WebSocket (~10s)
+  await new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(dlUrl, 'net.measurementlab.ndt.v7');
+    ws.binaryType = 'arraybuffer';
+
+    const startTime = performance.now();
+    let totalClientBytes = 0;
+    let lastSampleTime = startTime;
+    let lastSampleBytes = 0;
+    let serverDownloadMbps = 0;
+
+    const cleanup = () => {
+      clearInterval(sampler);
+      clearTimeout(maxTimer);
+      signal.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      try {
+        ws.close();
+      } catch {}
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const maxTimer = setTimeout(() => {
+      try {
+        ws.close();
+      } catch {}
+    }, 10500);
+
+    const sampler = setInterval(() => {
+      const now = performance.now();
+      const dtSec = Math.max(0.1, (now - lastSampleTime) / 1000);
+      const instantMbps = ((totalClientBytes - lastSampleBytes) * 8) / (dtSec * 1_000_000);
+      lastSampleTime = now;
+      lastSampleBytes = totalClientBytes;
+
+      const avgPing = dlRttSamplesMs.length > 0 ? filterOutlierAverage(dlRttSamplesMs, 0.75) : minRttMs;
+      const jitter = computeFilteredJitter(dlRttSamplesMs);
+      const loss =
+        lastBytesSent > 0 ? Math.min(100, Math.round((lastBytesRetrans / lastBytesSent) * 10000) / 100) : undefined;
+
+      downloadCurve.push(instantMbps);
+      onProgress({
+        phase: 'download',
+        liveMbps: instantMbps,
+        progress: Math.min(100, Math.round(((now - startTime) / 10000) * 100)),
+        pingMs: minRttMs > 0 ? Math.round(minRttMs * 10) / 10 : avgPing > 0 ? Math.round(avgPing * 10) / 10 : undefined,
+        minPingMs: minRttMs > 0 ? Math.round(minRttMs * 10) / 10 : undefined,
+        jitterMs: Math.round(jitter * 10) / 10,
+        downloadMbps: instantMbps,
+        downloadLoadedPingMs: avgPing > 0 ? Math.round(avgPing * 10) / 10 : undefined,
+        packetLossPct: loss,
+        server,
+        downloadSample: instantMbps,
+      });
+    }, 250);
+
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        try {
+          const msg: Ndt7MeasurementMsg = JSON.parse(ev.data);
+          const rttUs = msg.TCPInfo?.RTT;
+          if (rttUs && rttUs > 0) {
+            dlRttSamplesMs.push(rttUs / 1000);
+          }
+          const mRttUs = msg.BBRInfo?.MinRTT || msg.TCPInfo?.MinRTT;
+          if (mRttUs && mRttUs > 0) {
+            const ms = mRttUs / 1000;
+            minRttMs = minRttMs === 0 ? ms : Math.min(minRttMs, ms);
+          }
+          if (typeof msg.TCPInfo?.BytesSent === 'number') {
+            lastBytesSent = msg.TCPInfo.BytesSent;
+          }
+          if (typeof msg.TCPInfo?.BytesRetrans === 'number') {
+            lastBytesRetrans = msg.TCPInfo.BytesRetrans;
+          }
+          if (msg.AppInfo?.NumBytes && msg.AppInfo?.ElapsedTime && msg.AppInfo.ElapsedTime > 0) {
+            serverDownloadMbps = (msg.AppInfo.NumBytes * 8) / msg.AppInfo.ElapsedTime;
+          }
+        } catch {}
+      } else if (ev.data instanceof ArrayBuffer) {
+        totalClientBytes += ev.data.byteLength;
+      } else if (ev.data instanceof Blob) {
+        totalClientBytes += ev.data.size;
+      }
+    };
+
+    ws.onerror = () => {
+      cleanup();
+      reject(new Error('M-Lab WebSocket download connection failed.'));
+    };
+
+    ws.onclose = () => {
+      cleanup();
+      const totalSec = Math.max(0.2, (performance.now() - startTime) / 1000);
+      const clientMeanMbps = (totalClientBytes * 8) / (totalSec * 1_000_000);
+      downloadMbps = Math.round(Math.max(clientMeanMbps, serverDownloadMbps) * 100) / 100;
+      resolve();
+    };
+  });
+
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const downloadLoadedPingMs =
+    dlRttSamplesMs.length > 0
+      ? Math.round(filterOutlierAverage(dlRttSamplesMs, 0.75) * 10) / 10
+      : Math.round(minRttMs * 10) / 10;
+  const minPingMs = minRttMs > 0 ? Math.round(minRttMs * 10) / 10 : downloadLoadedPingMs;
+  const pingMs = minPingMs;
+  const jitterMs = Math.round(computeFilteredJitter(dlRttSamplesMs) * 10) / 10;
+
+  onProgress({
+    phase: 'upload',
+    liveMbps: 0,
+    progress: 0,
+    pingMs,
+    minPingMs,
+    jitterMs,
+    downloadMbps,
+    downloadLoadedPingMs,
+    server,
+  });
+
+  // Phase 3: ndt7 Upload WebSocket (~10s) using server-measured AppInfo telemetry
+  let uploadMbps = 0;
+
+  await new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(ulUrl, 'net.measurementlab.ndt.v7');
+    ws.binaryType = 'arraybuffer';
+
+    const startTime = performance.now();
+    let chunkSize = 16384; // Start at 16KB, dynamically scale per ndt7 spec up to 256KB
+    let payload = createIncompressibleBuffer(chunkSize);
+    let bytesQueued = 0;
+    let serverUploadMbps = 0;
+    let uploaderInterval: ReturnType<typeof setInterval> | null = null;
+
+    const cleanup = () => {
+      if (uploaderInterval) clearInterval(uploaderInterval);
+      clearInterval(sampler);
+      clearTimeout(maxTimer);
+      signal.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      try {
+        ws.close();
+      } catch {}
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const maxTimer = setTimeout(() => {
+      try {
+        ws.close();
+      } catch {}
+    }, 10500);
+
+    const pump = () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const maxBuffer = chunkSize * 8;
+      while (ws.bufferedAmount < maxBuffer) {
+        if (bytesQueued >= chunkSize * 16 && chunkSize < 262144) {
+          chunkSize *= 2;
+          payload = createIncompressibleBuffer(chunkSize);
+        }
+        ws.send(payload);
+        bytesQueued += payload.byteLength;
+      }
+    };
+
+    const sampler = setInterval(() => {
+      const elapsedMs = performance.now() - startTime;
+      const currentUl = serverUploadMbps > 0 ? serverUploadMbps : ((bytesQueued - ws.bufferedAmount) * 8) / (Math.max(0.2, elapsedMs / 1000) * 1_000_000);
+      uploadCurve.push(currentUl);
+      onProgress({
+        phase: 'upload',
+        liveMbps: currentUl,
+        progress: Math.min(100, Math.round((elapsedMs / 10000) * 100)),
+        pingMs,
+        minPingMs,
+        jitterMs,
+        downloadMbps,
+        uploadMbps: currentUl,
+        server,
+        uploadSample: currentUl,
+      });
+    }, 250);
+
+    ws.onopen = () => {
+      pump();
+      uploaderInterval = setInterval(pump, 30);
+    };
+
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        try {
+          const msg: Ndt7MeasurementMsg = JSON.parse(ev.data);
+          if (msg.AppInfo?.NumBytes && msg.AppInfo?.ElapsedTime && msg.AppInfo.ElapsedTime > 0) {
+            serverUploadMbps = (msg.AppInfo.NumBytes * 8) / msg.AppInfo.ElapsedTime;
+          }
+          const rttUs = msg.TCPInfo?.RTT;
+          if (rttUs && rttUs > 0) {
+            ulRttSamplesMs.push(rttUs / 1000);
+          }
+        } catch {}
+      }
+    };
+
+    ws.onerror = () => {
+      cleanup();
+      reject(new Error('M-Lab WebSocket upload connection failed.'));
+    };
+
+    ws.onclose = () => {
+      cleanup();
+      const totalSec = Math.max(0.2, (performance.now() - startTime) / 1000);
+      const fallbackMbps = ((bytesQueued - ws.bufferedAmount) * 8) / (totalSec * 1_000_000);
+      uploadMbps = Math.round((serverUploadMbps > 0 ? serverUploadMbps : fallbackMbps) * 100) / 100;
+      resolve();
+    };
+  });
+
+  const uploadLoadedPingMs =
+    ulRttSamplesMs.length > 0
+      ? Math.round(filterOutlierAverage(ulRttSamplesMs, 0.75) * 10) / 10
+      : downloadLoadedPingMs;
+
+  const packetLossPct =
+    lastBytesSent > 0
+      ? Math.min(100, Math.round((lastBytesRetrans / lastBytesSent) * 10000) / 100)
+      : 0;
+
+  return {
+    engine: 'mlab-ndt7',
+    pingMs,
+    minPingMs,
+    jitterMs,
+    downloadMbps,
+    uploadMbps,
+    downloadLoadedPingMs,
+    uploadLoadedPingMs,
+    bufferbloatGrade: computeBufferbloatGrade(minPingMs, downloadLoadedPingMs, uploadLoadedPingMs),
+    packetLossPct,
+    server,
+    downloadCurve,
+    uploadCurve,
+  };
+}

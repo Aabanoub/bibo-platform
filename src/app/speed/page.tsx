@@ -23,21 +23,35 @@ import {
   Zap,
   AlertCircle,
   Server,
+  ShieldCheck,
+  Waves,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
-
-type TestPhase = 'idle' | 'ping' | 'download' | 'upload' | 'complete' | 'error';
+import {
+  runHybridSpeedTest,
+  runMlabNdt7Test,
+  type SpeedEngineMode,
+  type HybridRoutePreference,
+  type SpeedPhase,
+  type BufferbloatGrade,
+  type ServerDescriptor,
+  type SpeedLiveSnapshot,
+} from '@/lib/speed-engines';
 
 interface SpeedHistoryEntry {
   id: string;
   timestamp: string;
+  engine: SpeedEngineMode;
   pingMs: number;
   minPingMs: number;
   jitterMs: number;
   downloadMbps: number;
   uploadMbps: number;
+  downloadLoadedPingMs?: number;
+  uploadLoadedPingMs?: number;
+  bufferbloatGrade?: BufferbloatGrade;
+  packetLossPct?: number | null;
   serverLabel?: string;
-  connectionType?: string;
 }
 
 interface NetworkSnapshot {
@@ -45,49 +59,15 @@ interface NetworkSnapshot {
   effectiveType?: string;
   type?: string;
   downlink?: number;
-  rtt?: number;
-  saveData?: boolean;
 }
 
-type ServerRoute = 'auto' | 'cloudflare' | 'evolve';
-
-interface ServerMeta {
-  provider: 'Cloudflare Global Edge' | 'Evolve Edge Server';
-  colo?: string;
-  city?: string;
-  country?: string;
-}
-
-const HISTORY_STORAGE_KEY = 'evolve_wifi_speed_history_v1';
-const CF_DOWN_URL = 'https://speed.cloudflare.com/__down';
-const CF_UP_URL = 'https://speed.cloudflare.com/__up';
-
-const DOWNLOAD_DURATION_MS = 9000;
-const UPLOAD_DURATION_MS = 8000;
-const RAMP_UP_TRIM_MS = 1800;
+const HISTORY_STORAGE_KEY = 'evolve_wifi_speed_history_v2';
 
 function formatMbps(val: number): string {
   if (!Number.isFinite(val) || val <= 0) return '0.0';
   if (val >= 100) return val.toFixed(1);
   if (val >= 10) return val.toFixed(2);
   return val.toFixed(2);
-}
-
-function createIncompressibleBuffer(sizeBytes: number): Uint8Array {
-  const buf = new Uint8Array(sizeBytes);
-  const step = 65536;
-  for (let offset = 0; offset < sizeBytes; offset += step) {
-    const len = Math.min(step, sizeBytes - offset);
-    const view = buf.subarray(offset, offset + len);
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      crypto.getRandomValues(view);
-    } else {
-      for (let i = 0; i < len; i++) {
-        view[i] = Math.floor(Math.random() * 256);
-      }
-    }
-  }
-  return buf;
 }
 
 function getGaugeMax(mbps: number): number {
@@ -108,7 +88,7 @@ function evaluateReadiness(download: number, upload: number, ping: number, jitte
   const gaming =
     ping > 0 && ping <= 45 && jitter <= 15
       ? { label: 'Excellent', tone: 'emerald' as const, detail: `${Math.round(ping)} ms ping · Minimal lag` }
-      : ping > 0 && ping <= 100 && jitter <= 35
+      : ping > 0 && ping <= 110 && jitter <= 35
       ? { label: 'Playable', tone: 'blue' as const, detail: `${Math.round(ping)} ms ping · Good for casual play` }
       : { label: 'High Latency', tone: 'amber' as const, detail: `${Math.round(ping)} ms ping · Noticeable delay` };
 
@@ -133,7 +113,7 @@ function getSpeedGrade(download: number, upload: number, ping: number) {
   if (download >= 100 && upload >= 15 && ping <= 60) {
     return { title: 'Blazing Fast', badge: 'Excellent WiFi', color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' };
   }
-  if (download >= 25 && upload >= 3 && ping <= 110) {
+  if (download >= 25 && upload >= 3 && ping <= 120) {
     return { title: 'Fast & Stable', badge: 'Great Connection', color: 'text-blue-400 border-blue-500/30 bg-blue-500/10' };
   }
   if (download >= 10 && upload >= 0.8) {
@@ -142,10 +122,29 @@ function getSpeedGrade(download: number, upload: number, ping: number) {
   return { title: 'Needs Attention', badge: 'Weak or Congested', color: 'text-amber-400 border-amber-500/30 bg-amber-500/10' };
 }
 
+function getBufferbloatBadgeStyle(grade: BufferbloatGrade): string {
+  switch (grade) {
+    case 'A+':
+    case 'A':
+      return 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300';
+    case 'B':
+      return 'border-blue-500/35 bg-blue-500/15 text-blue-300';
+    case 'C':
+      return 'border-amber-500/35 bg-amber-500/15 text-amber-300';
+    case 'D':
+      return 'border-rose-500/35 bg-rose-500/15 text-rose-300';
+    default:
+      return 'border-slate-700 bg-slate-800/70 text-slate-400';
+  }
+}
+
 export default function WifiSpeedTestPage() {
   const { isGirly, theme } = useTheme();
 
-  const [phase, setPhase] = useState<TestPhase>('idle');
+  const [engineMode, setEngineMode] = useState<SpeedEngineMode>('hybrid');
+  const [routePref, setRoutePref] = useState<HybridRoutePreference>('auto');
+
+  const [phase, setPhase] = useState<SpeedPhase>('idle');
   const [liveMbps, setLiveMbps] = useState<number>(0);
   const [phaseProgress, setPhaseProgress] = useState<number>(0);
 
@@ -154,8 +153,16 @@ export default function WifiSpeedTestPage() {
   const [jitterMs, setJitterMs] = useState<number>(0);
   const [downloadMbps, setDownloadMbps] = useState<number>(0);
   const [uploadMbps, setUploadMbps] = useState<number>(0);
-  const [serverRoute, setServerRoute] = useState<ServerRoute>('auto');
-  const [serverMeta, setServerMeta] = useState<ServerMeta>({ provider: 'Cloudflare Global Edge' });
+  const [dlLoadedPingMs, setDlLoadedPingMs] = useState<number>(0);
+  const [ulLoadedPingMs, setUlLoadedPingMs] = useState<number>(0);
+  const [bufferbloatGrade, setBufferbloatGrade] = useState<BufferbloatGrade>('--');
+  const [packetLossPct, setPacketLossPct] = useState<number | null>(null);
+
+  const [serverDesc, setServerDesc] = useState<ServerDescriptor>({
+    engine: 'hybrid',
+    provider: 'Hybrid Multi-CDN',
+    protocol: 'Multi-Origin HTTPS',
+  });
 
   const [downloadCurve, setDownloadCurve] = useState<number[]>([]);
   const [uploadCurve, setUploadCurve] = useState<number[]>([]);
@@ -166,22 +173,16 @@ export default function WifiSpeedTestPage() {
   const [networkInfo, setNetworkInfo] = useState<NetworkSnapshot>({ online: true });
 
   const abortRef = useRef<AbortController | null>(null);
-  const activeXhrsRef = useRef<Set<XMLHttpRequest>>(new Set());
   const isRunningRef = useRef<boolean>(false);
 
-  // Load saved history & browser network info
   useEffect(() => {
     try {
       const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setHistory(parsed);
-        }
+        if (Array.isArray(parsed)) setHistory(parsed);
       }
-    } catch {
-      // Ignore malformed storage
-    }
+    } catch {}
 
     const updateNetwork = () => {
       const nav = navigator as any;
@@ -191,15 +192,12 @@ export default function WifiSpeedTestPage() {
         effectiveType: conn?.effectiveType,
         type: conn?.type,
         downlink: typeof conn?.downlink === 'number' ? conn.downlink : undefined,
-        rtt: typeof conn?.rtt === 'number' ? conn.rtt : undefined,
-        saveData: Boolean(conn?.saveData),
       });
     };
 
     updateNetwork();
     window.addEventListener('online', updateNetwork);
     window.addEventListener('offline', updateNetwork);
-
     const nav = navigator as any;
     const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
     conn?.addEventListener?.('change', updateNetwork);
@@ -211,17 +209,10 @@ export default function WifiSpeedTestPage() {
     };
   }, []);
 
-  // Abort active requests if user navigates away
   useEffect(() => {
     return () => {
       isRunningRef.current = false;
       abortRef.current?.abort();
-      activeXhrsRef.current.forEach((xhr) => {
-        try {
-          xhr.abort();
-        } catch {}
-      });
-      activeXhrsRef.current.clear();
     };
   }, []);
 
@@ -229,12 +220,6 @@ export default function WifiSpeedTestPage() {
     isRunningRef.current = false;
     abortRef.current?.abort();
     abortRef.current = null;
-    activeXhrsRef.current.forEach((xhr) => {
-      try {
-        xhr.abort();
-      } catch {}
-    });
-    activeXhrsRef.current.clear();
     setPhase('idle');
     setLiveMbps(0);
     setPhaseProgress(0);
@@ -257,497 +242,26 @@ export default function WifiSpeedTestPage() {
     } catch {}
   };
 
-  // Race or select optimal edge endpoint (Cloudflare Anycast vs Evolve Edge)
-  const detectEndpoint = async (signal: AbortSignal): Promise<{ useCloudflare: boolean; meta: ServerMeta }> => {
-    const probeCloudflare = async (): Promise<{ useCloudflare: boolean; meta: ServerMeta; elapsed: number }> => {
-      const t0 = performance.now();
-      const res = await fetch(`${CF_DOWN_URL}?bytes=262144&t=${Date.now()}`, {
-        cache: 'no-store',
-        signal,
-      });
-      if (!res.ok) throw new Error('Cloudflare probe failed');
-      const colo = res.headers.get('cf-meta-colo') || undefined;
-      const city = res.headers.get('cf-meta-city') || undefined;
-      const country = res.headers.get('cf-meta-country') || undefined;
-      await res.arrayBuffer();
-      return {
-        useCloudflare: true,
-        elapsed: performance.now() - t0,
-        meta: {
-          provider: 'Cloudflare Global Edge',
-          colo,
-          city,
-          country,
-        },
-      };
-    };
-
-    const probeEvolve = async (): Promise<{ useCloudflare: boolean; meta: ServerMeta; elapsed: number }> => {
-      const t0 = performance.now();
-      const res = await fetch(`/api/speed?mode=download&size=262144&t=${Date.now()}`, {
-        cache: 'no-store',
-        signal,
-      });
-      if (!res.ok) throw new Error('Evolve probe failed');
-      await res.arrayBuffer();
-      return {
-        useCloudflare: false,
-        elapsed: performance.now() - t0,
-        meta: {
-          provider: 'Evolve Edge Server',
-        },
-      };
-    };
-
-    if (serverRoute === 'evolve') {
-      try {
-        const ev = await probeEvolve();
-        return { useCloudflare: ev.useCloudflare, meta: ev.meta };
-      } catch (err: any) {
-        if (err?.name === 'AbortError') throw err;
-        return { useCloudflare: true, meta: { provider: 'Cloudflare Global Edge' } };
-      }
+  const handleProgress = useCallback((snap: SpeedLiveSnapshot) => {
+    setPhase(snap.phase);
+    setLiveMbps(snap.liveMbps);
+    setPhaseProgress(snap.progress);
+    if (typeof snap.pingMs === 'number') setPingMs(snap.pingMs);
+    if (typeof snap.minPingMs === 'number') setMinPingMs(snap.minPingMs);
+    if (typeof snap.jitterMs === 'number') setJitterMs(snap.jitterMs);
+    if (typeof snap.downloadMbps === 'number') setDownloadMbps(snap.downloadMbps);
+    if (typeof snap.uploadMbps === 'number') setUploadMbps(snap.uploadMbps);
+    if (typeof snap.downloadLoadedPingMs === 'number') setDlLoadedPingMs(snap.downloadLoadedPingMs);
+    if (typeof snap.uploadLoadedPingMs === 'number') setUlLoadedPingMs(snap.uploadLoadedPingMs);
+    if (typeof snap.packetLossPct === 'number') setPacketLossPct(snap.packetLossPct);
+    if (snap.server) setServerDesc(snap.server);
+    if (typeof snap.downloadSample === 'number') {
+      setDownloadCurve((prev) => [...prev, snap.downloadSample!]);
     }
-
-    if (serverRoute === 'cloudflare') {
-      try {
-        const cf = await probeCloudflare();
-        return { useCloudflare: cf.useCloudflare, meta: cf.meta };
-      } catch (err: any) {
-        if (err?.name === 'AbortError') throw err;
-        return { useCloudflare: false, meta: { provider: 'Evolve Edge Server' } };
-      }
+    if (typeof snap.uploadSample === 'number') {
+      setUploadCurve((prev) => [...prev, snap.uploadSample!]);
     }
-
-    // Auto mode: race both probes so whichever route is least throttled by the ISP wins immediately
-    try {
-      const raceController = new AbortController();
-      const onParentAbort = () => raceController.abort();
-      signal.addEventListener('abort', onParentAbort, { once: true });
-
-      const winner = await Promise.any([
-        fetch(`${CF_DOWN_URL}?bytes=262144&t=${Date.now()}`, { cache: 'no-store', signal: raceController.signal }).then(async (res) => {
-          if (!res.ok) throw new Error('CF HTTP error');
-          const colo = res.headers.get('cf-meta-colo') || undefined;
-          const city = res.headers.get('cf-meta-city') || undefined;
-          const country = res.headers.get('cf-meta-country') || undefined;
-          await res.arrayBuffer();
-          return {
-            useCloudflare: true,
-            meta: { provider: 'Cloudflare Global Edge' as const, colo, city, country },
-          };
-        }),
-        fetch(`/api/speed?mode=download&size=262144&t=${Date.now()}`, { cache: 'no-store', signal: raceController.signal }).then(async (res) => {
-          if (!res.ok) throw new Error('Evolve HTTP error');
-          await res.arrayBuffer();
-          return {
-            useCloudflare: false,
-            meta: { provider: 'Evolve Edge Server' as const },
-          };
-        }),
-      ]);
-
-      raceController.abort();
-      signal.removeEventListener('abort', onParentAbort);
-      return winner;
-    } catch (err: any) {
-      if (signal.aborted || err?.name === 'AbortError') throw new DOMException('Aborted', 'AbortError');
-    }
-
-    return {
-      useCloudflare: false,
-      meta: { provider: 'Evolve Edge Server' },
-    };
-  };
-
-  // Phase 1: Ping & Jitter
-  const measurePing = async (
-    signal: AbortSignal,
-    useCloudflare: boolean
-  ): Promise<{ avg: number; min: number; jitter: number }> => {
-    const pingUrl = (idx: number) =>
-      useCloudflare
-        ? `${CF_DOWN_URL}?bytes=0&i=${idx}&t=${Date.now()}`
-        : `/api/speed?mode=ping&i=${idx}&t=${Date.now()}`;
-
-    // Two warmup round trips to reuse active HTTP/2 / HTTP/3 keep-alive socket
-    await fetch(pingUrl(-1), { cache: 'no-store', signal });
-    await fetch(pingUrl(-2), { cache: 'no-store', signal });
-
-    const rtts: number[] = [];
-    const rounds = 10;
-
-    for (let i = 0; i < rounds; i++) {
-      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      const start = performance.now();
-      const res = await fetch(pingUrl(i), { cache: 'no-store', signal });
-      await res.arrayBuffer();
-
-      // Use Resource Timing when available to subtract browser queueing delay
-      let measuredRtt = performance.now() - start;
-      try {
-        const entries = performance.getEntriesByName(res.url) as PerformanceResourceTiming[];
-        const latest = entries[entries.length - 1];
-        if (latest && latest.responseEnd > latest.requestStart && latest.requestStart > 0) {
-          const networkOnly = latest.responseEnd - latest.requestStart;
-          if (networkOnly > 0 && networkOnly < measuredRtt) {
-            measuredRtt = networkOnly;
-          }
-        }
-      } catch {}
-
-      rtts.push(measuredRtt);
-      setPhaseProgress(Math.round(((i + 1) / rounds) * 100));
-    }
-
-    const sorted = [...rtts].sort((a, b) => a - b);
-    const min = sorted[0];
-    // Average lower 70% to eliminate transient background OS scheduling spikes (Speedtest style)
-    const trimmedCount = Math.max(1, Math.ceil(sorted.length * 0.7));
-    const trimmedAvg =
-      sorted.slice(0, trimmedCount).reduce((a, b) => a + b, 0) / trimmedCount;
-
-    // Filter extreme transient spikes out of jitter so one TCP stall doesn't skew jitter to thousands of ms
-    const diffs: number[] = [];
-    for (let i = 1; i < rtts.length; i++) {
-      diffs.push(Math.abs(rtts[i] - rtts[i - 1]));
-    }
-    diffs.sort((a, b) => a - b);
-    const trimmedDiffCount = Math.max(1, Math.floor(diffs.length * 0.75));
-    const jitter =
-      diffs.length > 0
-        ? diffs.slice(0, trimmedDiffCount).reduce((a, b) => a + b, 0) / trimmedDiffCount
-        : 0;
-
-    return {
-      avg: Math.round(trimmedAvg * 10) / 10,
-      min: Math.round(min * 10) / 10,
-      jitter: Math.round(jitter * 10) / 10,
-    };
-  };
-
-  // Phase 2: High-Concurrency Multi-Stream Download (eliminates BDP stalls on high RTT links)
-  const measureDownload = async (signal: AbortSignal, useCloudflare: boolean): Promise<number> => {
-    // Large continuous payloads so connections never stall waiting for new GET round-trips
-    const chunkBytes = useCloudflare ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
-    const concurrency = 6;
-
-    const testAbort = new AbortController();
-    const onParentAbort = () => testAbort.abort();
-    signal.addEventListener('abort', onParentAbort, { once: true });
-
-    const startTime = performance.now();
-    const samples: { t: number; bytes: number }[] = [];
-    const steadyRates: number[] = [];
-    let totalBytes = 0;
-    let steadyStartTime: number | null = null;
-    let steadyBaseBytes = 0;
-
-    const curvePoints: number[] = [];
-
-    const sampler = setInterval(() => {
-      const now = performance.now();
-      const elapsed = now - startTime;
-      setPhaseProgress(Math.min(100, Math.round((elapsed / DOWNLOAD_DURATION_MS) * 100)));
-
-      if (elapsed >= RAMP_UP_TRIM_MS && steadyStartTime === null) {
-        steadyStartTime = now;
-        steadyBaseBytes = totalBytes;
-      }
-
-      // Compute rolling 1200ms sliding window Mbps for smooth live needle
-      const windowCutoff = now - 1200;
-      let recentStartBytes = 0;
-      let recentStartTime = startTime;
-      for (let i = samples.length - 1; i >= 0; i--) {
-        if (samples[i].t <= windowCutoff) {
-          recentStartBytes = samples[i].bytes;
-          recentStartTime = samples[i].t;
-          break;
-        }
-      }
-
-      const dtSec = Math.max(0.2, (now - recentStartTime) / 1000);
-      const instantMbps = ((totalBytes - recentStartBytes) * 8) / (dtSec * 1_000_000);
-      const safeMbps = Number.isFinite(instantMbps) && instantMbps >= 0 ? instantMbps : 0;
-
-      if (elapsed >= RAMP_UP_TRIM_MS && safeMbps > 0) {
-        steadyRates.push(safeMbps);
-      }
-
-      setLiveMbps(safeMbps);
-      setDownloadMbps(safeMbps);
-      curvePoints.push(safeMbps);
-      setDownloadCurve([...curvePoints]);
-    }, 100);
-
-    const stopTimer = setTimeout(() => {
-      testAbort.abort();
-    }, DOWNLOAD_DURATION_MS);
-
-    const worker = async (workerId: number) => {
-      let iter = 0;
-      // Slight stagger on first launch prevents a huge simultaneous TLS spike while opening 6 sockets cleanly
-      if (workerId > 0) {
-        await new Promise((r) => setTimeout(r, workerId * 45));
-      }
-      while (!testAbort.signal.aborted && performance.now() - startTime < DOWNLOAD_DURATION_MS) {
-        try {
-          const url = useCloudflare
-            ? `${CF_DOWN_URL}?bytes=${chunkBytes}&w=${workerId}&i=${iter++}&t=${Date.now()}`
-            : `/api/speed?mode=download&size=${chunkBytes}&w=${workerId}&i=${iter++}&t=${Date.now()}`;
-          const res = await fetch(url, { cache: 'no-store', signal: testAbort.signal });
-          if (!res.ok || !res.body) break;
-          const reader = res.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) {
-              totalBytes += value.byteLength;
-              samples.push({ t: performance.now(), bytes: totalBytes });
-            }
-          }
-        } catch (err: any) {
-          if (err?.name === 'AbortError') break;
-          // Retry briefly if one socket hits a hiccup unless parent cancelled
-          if (testAbort.signal.aborted) break;
-        }
-      }
-    };
-
-    try {
-      await Promise.all(Array.from({ length: concurrency }, (_, idx) => worker(idx)));
-    } finally {
-      clearTimeout(stopTimer);
-      clearInterval(sampler);
-      signal.removeEventListener('abort', onParentAbort);
-    }
-
-    if (signal.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    const endTime = performance.now();
-    // Calculate steady-state average after TCP slow-start ramp-up
-    const useSteady =
-      steadyStartTime !== null && endTime - steadyStartTime > 1500 && totalBytes > steadyBaseBytes;
-    const effectiveMs = useSteady ? endTime - steadyStartTime! : Math.max(200, endTime - startTime);
-    const effectiveBytes = useSteady ? totalBytes - steadyBaseBytes : totalBytes;
-    const steadyAvgMbps = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
-
-    // Speedtest trims the slowest samples and blends steady-state throughput with top sustained speed
-    let finalMbps = steadyAvgMbps;
-    if (steadyRates.length >= 10) {
-      const sortedRates = [...steadyRates].sort((a, b) => a - b);
-      const topHalf = sortedRates.slice(Math.floor(sortedRates.length * 0.45));
-      const topMean = topHalf.reduce((a, b) => a + b, 0) / topHalf.length;
-      finalMbps = Math.max(steadyAvgMbps, topMean);
-    }
-
-    return Math.round(finalMbps * 100) / 100;
-  };
-
-  // Phase 3: Multi-Stream Concurrent Upload (adaptive chunk size prevents bufferbloat on slow uplinks)
-  const measureUpload = async (
-    signal: AbortSignal,
-    useCloudflare: boolean,
-    refDownloadMbps: number
-  ): Promise<number> => {
-    let activeUseCloudflare = useCloudflare;
-
-    // Warmup 64KB upload so socket/TLS is ready and verify upload route succeeds
-    const warmupPayload = new Blob([createIncompressibleBuffer(65536).buffer as ArrayBuffer], {
-      type: 'text/plain',
-    });
-    const warmupUrl = activeUseCloudflare
-      ? `${CF_UP_URL}?w=warmup&t=${Date.now()}`
-      : `/api/speed?mode=upload&w=warmup&t=${Date.now()}`;
-
-    try {
-      const wRes = await fetch(warmupUrl, {
-        method: 'POST',
-        body: warmupPayload,
-        cache: 'no-store',
-        signal,
-      });
-      if (!wRes.ok && activeUseCloudflare) {
-        activeUseCloudflare = false;
-      }
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || signal.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      if (activeUseCloudflare) {
-        activeUseCloudflare = false;
-      }
-    }
-
-    // Adaptive chunk sizes: keep upload requests completing well within 8s even on 0.5-1 Mbps lines
-    const chunkBytes =
-      refDownloadMbps >= 50
-        ? activeUseCloudflare
-          ? 3 * 1024 * 1024
-          : 1536 * 1024
-        : refDownloadMbps >= 15
-        ? 512 * 1024
-        : 192 * 1024;
-    const concurrency = refDownloadMbps >= 50 ? 4 : refDownloadMbps >= 15 ? 3 : 2;
-
-    const payloadBytes = createIncompressibleBuffer(chunkBytes);
-    // text/plain avoids CORS preflight latency while sending raw uncompressible payload
-    const payloadBlob = new Blob([payloadBytes.buffer as ArrayBuffer], { type: 'text/plain' });
-
-    let stopped = false;
-    const onParentAbort = () => {
-      stopped = true;
-      activeXhrsRef.current.forEach((xhr) => {
-        try {
-          xhr.abort();
-        } catch {}
-      });
-    };
-    signal.addEventListener('abort', onParentAbort, { once: true });
-
-    const startTime = performance.now();
-    const samples: { t: number; bytes: number }[] = [];
-    const steadyRates: number[] = [];
-    let totalUploadedBytes = 0;
-    let steadyStartTime: number | null = null;
-    let steadyBaseBytes = 0;
-
-    const curvePoints: number[] = [];
-
-    const sampler = setInterval(() => {
-      const now = performance.now();
-      const elapsed = now - startTime;
-      setPhaseProgress(Math.min(100, Math.round((elapsed / UPLOAD_DURATION_MS) * 100)));
-
-      if (elapsed >= RAMP_UP_TRIM_MS && steadyStartTime === null) {
-        steadyStartTime = now;
-        steadyBaseBytes = totalUploadedBytes;
-      }
-
-      const windowCutoff = now - 1200;
-      let recentStartBytes = 0;
-      let recentStartTime = startTime;
-      for (let i = samples.length - 1; i >= 0; i--) {
-        if (samples[i].t <= windowCutoff) {
-          recentStartBytes = samples[i].bytes;
-          recentStartTime = samples[i].t;
-          break;
-        }
-      }
-
-      const dtSec = Math.max(0.2, (now - recentStartTime) / 1000);
-      const instantMbps = ((totalUploadedBytes - recentStartBytes) * 8) / (dtSec * 1_000_000);
-      const safeMbps = Number.isFinite(instantMbps) && instantMbps >= 0 ? instantMbps : 0;
-
-      if (elapsed >= RAMP_UP_TRIM_MS && safeMbps > 0) {
-        steadyRates.push(safeMbps);
-      }
-
-      setLiveMbps(safeMbps);
-      setUploadMbps(safeMbps);
-      curvePoints.push(safeMbps);
-      setUploadCurve([...curvePoints]);
-    }, 100);
-
-    const stopTimer = setTimeout(() => {
-      stopped = true;
-      activeXhrsRef.current.forEach((xhr) => {
-        try {
-          xhr.abort();
-        } catch {}
-      });
-    }, UPLOAD_DURATION_MS);
-
-    const sendSingleUpload = (workerId: number, iter: number) =>
-      new Promise<void>((resolve) => {
-        if (stopped || signal.aborted) {
-          resolve();
-          return;
-        }
-        const xhr = new XMLHttpRequest();
-        activeXhrsRef.current.add(xhr);
-        let lastLoaded = 0;
-
-        xhr.upload.onprogress = (ev) => {
-          if (stopped) return;
-          const delta = Math.max(0, ev.loaded - lastLoaded);
-          lastLoaded = ev.loaded;
-          if (delta > 0) {
-            totalUploadedBytes += delta;
-            samples.push({ t: performance.now(), bytes: totalUploadedBytes });
-          }
-        };
-
-        xhr.onload = () => {
-          activeXhrsRef.current.delete(xhr);
-          if (lastLoaded < chunkBytes && xhr.status >= 200 && xhr.status < 300) {
-            totalUploadedBytes += chunkBytes - lastLoaded;
-            samples.push({ t: performance.now(), bytes: totalUploadedBytes });
-          }
-          resolve();
-        };
-
-        xhr.onerror = () => {
-          activeXhrsRef.current.delete(xhr);
-          resolve();
-        };
-
-        xhr.onabort = () => {
-          activeXhrsRef.current.delete(xhr);
-          resolve();
-        };
-
-        const targetUrl = activeUseCloudflare
-          ? `${CF_UP_URL}?w=${workerId}&i=${iter}&t=${Date.now()}`
-          : `/api/speed?mode=upload&w=${workerId}&i=${iter}&t=${Date.now()}`;
-
-        xhr.open('POST', targetUrl, true);
-        xhr.send(payloadBlob);
-      });
-
-    const worker = async (workerId: number) => {
-      let iter = 0;
-      if (workerId > 0) {
-        await new Promise((r) => setTimeout(r, workerId * 50));
-      }
-      while (!stopped && !signal.aborted && performance.now() - startTime < UPLOAD_DURATION_MS) {
-        await sendSingleUpload(workerId, iter++);
-      }
-    };
-
-    try {
-      await Promise.all(Array.from({ length: concurrency }, (_, idx) => worker(idx)));
-    } finally {
-      clearTimeout(stopTimer);
-      clearInterval(sampler);
-      signal.removeEventListener('abort', onParentAbort);
-    }
-
-    if (signal.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    const endTime = performance.now();
-    const useSteady =
-      steadyStartTime !== null && endTime - steadyStartTime > 1200 && totalUploadedBytes > steadyBaseBytes;
-    const effectiveMs = useSteady ? endTime - steadyStartTime! : Math.max(200, endTime - startTime);
-    const effectiveBytes = useSteady ? totalUploadedBytes - steadyBaseBytes : totalUploadedBytes;
-    const steadyAvgMbps = (effectiveBytes * 8) / ((effectiveMs / 1000) * 1_000_000);
-
-    let finalMbps = steadyAvgMbps;
-    if (steadyRates.length >= 10) {
-      const sortedRates = [...steadyRates].sort((a, b) => a - b);
-      const topHalf = sortedRates.slice(Math.floor(sortedRates.length * 0.45));
-      const topMean = topHalf.reduce((a, b) => a + b, 0) / topHalf.length;
-      // Guard against initial socket buffer burst inflating slow lines
-      finalMbps = steadyAvgMbps > 0 ? Math.min(topMean, steadyAvgMbps * 1.35) : topMean;
-    }
-
-    return Math.round(finalMbps * 100) / 100;
-  };
+  }, []);
 
   const startSpeedTest = async () => {
     if (isRunningRef.current) return;
@@ -764,6 +278,10 @@ export default function WifiSpeedTestPage() {
     setJitterMs(0);
     setDownloadMbps(0);
     setUploadMbps(0);
+    setDlLoadedPingMs(0);
+    setUlLoadedPingMs(0);
+    setBufferbloatGrade('--');
+    setPacketLossPct(null);
     setDownloadCurve([]);
     setUploadCurve([]);
 
@@ -772,50 +290,39 @@ export default function WifiSpeedTestPage() {
         throw new Error('You appear to be offline. Please check your WiFi connection and try again.');
       }
 
-      // 0. Select optimal edge CDN node
-      setPhase('ping');
-      const { useCloudflare, meta } = await detectEndpoint(controller.signal);
-      setServerMeta(meta);
+      const result =
+        engineMode === 'mlab-ndt7'
+          ? await runMlabNdt7Test(controller.signal, handleProgress)
+          : await runHybridSpeedTest(routePref, controller.signal, handleProgress);
 
-      // 1. Ping & Jitter
-      const pingResult = await measurePing(controller.signal, useCloudflare);
-      setPingMs(pingResult.avg);
-      setMinPingMs(pingResult.min);
-      setJitterMs(pingResult.jitter);
-
-      // 2. Download
-      setPhase('download');
-      setPhaseProgress(0);
-      const dlSpeed = await measureDownload(controller.signal, useCloudflare);
-      setDownloadMbps(dlSpeed);
-      setLiveMbps(dlSpeed);
-
-      // Brief cooldown so receive buffers drain cleanly
-      await new Promise((r) => setTimeout(r, 400));
-      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-
-      // 3. Upload
-      setPhase('upload');
-      setPhaseProgress(0);
-      const ulSpeed = await measureUpload(controller.signal, useCloudflare, dlSpeed);
-      setUploadMbps(ulSpeed);
-      setLiveMbps(dlSpeed);
-
+      setPingMs(result.pingMs);
+      setMinPingMs(result.minPingMs);
+      setJitterMs(result.jitterMs);
+      setDownloadMbps(result.downloadMbps);
+      setUploadMbps(result.uploadMbps);
+      setDlLoadedPingMs(result.downloadLoadedPingMs);
+      setUlLoadedPingMs(result.uploadLoadedPingMs);
+      setBufferbloatGrade(result.bufferbloatGrade);
+      setPacketLossPct(result.packetLossPct);
+      setServerDesc(result.server);
+      setLiveMbps(result.downloadMbps);
       setPhase('complete');
       setPhaseProgress(100);
-
-      const serverLabel = meta.colo ? `Edge (${meta.colo})` : 'Edge Server';
 
       saveHistoryEntry({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
-        pingMs: pingResult.avg,
-        minPingMs: pingResult.min,
-        jitterMs: pingResult.jitter,
-        downloadMbps: dlSpeed,
-        uploadMbps: ulSpeed,
-        serverLabel,
-        connectionType: networkInfo.effectiveType?.toUpperCase() || networkInfo.type || 'WiFi / Broadband',
+        engine: result.engine,
+        pingMs: result.pingMs,
+        minPingMs: result.minPingMs,
+        jitterMs: result.jitterMs,
+        downloadMbps: result.downloadMbps,
+        uploadMbps: result.uploadMbps,
+        downloadLoadedPingMs: result.downloadLoadedPingMs,
+        uploadLoadedPingMs: result.uploadLoadedPingMs,
+        bufferbloatGrade: result.bufferbloatGrade,
+        packetLossPct: result.packetLossPct,
+        serverLabel: result.server.location || result.server.provider,
       });
     } catch (err: any) {
       if (err?.name === 'AbortError') {
@@ -832,17 +339,19 @@ export default function WifiSpeedTestPage() {
   };
 
   const handleCopyReport = async () => {
-    const summary = [
+    const lines = [
       `Evolve WiFi Speed Test (${new Date().toLocaleString()})`,
-      `Server: ${serverMeta.provider}${serverMeta.colo ? ` [${serverMeta.colo}]` : ''}`,
+      `Engine: ${serverDesc.provider} [${serverDesc.protocol}]`,
+      serverDesc.location ? `Node: ${serverDesc.location}` : null,
       `Download: ${formatMbps(downloadMbps)} Mbps`,
       `Upload: ${formatMbps(uploadMbps)} Mbps`,
-      `Ping: ${pingMs} ms (Min: ${minPingMs} ms)`,
-      `Jitter: ${jitterMs} ms`,
-    ].join('\n');
+      `Idle Ping: ${pingMs} ms (Min: ${minPingMs} ms) | Jitter: ${jitterMs} ms`,
+      `Loaded Ping: Down ${dlLoadedPingMs} ms / Up ${ulLoadedPingMs} ms (Bufferbloat: ${bufferbloatGrade})`,
+      packetLossPct !== null ? `TCP Retransmission Loss: ${packetLossPct}%` : null,
+    ].filter(Boolean);
 
     try {
-      await navigator.clipboard.writeText(summary);
+      await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {}
@@ -850,15 +359,9 @@ export default function WifiSpeedTestPage() {
 
   const isRunning = phase === 'ping' || phase === 'download' || phase === 'upload';
 
-  // Gauge Geometry
   const peakSeen = Math.max(liveMbps, downloadMbps, uploadMbps);
   const gaugeMax = useMemo(() => getGaugeMax(peakSeen), [peakSeen]);
-  const gaugeValue =
-    phase === 'complete'
-      ? downloadMbps
-      : phase === 'ping'
-      ? 0
-      : liveMbps;
+  const gaugeValue = phase === 'complete' ? downloadMbps : phase === 'ping' ? 0 : liveMbps;
 
   const radius = 115;
   const arcLength = Math.PI * radius;
@@ -902,7 +405,7 @@ export default function WifiSpeedTestPage() {
   return (
     <div className="space-y-6 pb-8">
       {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-4">
+      <header className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
           <div
             className={`flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br ${accentGradient} text-white shadow-lg shadow-blue-500/20`}
@@ -928,36 +431,66 @@ export default function WifiSpeedTestPage() {
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-400">
-              Multi-stream high-accuracy bandwidth test via global edge servers
+              Hybrid Pro diagnostics: Dual-CDN Progressive HTTPS + M-Lab TCP BBR WebSocket
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Route Selector Pills */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Primary Engine Toggle */}
           <div className="inline-flex items-center rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-[11px] font-semibold">
-            {(
-              [
-                { id: 'auto', label: 'Auto Best' },
-                { id: 'cloudflare', label: 'Cloudflare' },
-                { id: 'evolve', label: 'Evolve Edge' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={isRunning}
-                onClick={() => setServerRoute(opt.id)}
-                className={`rounded-lg px-2.5 py-1 transition disabled:opacity-50 ${
-                  serverRoute === opt.id
-                    ? 'bg-slate-700 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => setEngineMode('hybrid')}
+              className={`rounded-lg px-3 py-1.5 transition disabled:opacity-50 ${
+                engineMode === 'hybrid'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Hybrid Multi-CDN
+            </button>
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => setEngineMode('mlab-ndt7')}
+              className={`rounded-lg px-3 py-1.5 transition disabled:opacity-50 ${
+                engineMode === 'mlab-ndt7'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              M-Lab BBR (ndt7)
+            </button>
           </div>
+
+          {/* Sub-route filter for Hybrid Mode */}
+          {engineMode === 'hybrid' && (
+            <div className="inline-flex items-center rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-[11px] font-semibold">
+              {(
+                [
+                  { id: 'auto', label: 'Auto Dual' },
+                  { id: 'cloudflare', label: 'Cloudflare' },
+                  { id: 'evolve', label: 'Evolve Edge' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => setRoutePref(opt.id)}
+                  className={`rounded-lg px-2.5 py-1.5 transition disabled:opacity-50 ${
+                    routePref === opt.id
+                      ? 'bg-slate-700 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {phase === 'complete' && (
             <button
@@ -969,6 +502,7 @@ export default function WifiSpeedTestPage() {
               <span>{copied ? 'Copied!' : 'Copy Result'}</span>
             </button>
           )}
+
           {isRunning ? (
             <button
               type="button"
@@ -990,6 +524,16 @@ export default function WifiSpeedTestPage() {
           )}
         </div>
       </header>
+
+      {/* M-Lab Open Data Disclosure Pill */}
+      {engineMode === 'mlab-ndt7' && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200 flex items-center gap-2.5">
+          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>
+            <strong>M-Lab Scientific BBR Engine:</strong> Runs a single WebSocket (`wss://`) stream using TCP BBR to measure true congestion, kernel MinRTT, and packet retransmission loss. Per Measurement Lab policy, anonymized metrics &amp; your public IP are published to M-Lab&apos;s open research dataset.
+          </span>
+        </div>
+      )}
 
       {/* Error Banner */}
       {errorMsg && (
@@ -1024,10 +568,19 @@ export default function WifiSpeedTestPage() {
                 }
               />
               <span>
-                {phase === 'idle' && 'Ready to Measure'}
-                {phase === 'ping' && 'Step 1/3: Measuring Ping & Jitter...'}
-                {phase === 'download' && 'Step 2/3: Testing Download (6 Streams)...'}
-                {phase === 'upload' && 'Step 3/3: Testing Upload (4 Streams)...'}
+                {phase === 'idle' &&
+                  (engineMode === 'mlab-ndt7'
+                    ? 'Ready · M-Lab BBR Engine'
+                    : 'Ready · Hybrid Multi-CDN Engine')}
+                {phase === 'ping' && 'Step 1/3: Probing Latency & Routes...'}
+                {phase === 'download' &&
+                  (engineMode === 'mlab-ndt7'
+                    ? 'Step 2/3: M-Lab WebSocket BBR Download...'
+                    : 'Step 2/3: Progressive Multi-Origin Download...')}
+                {phase === 'upload' &&
+                  (engineMode === 'mlab-ndt7'
+                    ? 'Step 3/3: M-Lab WebSocket Upload...'
+                    : 'Step 3/3: Adaptive Multi-Stream Upload...')}
                 {phase === 'complete' && 'Test Complete'}
                 {phase === 'error' && 'Test Failed'}
               </span>
@@ -1040,15 +593,15 @@ export default function WifiSpeedTestPage() {
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/60 px-3 py-1 text-[11px] text-slate-400">
                 <Server size={12} className="text-cyan-400" />
-                {serverMeta.colo
-                  ? `${serverMeta.provider} (${serverMeta.colo})`
-                  : serverMeta.provider}
+                {serverDesc.location
+                  ? `${serverDesc.provider} (${serverDesc.location})`
+                  : serverDesc.provider}
               </span>
             )}
           </div>
 
           {/* Semicircular SVG Speedometer */}
-          <div className="relative z-10 my-6 flex flex-col items-center justify-center">
+          <div className="relative z-10 my-5 flex flex-col items-center justify-center">
             <svg
               viewBox="0 0 280 165"
               className="w-full max-w-[340px] overflow-visible select-none"
@@ -1129,10 +682,10 @@ export default function WifiSpeedTestPage() {
                   : phase === 'download'
                   ? 'Live Download Throughput'
                   : phase === 'complete'
-                  ? 'Sustained Download Speed'
+                  ? `Sustained Download (${serverDesc.protocol})`
                   : phase === 'ping'
-                  ? 'Checking Latency...'
-                  : 'Click Start Speed Test to begin'}
+                  ? 'Measuring Latency & Jitter...'
+                  : 'Choose engine mode above & click Start Speed Test'}
               </p>
             </div>
 
@@ -1150,11 +703,11 @@ export default function WifiSpeedTestPage() {
             </div>
           </div>
 
-          {/* 4 Metric Cards Row */}
+          {/* 4 Core Metric Cards Row */}
           <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
             <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>Ping</span>
+                <span>Idle Ping</span>
                 <Zap size={14} className="text-amber-400" />
               </div>
               <div className="mt-1.5 font-mono text-xl font-extrabold text-white">
@@ -1162,20 +715,22 @@ export default function WifiSpeedTestPage() {
                 <span className="ml-1 text-xs font-normal text-slate-400">ms</span>
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                {minPingMs > 0 ? `Min ${minPingMs.toFixed(0)} ms` : 'Unloaded RTT'}
+                {minPingMs > 0 ? `Min ${minPingMs.toFixed(0)} ms` : 'Baseline RTT'}
               </p>
             </div>
 
             <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>Jitter</span>
+                <span>{packetLossPct !== null ? 'Jitter / Loss' : 'Jitter'}</span>
                 <Activity size={14} className="text-indigo-400" />
               </div>
               <div className="mt-1.5 font-mono text-xl font-extrabold text-white">
-                {phase === 'idle' || (phase === 'ping' && jitterMs === 0) ? '--' : jitterMs.toFixed(1)}
+                {jitterMs > 0 ? jitterMs.toFixed(1) : '--'}
                 <span className="ml-1 text-xs font-normal text-slate-400">ms</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">Ping stability</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {packetLossPct !== null ? `Loss ${packetLossPct.toFixed(2)}%` : 'Ping stability'}
+              </p>
             </div>
 
             <div
@@ -1193,7 +748,9 @@ export default function WifiSpeedTestPage() {
                 {downloadMbps > 0 ? formatMbps(downloadMbps) : '--'}
                 <span className="ml-1 text-xs font-normal text-slate-400">Mbps</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">Sustained speed</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {dlLoadedPingMs > 0 ? `Loaded ${dlLoadedPingMs.toFixed(0)} ms` : 'Peak throughput'}
+              </p>
             </div>
 
             <div
@@ -1211,7 +768,31 @@ export default function WifiSpeedTestPage() {
                 {uploadMbps > 0 ? formatMbps(uploadMbps) : '--'}
                 <span className="ml-1 text-xs font-normal text-slate-400">Mbps</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">Upstream rate</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {ulLoadedPingMs > 0 ? `Loaded ${ulLoadedPingMs.toFixed(0)} ms` : 'Upstream rate'}
+              </p>
+            </div>
+          </div>
+
+          {/* Loaded Latency / Bufferbloat Strip */}
+          <div className="relative z-10 mt-3 rounded-2xl border border-slate-800/90 bg-slate-950/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-slate-300">
+              <Waves size={15} className="text-cyan-400" />
+              <span className="font-semibold">Loaded Latency &amp; Bufferbloat</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <span className="text-slate-400">
+                Idle: <strong className="text-white">{pingMs > 0 ? `${Math.round(pingMs)} ms` : '--'}</strong>
+              </span>
+              <span className="text-cyan-300">
+                Down Load: <strong>{dlLoadedPingMs > 0 ? `${Math.round(dlLoadedPingMs)} ms` : '--'}</strong>
+              </span>
+              <span className="text-purple-300">
+                Up Load: <strong>{ulLoadedPingMs > 0 ? `${Math.round(ulLoadedPingMs)} ms` : '--'}</strong>
+              </span>
+              <span className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold ${getBufferbloatBadgeStyle(bufferbloatGrade)}`}>
+                Grade {bufferbloatGrade}
+              </span>
             </div>
           </div>
         </div>
@@ -1240,7 +821,7 @@ export default function WifiSpeedTestPage() {
             <div className="h-28 w-full rounded-2xl border border-slate-800/80 bg-slate-950/70 p-2 flex items-center justify-center">
               {downloadCurve.length < 2 && uploadCurve.length < 2 ? (
                 <p className="text-xs text-slate-500">
-                  Real-time download & upload waveforms appear during a test
+                  Real-time download &amp; upload waveforms appear during a test
                 </p>
               ) : (
                 <svg viewBox="0 0 300 90" className="w-full h-full overflow-visible">
@@ -1335,24 +916,24 @@ export default function WifiSpeedTestPage() {
           <div className="rounded-3xl border border-slate-800 bg-slate-900/75 p-5 space-y-3 shadow-xl">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Info size={15} className="text-blue-400" />
-              Edge Server & Network Diagnostics
+              Engine &amp; Network Diagnostics
             </h2>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                <span className="text-[11px] text-slate-500 block">Edge Server</span>
+                <span className="text-[11px] text-slate-500 block">Active Node / Engine</span>
                 <span className="font-semibold text-slate-200 truncate block">
-                  {serverMeta.colo ? `${serverMeta.colo} · ${serverMeta.city || serverMeta.country || 'CDN'}` : serverMeta.provider}
+                  {serverDesc.location || serverDesc.provider}
                 </span>
               </div>
               <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                <span className="text-[11px] text-slate-500 block">Connection Mode</span>
+                <span className="text-[11px] text-slate-500 block">Browser Interface</span>
                 <span className="font-semibold text-slate-200 uppercase">
                   {networkInfo.type || networkInfo.effectiveType || 'Broadband'}
                 </span>
               </div>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Uses 6 concurrent download streams and 4 concurrent upload streams over Cloudflare&apos;s nearest high-capacity Anycast edge server (with automatic local edge fallback) so TCP latency doesn&apos;t bottleneck your true WiFi speed.
+              <strong>Hybrid Multi-CDN</strong> splits downloads across distinct edge origins to bypass HTTP/2 single-socket limits and measure Loaded Bufferbloat. <strong>M-Lab BBR (ndt7)</strong> uses Google/Measurement Lab&apos;s WebSocket protocol with Linux TCP BBR &amp; kernel packet loss tracking.
             </p>
           </div>
         </div>
@@ -1383,7 +964,7 @@ export default function WifiSpeedTestPage() {
         {history.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/40 py-8 text-center">
             <p className="text-xs text-slate-500">
-              No saved tests yet. Run your first WiFi speed test above to track performance over time.
+              No saved tests yet. Run Hybrid Multi-CDN or M-Lab BBR above to compare results over time.
             </p>
           </div>
         ) : (
@@ -1391,12 +972,13 @@ export default function WifiSpeedTestPage() {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px]">
-                  <th className="py-2.5 pr-4">Date & Time</th>
+                  <th className="py-2.5 pr-4">Date &amp; Time</th>
+                  <th className="py-2.5 px-3">Engine</th>
                   <th className="py-2.5 px-3">Download</th>
                   <th className="py-2.5 px-3">Upload</th>
-                  <th className="py-2.5 px-3">Ping</th>
-                  <th className="py-2.5 px-3">Jitter</th>
-                  <th className="py-2.5 pl-3 text-right">Server</th>
+                  <th className="py-2.5 px-3">Ping (Idle/Load)</th>
+                  <th className="py-2.5 px-3">Bloat / Loss</th>
+                  <th className="py-2.5 pl-3 text-right">Node</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -1410,6 +992,17 @@ export default function WifiSpeedTestPage() {
                         minute: '2-digit',
                       })}
                     </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          item.engine === 'mlab-ndt7'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : 'bg-blue-500/15 text-blue-300'
+                        }`}
+                      >
+                        {item.engine === 'mlab-ndt7' ? 'M-Lab BBR' : 'Hybrid'}
+                      </span>
+                    </td>
                     <td className="py-2.5 px-3 font-mono font-bold text-cyan-300 whitespace-nowrap">
                       {formatMbps(item.downloadMbps)} Mbps
                     </td>
@@ -1418,12 +1011,16 @@ export default function WifiSpeedTestPage() {
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-200 whitespace-nowrap">
                       {item.pingMs.toFixed(0)} ms
+                      {item.downloadLoadedPingMs ? ` / ${item.downloadLoadedPingMs.toFixed(0)} ms` : ''}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
-                      {item.jitterMs.toFixed(1)} ms
+                    <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+                      {item.bufferbloatGrade || '--'}
+                      {item.packetLossPct !== null && item.packetLossPct !== undefined
+                        ? ` · ${item.packetLossPct.toFixed(2)}%`
+                        : ''}
                     </td>
-                    <td className="py-2.5 pl-3 text-right text-slate-400 whitespace-nowrap uppercase">
-                      {item.serverLabel || item.connectionType || 'Edge'}
+                    <td className="py-2.5 pl-3 text-right text-slate-400 whitespace-nowrap">
+                      {item.serverLabel || 'Edge'}
                     </td>
                   </tr>
                 ))}
