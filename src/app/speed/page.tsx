@@ -23,15 +23,11 @@ import {
   Zap,
   AlertCircle,
   Server,
-  ShieldCheck,
   Waves,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import {
   runHybridSpeedTest,
-  runMlabNdt7Test,
-  type SpeedEngineMode,
-  type HybridRoutePreference,
   type SpeedPhase,
   type BufferbloatGrade,
   type ServerDescriptor,
@@ -41,7 +37,6 @@ import {
 interface SpeedHistoryEntry {
   id: string;
   timestamp: string;
-  engine: SpeedEngineMode;
   pingMs: number;
   minPingMs: number;
   jitterMs: number;
@@ -50,7 +45,6 @@ interface SpeedHistoryEntry {
   downloadLoadedPingMs?: number;
   uploadLoadedPingMs?: number;
   bufferbloatGrade?: BufferbloatGrade;
-  packetLossPct?: number | null;
   serverLabel?: string;
 }
 
@@ -61,7 +55,7 @@ interface NetworkSnapshot {
   downlink?: number;
 }
 
-const HISTORY_STORAGE_KEY = 'evolve_wifi_speed_history_v2';
+const HISTORY_STORAGE_KEY = 'evolve_wifi_speed_history_v3';
 
 function formatMbps(val: number): string {
   if (!Number.isFinite(val) || val <= 0) return '0.0';
@@ -141,9 +135,6 @@ function getBufferbloatBadgeStyle(grade: BufferbloatGrade): string {
 export default function WifiSpeedTestPage() {
   const { isGirly, theme } = useTheme();
 
-  const [engineMode, setEngineMode] = useState<SpeedEngineMode>('hybrid');
-  const [routePref, setRoutePref] = useState<HybridRoutePreference>('auto');
-
   const [phase, setPhase] = useState<SpeedPhase>('idle');
   const [liveMbps, setLiveMbps] = useState<number>(0);
   const [phaseProgress, setPhaseProgress] = useState<number>(0);
@@ -156,11 +147,10 @@ export default function WifiSpeedTestPage() {
   const [dlLoadedPingMs, setDlLoadedPingMs] = useState<number>(0);
   const [ulLoadedPingMs, setUlLoadedPingMs] = useState<number>(0);
   const [bufferbloatGrade, setBufferbloatGrade] = useState<BufferbloatGrade>('--');
-  const [packetLossPct, setPacketLossPct] = useState<number | null>(null);
 
   const [serverDesc, setServerDesc] = useState<ServerDescriptor>({
     engine: 'hybrid',
-    provider: 'Hybrid Multi-CDN',
+    provider: 'Auto Multi-Origin Edge',
     protocol: 'Multi-Origin HTTPS',
   });
 
@@ -253,7 +243,6 @@ export default function WifiSpeedTestPage() {
     if (typeof snap.uploadMbps === 'number') setUploadMbps(snap.uploadMbps);
     if (typeof snap.downloadLoadedPingMs === 'number') setDlLoadedPingMs(snap.downloadLoadedPingMs);
     if (typeof snap.uploadLoadedPingMs === 'number') setUlLoadedPingMs(snap.uploadLoadedPingMs);
-    if (typeof snap.packetLossPct === 'number') setPacketLossPct(snap.packetLossPct);
     if (snap.server) setServerDesc(snap.server);
     if (typeof snap.downloadSample === 'number') {
       setDownloadCurve((prev) => [...prev, snap.downloadSample!]);
@@ -281,7 +270,6 @@ export default function WifiSpeedTestPage() {
     setDlLoadedPingMs(0);
     setUlLoadedPingMs(0);
     setBufferbloatGrade('--');
-    setPacketLossPct(null);
     setDownloadCurve([]);
     setUploadCurve([]);
 
@@ -290,10 +278,7 @@ export default function WifiSpeedTestPage() {
         throw new Error('You appear to be offline. Please check your WiFi connection and try again.');
       }
 
-      const result =
-        engineMode === 'mlab-ndt7'
-          ? await runMlabNdt7Test(controller.signal, handleProgress)
-          : await runHybridSpeedTest(routePref, controller.signal, handleProgress);
+      const result = await runHybridSpeedTest('auto', controller.signal, handleProgress);
 
       setPingMs(result.pingMs);
       setMinPingMs(result.minPingMs);
@@ -303,7 +288,6 @@ export default function WifiSpeedTestPage() {
       setDlLoadedPingMs(result.downloadLoadedPingMs);
       setUlLoadedPingMs(result.uploadLoadedPingMs);
       setBufferbloatGrade(result.bufferbloatGrade);
-      setPacketLossPct(result.packetLossPct);
       setServerDesc(result.server);
       setLiveMbps(result.downloadMbps);
       setPhase('complete');
@@ -312,7 +296,6 @@ export default function WifiSpeedTestPage() {
       saveHistoryEntry({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
-        engine: result.engine,
         pingMs: result.pingMs,
         minPingMs: result.minPingMs,
         jitterMs: result.jitterMs,
@@ -321,7 +304,6 @@ export default function WifiSpeedTestPage() {
         downloadLoadedPingMs: result.downloadLoadedPingMs,
         uploadLoadedPingMs: result.uploadLoadedPingMs,
         bufferbloatGrade: result.bufferbloatGrade,
-        packetLossPct: result.packetLossPct,
         serverLabel: result.server.location || result.server.provider,
       });
     } catch (err: any) {
@@ -341,14 +323,11 @@ export default function WifiSpeedTestPage() {
   const handleCopyReport = async () => {
     const lines = [
       `Evolve WiFi Speed Test (${new Date().toLocaleString()})`,
-      `Engine: ${serverDesc.provider} [${serverDesc.protocol}]`,
-      serverDesc.location ? `Node: ${serverDesc.location}` : null,
       `Download: ${formatMbps(downloadMbps)} Mbps`,
       `Upload: ${formatMbps(uploadMbps)} Mbps`,
       `Idle Ping: ${pingMs} ms (Min: ${minPingMs} ms) | Jitter: ${jitterMs} ms`,
       `Loaded Ping: Down ${dlLoadedPingMs} ms / Up ${ulLoadedPingMs} ms (Bufferbloat: ${bufferbloatGrade})`,
-      packetLossPct !== null ? `TCP Retransmission Loss: ${packetLossPct}%` : null,
-    ].filter(Boolean);
+    ];
 
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -405,7 +384,7 @@ export default function WifiSpeedTestPage() {
   return (
     <div className="space-y-6 pb-8">
       {/* Header */}
-      <header className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 border-b border-slate-800 pb-4">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
           <div
             className={`flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br ${accentGradient} text-white shadow-lg shadow-blue-500/20`}
@@ -431,67 +410,12 @@ export default function WifiSpeedTestPage() {
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-400">
-              Hybrid Pro diagnostics: Dual-CDN Progressive HTTPS + M-Lab TCP BBR WebSocket
+              Automatic high-accuracy speed, latency &amp; bufferbloat diagnostics
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Primary Engine Toggle */}
-          <div className="inline-flex items-center rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-[11px] font-semibold">
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={() => setEngineMode('hybrid')}
-              className={`rounded-lg px-3 py-1.5 transition disabled:opacity-50 ${
-                engineMode === 'hybrid'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Hybrid Multi-CDN
-            </button>
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={() => setEngineMode('mlab-ndt7')}
-              className={`rounded-lg px-3 py-1.5 transition disabled:opacity-50 ${
-                engineMode === 'mlab-ndt7'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              M-Lab BBR (ndt7)
-            </button>
-          </div>
-
-          {/* Sub-route filter for Hybrid Mode */}
-          {engineMode === 'hybrid' && (
-            <div className="inline-flex items-center rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-[11px] font-semibold">
-              {(
-                [
-                  { id: 'auto', label: 'Auto Dual' },
-                  { id: 'cloudflare', label: 'Cloudflare' },
-                  { id: 'evolve', label: 'Evolve Edge' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={isRunning}
-                  onClick={() => setRoutePref(opt.id)}
-                  className={`rounded-lg px-2.5 py-1.5 transition disabled:opacity-50 ${
-                    routePref === opt.id
-                      ? 'bg-slate-700 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-
+        <div className="flex items-center gap-2.5">
           {phase === 'complete' && (
             <button
               type="button"
@@ -525,16 +449,6 @@ export default function WifiSpeedTestPage() {
         </div>
       </header>
 
-      {/* M-Lab Open Data Disclosure Pill */}
-      {engineMode === 'mlab-ndt7' && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200 flex items-center gap-2.5">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>
-            <strong>M-Lab Scientific BBR Engine:</strong> Runs a single WebSocket (`wss://`) stream using TCP BBR to measure true congestion, kernel MinRTT, and packet retransmission loss. Per Measurement Lab policy, anonymized metrics &amp; your public IP are published to M-Lab&apos;s open research dataset.
-          </span>
-        </div>
-      )}
-
       {/* Error Banner */}
       {errorMsg && (
         <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200 flex items-start gap-3">
@@ -554,7 +468,7 @@ export default function WifiSpeedTestPage() {
             className={`pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-80 rounded-full blur-3xl opacity-20 bg-gradient-to-r ${accentGradient}`}
           />
 
-          {/* Phase Pills & Server Node */}
+          {/* Phase Pills & Auto Edge Node */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-xs font-medium text-slate-300">
               <Radio
@@ -568,19 +482,10 @@ export default function WifiSpeedTestPage() {
                 }
               />
               <span>
-                {phase === 'idle' &&
-                  (engineMode === 'mlab-ndt7'
-                    ? 'Ready · M-Lab BBR Engine'
-                    : 'Ready · Hybrid Multi-CDN Engine')}
-                {phase === 'ping' && 'Step 1/3: Probing Latency & Routes...'}
-                {phase === 'download' &&
-                  (engineMode === 'mlab-ndt7'
-                    ? 'Step 2/3: M-Lab WebSocket BBR Download...'
-                    : 'Step 2/3: Progressive Multi-Origin Download...')}
-                {phase === 'upload' &&
-                  (engineMode === 'mlab-ndt7'
-                    ? 'Step 3/3: M-Lab WebSocket Upload...'
-                    : 'Step 3/3: Adaptive Multi-Stream Upload...')}
+                {phase === 'idle' && 'Ready to Test'}
+                {phase === 'ping' && 'Step 1/3: Measuring Ping & Jitter...'}
+                {phase === 'download' && 'Step 2/3: Testing Download Speed...'}
+                {phase === 'upload' && 'Step 3/3: Testing Upload Speed...'}
                 {phase === 'complete' && 'Test Complete'}
                 {phase === 'error' && 'Test Failed'}
               </span>
@@ -594,8 +499,8 @@ export default function WifiSpeedTestPage() {
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/60 px-3 py-1 text-[11px] text-slate-400">
                 <Server size={12} className="text-cyan-400" />
                 {serverDesc.location
-                  ? `${serverDesc.provider} (${serverDesc.location})`
-                  : serverDesc.provider}
+                  ? `Auto · ${serverDesc.location}`
+                  : 'Auto Optimal Edge'}
               </span>
             )}
           </div>
@@ -682,10 +587,10 @@ export default function WifiSpeedTestPage() {
                   : phase === 'download'
                   ? 'Live Download Throughput'
                   : phase === 'complete'
-                  ? `Sustained Download (${serverDesc.protocol})`
+                  ? 'Measured Download Speed'
                   : phase === 'ping'
                   ? 'Measuring Latency & Jitter...'
-                  : 'Choose engine mode above & click Start Speed Test'}
+                  : 'Click Start Speed Test to begin'}
               </p>
             </div>
 
@@ -721,16 +626,14 @@ export default function WifiSpeedTestPage() {
 
             <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>{packetLossPct !== null ? 'Jitter / Loss' : 'Jitter'}</span>
+                <span>Jitter</span>
                 <Activity size={14} className="text-indigo-400" />
               </div>
               <div className="mt-1.5 font-mono text-xl font-extrabold text-white">
                 {jitterMs > 0 ? jitterMs.toFixed(1) : '--'}
                 <span className="ml-1 text-xs font-normal text-slate-400">ms</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {packetLossPct !== null ? `Loss ${packetLossPct.toFixed(2)}%` : 'Ping stability'}
-              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Ping stability</p>
             </div>
 
             <div
@@ -916,24 +819,24 @@ export default function WifiSpeedTestPage() {
           <div className="rounded-3xl border border-slate-800 bg-slate-900/75 p-5 space-y-3 shadow-xl">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Info size={15} className="text-blue-400" />
-              Engine &amp; Network Diagnostics
+              Network Diagnostics
             </h2>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                <span className="text-[11px] text-slate-500 block">Active Node / Engine</span>
+                <span className="text-[11px] text-slate-500 block">Selected Edge Route</span>
                 <span className="font-semibold text-slate-200 truncate block">
                   {serverDesc.location || serverDesc.provider}
                 </span>
               </div>
               <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                <span className="text-[11px] text-slate-500 block">Browser Interface</span>
+                <span className="text-[11px] text-slate-500 block">Device Interface</span>
                 <span className="font-semibold text-slate-200 uppercase">
                   {networkInfo.type || networkInfo.effectiveType || 'Broadband'}
                 </span>
               </div>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              <strong>Hybrid Multi-CDN</strong> splits downloads across distinct edge origins to bypass HTTP/2 single-socket limits and measure Loaded Bufferbloat. <strong>M-Lab BBR (ndt7)</strong> uses Google/Measurement Lab&apos;s WebSocket protocol with Linux TCP BBR &amp; kernel packet loss tracking.
+              Automatically tests across multiple independent global edge origins using progressive chunks and hardware resource timing so your download, upload, and loaded bufferbloat are measured accurately with one click.
             </p>
           </div>
         </div>
@@ -964,7 +867,7 @@ export default function WifiSpeedTestPage() {
         {history.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/40 py-8 text-center">
             <p className="text-xs text-slate-500">
-              No saved tests yet. Run Hybrid Multi-CDN or M-Lab BBR above to compare results over time.
+              No saved tests yet. Run your first WiFi speed test above to track performance over time.
             </p>
           </div>
         ) : (
@@ -973,12 +876,11 @@ export default function WifiSpeedTestPage() {
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px]">
                   <th className="py-2.5 pr-4">Date &amp; Time</th>
-                  <th className="py-2.5 px-3">Engine</th>
                   <th className="py-2.5 px-3">Download</th>
                   <th className="py-2.5 px-3">Upload</th>
-                  <th className="py-2.5 px-3">Ping (Idle/Load)</th>
-                  <th className="py-2.5 px-3">Bloat / Loss</th>
-                  <th className="py-2.5 pl-3 text-right">Node</th>
+                  <th className="py-2.5 px-3">Ping (Idle / Load)</th>
+                  <th className="py-2.5 px-3">Jitter</th>
+                  <th className="py-2.5 pl-3 text-right">Bufferbloat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -992,17 +894,6 @@ export default function WifiSpeedTestPage() {
                         minute: '2-digit',
                       })}
                     </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                          item.engine === 'mlab-ndt7'
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-blue-500/15 text-blue-300'
-                        }`}
-                      >
-                        {item.engine === 'mlab-ndt7' ? 'M-Lab BBR' : 'Hybrid'}
-                      </span>
-                    </td>
                     <td className="py-2.5 px-3 font-mono font-bold text-cyan-300 whitespace-nowrap">
                       {formatMbps(item.downloadMbps)} Mbps
                     </td>
@@ -1013,14 +904,17 @@ export default function WifiSpeedTestPage() {
                       {item.pingMs.toFixed(0)} ms
                       {item.downloadLoadedPingMs ? ` / ${item.downloadLoadedPingMs.toFixed(0)} ms` : ''}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
-                      {item.bufferbloatGrade || '--'}
-                      {item.packetLossPct !== null && item.packetLossPct !== undefined
-                        ? ` · ${item.packetLossPct.toFixed(2)}%`
-                        : ''}
+                    <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
+                      {item.jitterMs.toFixed(1)} ms
                     </td>
-                    <td className="py-2.5 pl-3 text-right text-slate-400 whitespace-nowrap">
-                      {item.serverLabel || 'Edge'}
+                    <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                      <span
+                        className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-bold ${getBufferbloatBadgeStyle(
+                          item.bufferbloatGrade || '--'
+                        )}`}
+                      >
+                        {item.bufferbloatGrade || '--'}
+                      </span>
                     </td>
                   </tr>
                 ))}

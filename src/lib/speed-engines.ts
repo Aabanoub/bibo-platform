@@ -430,30 +430,52 @@ export async function runHybridSpeedTest(
   let uploadMbps = 0;
 
   {
-    let uploadUseCf = primaryCloudflare;
+    // Warmup both upload endpoints in parallel to auto-select fastest / dual upload routes
     const warmupBlob = new Blob([createIncompressibleBuffer(65536).buffer as ArrayBuffer], {
       type: 'text/plain',
     });
-    const warmupUrl = uploadUseCf
-      ? `${CF_UP_URL}?w=warmup&t=${Date.now()}`
-      : `/api/speed?mode=upload&w=warmup&t=${Date.now()}`;
 
-    try {
-      const wRes = await fetch(warmupUrl, {
+    let cfUpOk = false;
+    let cfUpMs = Infinity;
+    let evUpOk = false;
+    let evUpMs = Infinity;
+
+    const tryCfUp = async () => {
+      const t0 = performance.now();
+      const res = await fetch(`${CF_UP_URL}?w=warmup&t=${Date.now()}`, {
         method: 'POST',
         body: warmupBlob,
         cache: 'no-store',
         signal,
       });
-      if (!wRes.ok && uploadUseCf) uploadUseCf = false;
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (uploadUseCf) uploadUseCf = false;
-    }
+      if (res.ok) {
+        cfUpOk = true;
+        cfUpMs = performance.now() - t0;
+      }
+    };
 
+    const tryEvUp = async () => {
+      const t0 = performance.now();
+      const res = await fetch(`/api/speed?mode=upload&w=warmup&t=${Date.now()}`, {
+        method: 'POST',
+        body: warmupBlob,
+        cache: 'no-store',
+        signal,
+      });
+      if (res.ok) {
+        evUpOk = true;
+        evUpMs = performance.now() - t0;
+      }
+    };
+
+    await Promise.allSettled([tryCfUp(), tryEvUp()]);
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    const fastUpCf = cfUpOk && (!evUpOk || cfUpMs <= evUpMs);
+    const dualUpAvailable = cfUpOk && evUpOk && downloadMbps >= 15;
     const chunkBytes =
       downloadMbps >= 50
-        ? uploadUseCf
+        ? fastUpCf
           ? 3 * 1024 * 1024
           : 1536 * 1024
         : downloadMbps >= 15
@@ -561,7 +583,7 @@ export async function runHybridSpeedTest(
       }
     };
 
-    const sendXhr = (workerId: number, iter: number) =>
+    const sendXhr = (workerId: number, iter: number, useCf: boolean) =>
       new Promise<void>((resolve) => {
         if (stopped || signal.aborted) {
           resolve();
@@ -600,25 +622,27 @@ export async function runHybridSpeedTest(
           resolve();
         };
 
-        const url = uploadUseCf
+        const url = useCf
           ? `${CF_UP_URL}?w=${workerId}&i=${iter}&t=${Date.now()}`
           : `/api/speed?mode=upload&w=${workerId}&i=${iter}&t=${Date.now()}`;
         xhr.open('POST', url, true);
         xhr.send(payloadBlob);
       });
 
-    const ulWorker = async (workerId: number) => {
+    const ulWorker = async (workerId: number, useCf: boolean) => {
       let iter = 0;
       if (workerId > 0) await new Promise((r) => setTimeout(r, workerId * 50));
       while (!stopped && !signal.aborted && performance.now() - startTime < HYBRID_UPLOAD_MS) {
-        await sendXhr(workerId, iter++);
+        await sendXhr(workerId, iter++, useCf);
       }
     };
 
     try {
       await Promise.all([
         loadedUpPingLoop(),
-        ...Array.from({ length: concurrency }, (_, idx) => ulWorker(idx)),
+        ...Array.from({ length: concurrency }, (_, idx) =>
+          ulWorker(idx, dualUpAvailable ? idx % 2 === 0 : fastUpCf)
+        ),
       ]);
     } finally {
       clearTimeout(stopTimer);
