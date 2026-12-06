@@ -17,11 +17,16 @@ import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 type Persona = 'executive-assistant' | 'code-reviewer' | 'creative-brainstormer' | 'accountability-coach';
 
 // ---------------------------------------------------------------------------
-// Minimal markdown renderer – handles bold, inline code, fenced code blocks,
-// unordered / ordered lists, and paragraphs. No external dependency needed.
+// Clean markdown renderer – handles headings, tables, code blocks, lists,
+// bold/italic, and strips any leaked internal `--- ACTION: {...}` directives.
 // ---------------------------------------------------------------------------
-function renderMarkdown(text: string) {
-  const lines = text.split('\n');
+function renderMarkdown(rawText: string) {
+  const cleanedText = rawText
+    .replace(/(?:^|\n)\s*---\s*ACTION:\s*\{[\s\S]*$/gi, '')
+    .replace(/(?:^|\n)\s*ACTION:\s*\{[^\n]*\}\s*(?=\n|$)/gi, '')
+    .trim();
+
+  const lines = cleanedText.split('\n');
   const elements: React.ReactNode[] = [];
   let i = 0;
   let key = 0;
@@ -52,6 +57,78 @@ function renderMarkdown(text: string) {
           )}
         </pre>,
       );
+      continue;
+    }
+
+    // Markdown headings (#, ##, ###)
+    const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const content = headingMatch[2];
+      elements.push(
+        <h3
+          key={key++}
+          className={`mt-2.5 mb-1 font-bold text-white ${
+            level === 1 ? 'text-base' : level === 2 ? 'text-sm' : 'text-[13px]'
+          }`}
+        >
+          {inlineMarkdown(content)}
+        </h3>,
+      );
+      i++;
+      continue;
+    }
+
+    // Markdown table (| a | b |)
+    if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s\-:|]+\|\s*$/.test(lines[i + 1])) {
+      const parseRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+
+      const headers = parseRow(line);
+      i += 2; // skip header + separator
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseRow(lines[i]));
+        i++;
+      }
+      elements.push(
+        <div key={key++} className="my-2 overflow-x-auto rounded-lg border border-zinc-700/80">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-zinc-900/80 text-zinc-300">
+              <tr>
+                {headers.map((h, idx) => (
+                  <th key={idx} className="px-2.5 py-1.5 font-semibold border-b border-zinc-700">
+                    {inlineMarkdown(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-700/50">
+              {rows.map((r, rIdx) => (
+                <tr key={rIdx} className="bg-black/15">
+                  {r.map((cell, cIdx) => (
+                    <td key={cIdx} className="px-2.5 py-1.5 text-zinc-200">
+                      {inlineMarkdown(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^\s*---+\s*$/.test(line)) {
+      elements.push(<hr key={key++} className="my-2 border-zinc-700/70" />);
+      i++;
       continue;
     }
 
@@ -409,7 +486,7 @@ export default function ChatPage() {
       </header>
 
       {/* ---- Messages ---- */}
-      <main className="flex-1 overflow-y-auto px-2 py-4 sm:px-4">
+      <div className="flex-1 overflow-y-auto px-2 py-4 sm:px-4">
         <div className="mx-auto max-w-3xl space-y-2">
           {initialLoading ? (
             <div className="flex items-center justify-center py-32">
@@ -490,10 +567,10 @@ export default function ChatPage() {
           {loading && <TypingIndicator />}
           <div ref={bottomRef} />
         </div>
-      </main>
+      </div>
 
       {/* ---- Input ---- */}
-      <footer className="shrink-0 border-t border-zinc-800 bg-zinc-950/95 px-2.5 py-2.5 backdrop-blur-md sm:px-4">
+      <footer className="shrink-0 border-t border-zinc-800 bg-zinc-950/95 px-2.5 pt-2.5 pb-6 lg:pb-2.5 backdrop-blur-md sm:px-4">
         <form
           onSubmit={handleSend}
           className="mx-auto flex max-w-3xl items-end gap-2"
@@ -510,19 +587,22 @@ export default function ChatPage() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Type or speak a message..."
+            aria-label="Chat message"
             rows={1}
             className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
             disabled={loading}
           />
           <button
             type="submit"
+            aria-label="Send message"
+            title="Send message"
             disabled={loading || !input.trim()}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 active:scale-95"
           >
-            <Send size={18} />
+            <Send size={18} aria-hidden="true" />
           </button>
         </form>
-        <p className="mx-auto mt-1 max-w-3xl text-center text-[10px] text-zinc-600">
+        <p className="mx-auto mt-1.5 max-w-3xl text-center text-[10px] text-zinc-500">
           AI Actions can create tasks, log expenses, and update notes directly.
         </p>
       </footer>

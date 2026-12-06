@@ -654,11 +654,17 @@ export default function NotesPage() {
                 {tags.map((tag) => (
                   <span
                     key={tag}
-                    className="text-xs px-2 py-0.5 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1"
+                    className="text-xs px-2 py-1 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1"
                   >
                     {tag}
-                    <button onClick={() => removeTag(tag)} className="hover:text-white">
-                      <X className="w-3 h-3" />
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tag)}
+                      aria-label={`Remove tag ${tag}`}
+                      title={`Remove tag ${tag}`}
+                      className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-indigo-500/30 hover:text-white"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
                     </button>
                   </span>
                 ))}
@@ -674,13 +680,16 @@ export default function NotesPage() {
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
                     placeholder="Add tag…"
-                    className="text-xs bg-slate-800 border border-slate-700 rounded-l px-2 py-1 w-20 sm:w-24 outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500"
+                    aria-label="New tag name"
+                    className="h-7 text-xs bg-slate-800 border border-slate-700 rounded-l px-2 py-1 w-20 sm:w-24 outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500"
                   />
                   <button
                     type="submit"
-                    className="text-xs bg-slate-700 hover:bg-slate-600 border border-l-0 border-slate-700 rounded-r px-2 py-1 transition-colors text-slate-300"
+                    aria-label="Add tag"
+                    title="Add tag"
+                    className="h-7 min-h-[28px] min-w-[28px] flex items-center justify-center text-xs bg-slate-700 hover:bg-slate-600 border border-l-0 border-slate-700 rounded-r px-2 py-1 transition-colors text-slate-300"
                   >
-                    <Plus className="w-3 h-3" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </form>
               </div>

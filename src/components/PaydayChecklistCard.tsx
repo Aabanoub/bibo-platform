@@ -422,11 +422,11 @@ export default function PaydayChecklistCard({
                 💡 Checking categories marks distribution complete. No expenses or bank deductions are generated.
               </span>
 
-              <div className="flex items-center gap-3 ml-auto">
+              <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="hover:text-slate-300 transition-colors flex items-center gap-1"
+                  className="hover:text-slate-300 transition-colors flex items-center gap-1 min-h-[28px] px-2 py-1 rounded-lg hover:bg-slate-800/60"
                 >
                   <Sliders className="w-3 h-3" />
                   <span>Edit Plan</span>
@@ -435,7 +435,7 @@ export default function PaydayChecklistCard({
                   type="button"
                   disabled={archiving}
                   onClick={handleArchiveIncomplete}
-                  className="hover:text-amber-400 transition-colors flex items-center gap-1"
+                  className="hover:text-amber-400 transition-colors flex items-center gap-1 min-h-[28px] px-2 py-1 rounded-lg hover:bg-amber-500/10"
                 >
                   <Archive className="w-3 h-3" />
                   <span>Archive Incomplete</span>

@@ -1929,7 +1929,7 @@ export default function TasksPage() {
           <button
             type="button"
             onClick={() => setActiveMainTab('tasks')}
-            className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            className={`flex-1 min-w-fit whitespace-nowrap flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
               activeMainTab === 'tasks'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
@@ -1942,7 +1942,7 @@ export default function TasksPage() {
           <button
             type="button"
             onClick={() => setActiveMainTab('planner')}
-            className={`flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            className={`flex-1 min-w-fit whitespace-nowrap flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
               activeMainTab === 'planner'
                 ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
@@ -1955,7 +1955,7 @@ export default function TasksPage() {
           <button
             type="button"
             onClick={() => setActiveMainTab('forecast')}
-            className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            className={`flex-1 min-w-fit whitespace-nowrap flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
               activeMainTab === 'forecast'
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'

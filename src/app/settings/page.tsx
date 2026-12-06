@@ -239,7 +239,7 @@ export default function SettingsPage() {
       </header>
 
       {/* Main Content */}
-      <main className="p-0 sm:p-2">
+      <div className="p-0 sm:p-2">
         <div className="mx-auto max-w-4xl space-y-4">
           {/* Account Profile Card (Collapsible) */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">
@@ -912,6 +912,9 @@ export default function SettingsPage() {
                       </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={Boolean(notifPrefs?.in_app_enabled)}
+                        aria-label="Toggle In-App Notifications"
                         onClick={() => handleTogglePref('in_app_enabled')}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                           notifPrefs?.in_app_enabled ? 'bg-blue-600' : 'bg-zinc-800'
@@ -932,6 +935,9 @@ export default function SettingsPage() {
                       </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={Boolean(notifPrefs?.browser_enabled)}
+                        aria-label="Toggle Browser Popups"
                         onClick={() => handleTogglePref('browser_enabled')}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                           notifPrefs?.browser_enabled ? 'bg-blue-600' : 'bg-zinc-800'
@@ -952,6 +958,9 @@ export default function SettingsPage() {
                       </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={Boolean(notifPrefs?.push_enabled)}
+                        aria-label="Toggle Background WebPush"
                         onClick={() => handleTogglePref('push_enabled')}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                           notifPrefs?.push_enabled ? 'bg-blue-600' : 'bg-zinc-800'
@@ -1216,7 +1225,7 @@ export default function SettingsPage() {
             )}
           </div>
         </div>
-      </main>
+      </div>
 
       {/* Password Verification Modal */}
       <ResetDataModal

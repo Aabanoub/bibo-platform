@@ -344,12 +344,19 @@ export default function FinancePage() {
     setFormAmount(next.toString());
   };
 
+  const toLocalDateStr = (dt: Date) => {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const day = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
   const setQuickDate = (preset: 'today' | 'yesterday') => {
     const d = new Date();
     if (preset === 'yesterday') {
       d.setDate(d.getDate() - 1);
     }
-    setFormDate(d.toISOString().split('T')[0]);
+    setFormDate(toLocalDateStr(d));
   };
 
   // ---------------------------------------------------------------------------
@@ -627,7 +634,8 @@ export default function FinancePage() {
     return spending;
   }, [monthlyTransactions, currentMonth, now]);
 
-  const maxSpending = Math.max(...dailySpending.map((d) => d.amount), 1);
+  const actualMaxSpending = Math.max(...dailySpending.map((d) => d.amount), 0);
+  const maxSpending = Math.max(actualMaxSpending, 1);
 
   // ---------------------------------------------------------------------------
   // Render
@@ -943,7 +951,7 @@ export default function FinancePage() {
               Daily Spending Trends — {currentMonthName}
             </h2>
             <span className="text-[10px] text-slate-500">
-              Peak: ${maxSpending.toFixed(2)}
+              Peak: ${actualMaxSpending.toFixed(2)}
             </span>
           </div>
 
@@ -1129,9 +1137,11 @@ export default function FinancePage() {
               <button
                 type="button"
                 onClick={closeModal}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                aria-label="Close transaction modal"
+                title="Close"
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
@@ -1209,7 +1219,7 @@ export default function FinancePage() {
                     <button
                       type="button"
                       onClick={() => setFormAmount('')}
-                      className="px-2 py-1 rounded-lg text-[10px] text-red-400 hover:underline ml-auto"
+                      className="min-h-[28px] px-2.5 py-1 rounded-lg text-[10px] text-red-400 hover:underline ml-auto"
                     >
                       Clear
                     </button>
@@ -1271,8 +1281,8 @@ export default function FinancePage() {
                     <button
                       type="button"
                       onClick={() => setQuickDate('today')}
-                      className={`px-2 py-0.5 rounded-md border text-[10px] transition ${
-                        formDate === new Date().toISOString().split('T')[0]
+                      className={`min-h-[28px] px-2.5 py-1 rounded-md border text-[10px] transition ${
+                        formDate === toLocalDateStr(new Date())
                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold'
                           : 'bg-slate-850 border-slate-800 text-slate-400 hover:text-white'
                       }`}
@@ -1282,7 +1292,7 @@ export default function FinancePage() {
                     <button
                       type="button"
                       onClick={() => setQuickDate('yesterday')}
-                      className="px-2 py-0.5 rounded-md border border-slate-800 bg-slate-850 text-slate-400 hover:text-white text-[10px] transition"
+                      className="min-h-[28px] px-2.5 py-1 rounded-md border border-slate-800 bg-slate-850 text-slate-400 hover:text-white text-[10px] transition"
                     >
                       Yesterday
                     </button>

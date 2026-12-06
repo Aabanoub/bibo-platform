@@ -420,62 +420,90 @@ export async function scheduleBackgroundNotification(
 }
 
 // ── Notification Preferences Management ─────────────────────────────────────
+// Persisted in Supabase Auth user_metadata + localStorage fallback so no extra
+// database migration table is required and /settings never logs 404s.
+
+function getDefaultNotificationPreferences(userId: string): NotificationPreference {
+  return {
+    user_id: userId,
+    in_app_enabled: true,
+    browser_enabled: true,
+    push_enabled: true,
+    task_reminders: true,
+    countdown_reminders: true,
+    finance_alerts: true,
+    salary_reminders: true,
+    habit_reminders: true,
+    ai_notifications: true,
+    quiet_hours_enabled: false,
+    quiet_hours_start: '22:00',
+    quiet_hours_end: '08:00',
+    timezone:
+      typeof Intl !== 'undefined'
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+        : 'UTC',
+  };
+}
 
 export async function fetchNotificationPreferences(
   userId: string
 ): Promise<NotificationPreference> {
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from('notification_preferences')
-    .select('*')
-    .eq('user_id', userId)
-    .maybeSingle();
+  const defaults = getDefaultNotificationPreferences(userId);
+  let cached: Partial<NotificationPreference> = {};
 
-  if (error || !data) {
-    // Return sensible defaults
-    return {
-      user_id: userId,
-      in_app_enabled: true,
-      browser_enabled: true,
-      push_enabled: true,
-      task_reminders: true,
-      countdown_reminders: true,
-      finance_alerts: true,
-      salary_reminders: true,
-      habit_reminders: true,
-      ai_notifications: true,
-      quiet_hours_enabled: false,
-      quiet_hours_start: '22:00',
-      quiet_hours_end: '08:00',
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-    };
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(`evolve_notif_prefs_${userId}`);
+      if (raw) cached = JSON.parse(raw);
+    } catch {}
   }
 
-  return data as NotificationPreference;
+  try {
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const remote = (user?.user_metadata?.notification_preferences || {}) as Partial<NotificationPreference>;
+    const merged: NotificationPreference = { ...defaults, ...cached, ...remote, user_id: userId };
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`evolve_notif_prefs_${userId}`, JSON.stringify(merged));
+      } catch {}
+    }
+    return merged;
+  } catch {
+    return { ...defaults, ...cached, user_id: userId };
+  }
 }
 
 export async function updateNotificationPreferences(
   userId: string,
   updates: Partial<NotificationPreference>
 ): Promise<NotificationPreference | null> {
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from('notification_preferences')
-    .upsert(
-      {
-        user_id: userId,
-        ...updates,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    )
-    .select()
-    .single();
+  const current = await fetchNotificationPreferences(userId);
+  const next: NotificationPreference = {
+    ...current,
+    ...updates,
+    user_id: userId,
+  };
 
-  if (error) {
-    console.error('Error updating notification preferences:', error);
-    return null;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(`evolve_notif_prefs_${userId}`, JSON.stringify(next));
+    } catch {}
   }
 
-  return data as NotificationPreference;
+  try {
+    const supabase = createClient();
+    const { error } = await supabase.auth.updateUser({
+      data: { notification_preferences: next },
+    });
+    if (error) {
+      console.error('Error updating notification preferences:', error);
+    }
+  } catch (err) {
+    console.error('Error updating notification preferences:', err);
+  }
+
+  return next;
 }

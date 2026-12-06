@@ -363,7 +363,7 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-5xl space-y-6">
           {/* Top 4 Metric Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -406,7 +406,7 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
                 <Activity size={16} className="text-purple-400" />
               </div>
               <p className="text-2xl font-bold tracking-tight text-white">
-                {stats.habitLogsCount} check-ins
+                {stats.habitLogsCount} {stats.habitLogsCount === 1 ? 'check-in' : 'check-ins'}
               </p>
               <p className="mt-1 text-xs text-zinc-500">
                 Across {stats.activeHabitsCount} active daily habits
@@ -489,7 +489,9 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
                 </div>
                 <div className="flex justify-between items-center py-2 border-b border-zinc-800">
                   <span className="text-zinc-400">Total Habit Logs</span>
-                  <span className="font-semibold text-purple-400">{stats.habitLogsCount} sessions</span>
+                  <span className="font-semibold text-purple-400">
+                    {stats.habitLogsCount} {stats.habitLogsCount === 1 ? 'session' : 'sessions'}
+                  </span>
                 </div>
                 <div className="flex justify-between items-center py-2 border-b border-zinc-800">
                   <span className="text-zinc-400">Notes Documented</span>
@@ -499,7 +501,7 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
             </div>
           </div>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

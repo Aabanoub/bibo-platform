@@ -245,10 +245,13 @@ export default function ReceiptScannerModal({
                   className="max-h-56 object-contain"
                 />
                 <button
+                  type="button"
                   onClick={reset}
-                  className="absolute top-2 right-2 rounded-full bg-black/60 p-1 text-zinc-300 hover:text-white"
+                  aria-label="Remove uploaded receipt"
+                  title="Remove"
+                  className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-zinc-300 hover:text-white"
                 >
-                  <X size={16} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
 

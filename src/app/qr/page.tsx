@@ -623,7 +623,7 @@ export default function QrGeneratorPage() {
       </header>
 
       {/* Main Content Layout */}
-      <main className="p-0 sm:p-2">
+      <div className="p-0 sm:p-2">
         <div className="mx-auto max-w-6xl grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Generator Inputs & Customization */}
           <div className="space-y-6 lg:col-span-7">
@@ -1397,7 +1397,7 @@ export default function QrGeneratorPage() {
             </div>
           </div>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

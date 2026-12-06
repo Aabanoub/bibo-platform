@@ -1116,10 +1116,11 @@ export default function PhotoEnhancerPage() {
                     type="button"
                     onClick={() => setZoomLevel((z) => Math.max(1, z - 0.5))}
                     disabled={zoomLevel <= 1}
-                    className="p-1 rounded text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                    aria-label="Zoom Out"
+                    className="flex h-7 w-7 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-30"
                     title="Zoom Out"
                   >
-                    <ZoomOut size={14} />
+                    <ZoomOut size={14} aria-hidden="true" />
                   </button>
                   <span className="font-mono text-zinc-300 px-1 min-w-[42px] text-center font-semibold">
                     {zoomLevel === 1 ? 'Fit' : `${Math.round(zoomLevel * 100)}%`}
@@ -1128,10 +1129,11 @@ export default function PhotoEnhancerPage() {
                     type="button"
                     onClick={() => setZoomLevel((z) => Math.min(4, z + 0.5))}
                     disabled={zoomLevel >= 4}
-                    className="p-1 rounded text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                    aria-label="Zoom In"
+                    className="flex h-7 w-7 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-30"
                     title="Zoom In"
                   >
-                    <ZoomIn size={14} />
+                    <ZoomIn size={14} aria-hidden="true" />
                   </button>
                   {zoomLevel > 1 && (
                     <button
@@ -1329,7 +1331,7 @@ export default function PhotoEnhancerPage() {
                   <button
                     type="button"
                     onClick={() => setExportFormat('png')}
-                    className={`px-2 py-0.5 rounded font-semibold ${
+                    className={`min-h-[28px] px-2.5 py-1 rounded font-semibold ${
                       exportFormat === 'png' ? 'bg-indigo-600 text-white' : 'text-zinc-400'
                     }`}
                   >
@@ -1338,7 +1340,7 @@ export default function PhotoEnhancerPage() {
                   <button
                     type="button"
                     onClick={() => setExportFormat('jpeg')}
-                    className={`px-2 py-0.5 rounded font-semibold ${
+                    className={`min-h-[28px] px-2.5 py-1 rounded font-semibold ${
                       exportFormat === 'jpeg' ? 'bg-indigo-600 text-white' : 'text-zinc-400'
                     }`}
                   >
@@ -1610,7 +1612,7 @@ export default function PhotoEnhancerPage() {
               <button
                 type="button"
                 onClick={() => setIsLightingExpanded((e) => !e)}
-                className="flex items-center justify-between w-full select-none text-left"
+                className="flex min-h-[32px] py-1 items-center justify-between w-full select-none text-left"
               >
                 <div className="flex items-center gap-2">
                   <Sun size={14} className="text-amber-400" />
@@ -1718,7 +1720,7 @@ export default function PhotoEnhancerPage() {
               <button
                 type="button"
                 onClick={() => setIsDetailExpanded((e) => !e)}
-                className="flex items-center justify-between w-full select-none text-left"
+                className="flex min-h-[32px] py-1 items-center justify-between w-full select-none text-left"
               >
                 <div className="flex items-center gap-2">
                   <Sliders size={14} className="text-indigo-400" />
@@ -1847,7 +1849,7 @@ export default function PhotoEnhancerPage() {
               <button
                 type="button"
                 onClick={() => setIsColorExpanded((e) => !e)}
-                className="flex items-center justify-between w-full select-none text-left"
+                className="flex min-h-[32px] py-1 items-center justify-between w-full select-none text-left"
               >
                 <div className="flex items-center gap-2">
                   <Sun size={14} className="text-cyan-400" />

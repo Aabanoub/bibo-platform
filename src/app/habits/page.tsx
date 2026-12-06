@@ -476,7 +476,14 @@ export default function HabitsPage() {
           <div className="mb-4 p-3 rounded-lg bg-red-900/30 border border-red-800 text-red-300 text-sm flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             {error}
-            <button onClick={() => setError(null)} className="ml-auto"><X className="w-4 h-4" /></button>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg hover:bg-red-500/20"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -526,6 +533,7 @@ export default function HabitsPage() {
               <select
                 value={formFreq}
                 onChange={(e) => setFormFreq(e.target.value as HabitFrequency)}
+                aria-label="Habit frequency"
                 className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-purple-500"
               >
                 <option value="daily">Daily</option>
@@ -558,6 +566,9 @@ export default function HabitsPage() {
                 {COLOR_OPTIONS.map((c) => (
                   <button
                     key={c}
+                    type="button"
+                    aria-label={`Select color ${c}`}
+                    title={`Color ${c}`}
                     onClick={() => setFormColor(c)}
                     className={`w-7 h-7 rounded-full transition-all ${
                       formColor === c ? 'ring-2 ring-white scale-110' : 'hover:scale-105'
@@ -621,8 +632,11 @@ export default function HabitsPage() {
                   <div className="flex items-center gap-3">
                     {/* Toggle */}
                     <button
+                      type="button"
                       onClick={() => toggleHabit(habit, today)}
                       disabled={togglingKeys.has(`${habit.id}_${today.slice(0, 10)}`)}
+                      aria-label={done ? `Mark "${habit.name}" incomplete for today` : `Mark "${habit.name}" complete for today`}
+                      title={done ? 'Completed today' : 'Mark complete'}
                       className="flex-shrink-0 transition-transform hover:scale-110 disabled:opacity-50"
                     >
                       {done ? (
@@ -658,10 +672,13 @@ export default function HabitsPage() {
                         {pct}%
                       </div>
                       <button
+                        type="button"
                         onClick={() => deleteHabit(habit.id)}
-                        className="p-1.5 rounded hover:bg-red-600/30 text-slate-600 hover:text-red-400 transition-all"
+                        aria-label={`Delete habit ${habit.name}`}
+                        title={`Delete ${habit.name}`}
+                        className="flex h-7 w-7 items-center justify-center rounded hover:bg-red-600/30 text-slate-600 hover:text-red-400 transition-all"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -711,8 +728,11 @@ export default function HabitsPage() {
                     return (
                       <div key={d.date} className="flex justify-center">
                         <button
+                          type="button"
                           onClick={() => toggleHabit(habit, d.date)}
                           disabled={togglingKeys.has(`${habit.id}_${d.date.slice(0, 10)}`)}
+                          aria-label={`Toggle ${habit.name} for ${d.label}`}
+                          title={`${habit.name} — ${d.label}`}
                           className="w-7 h-7 rounded-full flex items-center justify-center transition-all hover:scale-110 disabled:opacity-50"
                           style={{
                             backgroundColor: done ? (habit.color ?? '#6366f1') : 'transparent',
