@@ -100,9 +100,9 @@ export function getCandidateModels(provider: ProviderId): string[] {
   }
   if (provider === 'openrouter') {
     return [
-      'meta-llama/llama-3.3-70b-instruct:free',
-      'qwen/qwen3-32b:free',
-      'google/gemma-3-27b-it:free',
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'nvidia/nemotron-3.5-lightning:free',
+      'openrouter/free',
     ];
   }
   return Array.from(
