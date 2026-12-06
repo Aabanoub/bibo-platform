@@ -730,31 +730,70 @@ export async function POST(req: NextRequest) {
     let cleanReply = rawReply;
     let actionExecuted: ActionExecuted | null = null;
 
-    // Match ACTION: { ... } at the end or in markdown
-    const actionPattern = /(?:```(?:json)?\s*)?ACTION:\s*(\{[\s\S]*?\})(?:\s*```)?\s*$/i;
-    const match = rawReply.match(actionPattern);
+    // Match ACTION: { ... } even with markdown dividers (---), bold (**ACTION:**), or fenced code blocks
+    const actionHeaderRegex = /(?:\n?\s*---+\s*\n+|\s*(?:---\s*)?)?(?:```(?:json)?\s*)?(?:\*{1,2}|_{1,2}|`)?\bACTION:\s*(?:\*{1,2}|_{1,2}|`)?\s*(\{)/i;
+    const headerMatch = actionHeaderRegex.exec(rawReply);
 
-    if (match) {
-      try {
-        const actionJson = JSON.parse(match[1]);
-        cleanReply = rawReply.replace(actionPattern, '').trim();
+    if (headerMatch && headerMatch.index !== undefined) {
+      const jsonStartIdx = headerMatch.index + headerMatch[0].length - 1;
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      let jsonEndIdx = -1;
 
-        if (authenticatedUser && supabaseClient && actionJson?.type && actionJson?.data) {
-          const resolvedName =
-            userName ||
-            authenticatedUser.user_metadata?.full_name ||
-            authenticatedUser.email?.split('@')[0] ||
-            'User';
-
-          actionExecuted = await executeAction(
-            supabaseClient,
-            authenticatedUser.id,
-            resolvedName,
-            actionJson
-          );
+      for (let i = jsonStartIdx; i < rawReply.length; i++) {
+        const ch = rawReply[i];
+        if (escaped) {
+          escaped = false;
+          continue;
         }
-      } catch (parseErr) {
-        console.warn('Failed to parse or execute action block:', parseErr);
+        if (ch === '\\' && inString) {
+          escaped = true;
+          continue;
+        }
+        if (ch === '"') {
+          inString = !inString;
+          continue;
+        }
+        if (!inString) {
+          if (ch === '{') depth++;
+          else if (ch === '}') {
+            depth--;
+            if (depth === 0) {
+              jsonEndIdx = i;
+              break;
+            }
+          }
+        }
+      }
+
+      if (jsonEndIdx > jsonStartIdx) {
+        const jsonStr = rawReply.slice(jsonStartIdx, jsonEndIdx + 1);
+        try {
+          const actionJson = JSON.parse(jsonStr);
+          let cutEnd = jsonEndIdx + 1;
+          const trailing = rawReply.slice(cutEnd).match(/^\s*```/);
+          if (trailing) cutEnd += trailing[0].length;
+
+          cleanReply = (rawReply.slice(0, headerMatch.index) + rawReply.slice(cutEnd)).trim();
+
+          if (authenticatedUser && supabaseClient && actionJson?.type && actionJson?.data) {
+            const resolvedName =
+              userName ||
+              authenticatedUser.user_metadata?.full_name ||
+              authenticatedUser.email?.split('@')[0] ||
+              'User';
+
+            actionExecuted = await executeAction(
+              supabaseClient,
+              authenticatedUser.id,
+              resolvedName,
+              actionJson
+            );
+          }
+        } catch (parseErr) {
+          console.warn('Failed to parse or execute action block:', parseErr);
+        }
       }
     }
 

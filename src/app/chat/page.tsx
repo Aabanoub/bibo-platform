@@ -22,8 +22,8 @@ type Persona = 'executive-assistant' | 'code-reviewer' | 'creative-brainstormer'
 // ---------------------------------------------------------------------------
 function renderMarkdown(rawText: string) {
   const cleanedText = rawText
-    .replace(/\s*(?:---\s*)?ACTION:\s*\{[^\n]*\}/gi, '')
-    .replace(/(?:^|\n)\s*---\s*ACTION:\s*\{[\s\S]*$/gi, '')
+    .replace(/(?:\n?\s*---+\s*\n+|\s*(?:---\s*)?)?(?:```(?:json)?\s*)?(?:\*{1,2}|_{1,2}|`)?\bACTION:\s*(?:\*{1,2}|_{1,2}|`)?\s*\{[^\n]*\}(?:\s*```)?/gi, '')
+    .replace(/(?:\n?\s*---+\s*\n+)?\s*(?:\*{1,2}|_{1,2}|`)?\bACTION:\s*(?:\*{1,2}|_{1,2}|`)?\s*\{[\s\S]*$/gi, '')
     .trim();
 
   const lines = cleanedText.split('\n');
