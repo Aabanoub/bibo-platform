@@ -1248,7 +1248,7 @@ export default function TasksPage() {
 
       if (err) throw err;
       const newFolder = created as TaskFolder;
-      setFolders((prev) => [newFolder, ...prev]);
+      setFolders((prev) => (prev.some((f) => f.id === newFolder.id) ? prev : [newFolder, ...prev]));
       setSelectedFolderId(newFolder.id);
       setTaskModalFolderId(newFolder.id);
     }
@@ -1341,7 +1341,7 @@ export default function TasksPage() {
       if (err) throw err;
 
       const newTask = data as Task;
-      setTasks((prev) => [newTask, ...prev]);
+      setTasks((prev) => (prev.some((t) => t.id === newTask.id) ? prev : [newTask, ...prev]));
 
       if (reminderDateISO && new Date(reminderDateISO).getTime() > Date.now()) {
         scheduleBackgroundNotification({
@@ -1520,7 +1520,7 @@ export default function TasksPage() {
         if (err) throw err;
 
         const newTask = data as Task;
-        setTasks((prev) => [newTask, ...prev]);
+        setTasks((prev) => (prev.some((t) => t.id === newTask.id) ? prev : [newTask, ...prev]));
 
         // Auto-expand folder so the newly created task is visible
         if (targetFolderId) {
@@ -2032,7 +2032,10 @@ export default function TasksPage() {
               })
               .select()
               .single();
-            if (data) setTasks((prev) => [data as Task, ...prev]);
+            if (data) {
+              const created = data as Task;
+              setTasks((prev) => (prev.some((t) => t.id === created.id) ? prev : [created, ...prev]));
+            }
           }}
           userPreferences={{
             startTime: userProfile?.daily_start_time || '08:00',
@@ -3327,8 +3330,14 @@ export default function TasksPage() {
         isOpen={isSyllabusModalOpen}
         onClose={() => setIsSyllabusModalOpen(false)}
         onImported={(newFolder, newTasks) => {
-          setFolders((prev) => [newFolder, ...prev]);
-          setTasks((prev) => [...newTasks, ...prev]);
+          setFolders((prev) =>
+            prev.some((f) => f.id === newFolder.id) ? prev : [newFolder, ...prev]
+          );
+          setTasks((prev) => {
+            const existingIds = new Set(prev.map((t) => t.id));
+            const uniqueNew = newTasks.filter((t) => !existingIds.has(t.id));
+            return [...uniqueNew, ...prev];
+          });
           setExpandedFolders((prev) => ({ ...prev, [newFolder.id]: true }));
         }}
       />

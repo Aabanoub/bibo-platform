@@ -34,7 +34,6 @@ import {
   SalaryPlan,
   SalaryCycle,
   isPaydayDue,
-  formatCurrency,
 } from '@/lib/salary-distribution';
 import { toLocalDateStr } from '@/lib/date-utils';
 import { computeFinanceForecast } from '@/lib/ai-intelligence';
@@ -793,10 +792,10 @@ export default function FinancePage() {
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] shrink-0">
                 <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
-                  Burn: {formatCurrency(cfoForecast.dailyBurnRate, salaryPlan?.currency || '$')}/d
+                  Burn: ${cfoForecast.dailyBurnRate.toFixed(2)}/d
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
-                  Safe/day: {formatCurrency(cfoForecast.safeDailySpend, salaryPlan?.currency || '$')}
+                  Safe/day: ${cfoForecast.safeDailySpend.toFixed(2)}
                 </span>
                 {cfoForecast.topCategory && (
                   <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-amber-300 font-medium">
