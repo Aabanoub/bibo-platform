@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import type { Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import TaskFolderModal, { FOLDER_COLORS, FOLDER_ICONS } from '@/components/TaskFolderModal';
-import DeleteFolderDialog from '@/components/DeleteFolderDialog';
+import DeleteFolderDialog, { type DeleteFolderMode } from '@/components/DeleteFolderDialog';
 import TaskFolderCard, { getFolderCountdown } from '@/components/TaskFolderCard';
 import DailyPlannerView from '@/components/DailyPlannerView';
 import WeeklyForecastView from '@/components/WeeklyForecastView';
@@ -1254,15 +1254,16 @@ export default function TasksPage() {
     }
   };
 
-  const handleDeleteFolder = async (deleteTasksToo: boolean) => {
+  const handleDeleteFolder = async (mode: DeleteFolderMode) => {
     if (!deletingFolder) return;
     const folderId = deletingFolder.id;
+    const shouldDeleteTasks = mode === 'clear_tasks_only' || mode === 'delete_folder_and_tasks';
+    const shouldDeleteFolder = mode !== 'clear_tasks_only';
 
     try {
-      if (deleteTasksToo) {
-        const deletedTaskIds = new Set(
-          tasks.filter((t) => t.folder_id === folderId).map((t) => t.id)
-        );
+      if (shouldDeleteTasks) {
+        const folderTasks = tasks.filter((t) => t.folder_id === folderId);
+        const deletedTaskIds = new Set(folderTasks.map((t) => t.id));
         const { error: delTasksErr } = await supabase
           .from('tasks')
           .delete()
@@ -1272,6 +1273,15 @@ export default function TasksPage() {
         if (deletedTaskIds.size > 0) {
           setScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
           setAllScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
+          const reminderTasks = folderTasks.filter((t) => Boolean(t.reminder_at));
+          for (const rt of reminderTasks) {
+            try {
+              await supabase
+                .from('scheduled_notifications')
+                .delete()
+                .like('idempotency_key', `task_reminder_${rt.id}_%`);
+            } catch {}
+          }
         }
       } else {
         const { error: unlinkErr } = await supabase
@@ -1284,13 +1294,16 @@ export default function TasksPage() {
         );
       }
 
-      const { error: err } = await supabase.from('task_folders').delete().eq('id', folderId);
-      if (err) throw err;
+      if (shouldDeleteFolder) {
+        const { error: err } = await supabase.from('task_folders').delete().eq('id', folderId);
+        if (err) throw err;
 
-      setFolders((prev) => prev.filter((f) => f.id !== folderId));
-      if (selectedFolderId === folderId) {
-        setSelectedFolderId(null);
+        setFolders((prev) => prev.filter((f) => f.id !== folderId));
+        if (selectedFolderId === folderId) {
+          setSelectedFolderId(null);
+        }
       }
+
       setDeletingFolder(null);
     } catch (err: unknown) {
       console.error('Delete folder error:', err);

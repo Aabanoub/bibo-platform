@@ -2,14 +2,16 @@
 
 import React, { useState, useEffect } from 'react';
 import type { TaskFolder } from '@/types';
-import { AlertCircle, Trash2, X, Loader2, ArrowRight } from 'lucide-react';
+import { AlertCircle, Trash2, X, Loader2 } from 'lucide-react';
+
+export type DeleteFolderMode = 'keep_tasks' | 'clear_tasks_only' | 'delete_folder_and_tasks';
 
 interface DeleteFolderDialogProps {
   isOpen: boolean;
   folder: TaskFolder | null;
   taskCount: number;
   onClose: () => void;
-  onConfirm: (deleteTasksToo: boolean) => Promise<void>;
+  onConfirm: (mode: DeleteFolderMode) => Promise<void>;
 }
 
 export default function DeleteFolderDialog({
@@ -20,19 +22,22 @@ export default function DeleteFolderDialog({
   onConfirm,
 }: DeleteFolderDialogProps) {
   const [loading, setLoading] = useState(false);
-  const [deleteTasksToo, setDeleteTasksToo] = useState(false);
+  const [mode, setMode] = useState<DeleteFolderMode>('keep_tasks');
 
   useEffect(() => {
-    setDeleteTasksToo(false);
+    setMode('keep_tasks');
   }, [isOpen, folder?.id]);
 
   if (!isOpen || !folder) return null;
+
+  const isClearTasksOnly = taskCount > 0 && mode === 'clear_tasks_only';
+  const taskLabel = taskCount === 1 ? 'task' : 'tasks';
 
   const handleConfirm = async () => {
     if (loading) return;
     setLoading(true);
     try {
-      await onConfirm(deleteTasksToo);
+      await onConfirm(mode);
       onClose();
     } finally {
       setLoading(false);
@@ -44,12 +49,22 @@ export default function DeleteFolderDialog({
       <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-5 sm:p-6 shadow-2xl relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-start justify-between pb-3 border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-400">
+            <div
+              className={`p-2.5 rounded-2xl border ${
+                isClearTasksOnly
+                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                  : 'bg-red-500/15 border-red-500/30 text-red-400'
+              }`}
+            >
               <Trash2 className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-white">Delete Folder</h3>
-              <p className="text-xs text-slate-400">Remove &quot;{folder.name}&quot;</p>
+              <h3 className="font-bold text-base text-white">
+                {isClearTasksOnly ? 'Clear Folder Tasks' : 'Delete Folder'}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {isClearTasksOnly ? `Empty "${folder.name}"` : `Remove "${folder.name}"`}
+              </p>
             </div>
           </div>
           <button
@@ -66,7 +81,15 @@ export default function DeleteFolderDialog({
 
         <div className="py-4 space-y-4">
           <p className="text-xs sm:text-sm text-slate-300">
-            Are you sure you want to delete the folder <strong className="text-white">&quot;{folder.name}&quot;</strong>?
+            {isClearTasksOnly ? (
+              <>
+                Remove all {taskCount} {taskLabel} inside <strong className="text-white">&quot;{folder.name}&quot;</strong> while keeping the folder?
+              </>
+            ) : (
+              <>
+                Are you sure you want to delete the folder <strong className="text-white">&quot;{folder.name}&quot;</strong>?
+              </>
+            )}
           </p>
 
           {taskCount > 0 ? (
@@ -81,14 +104,32 @@ export default function DeleteFolderDialog({
                   <input
                     type="radio"
                     name="deleteChoice"
-                    checked={!deleteTasksToo}
-                    onChange={() => setDeleteTasksToo(false)}
+                    checked={mode === 'keep_tasks'}
+                    onChange={() => setMode('keep_tasks')}
                     className="mt-0.5 accent-blue-500"
                   />
                   <div>
                     <span className="font-semibold text-white block">Keep tasks (Recommended)</span>
                     <span className="text-slate-400 text-[11px]">
-                      Your {taskCount} tasks remain intact in your general task list.
+                      Deletes the folder; your {taskCount} {taskLabel} remain intact in your general task list.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-amber-950/30 cursor-pointer transition-colors">
+                  <input
+                    type="radio"
+                    name="deleteChoice"
+                    checked={mode === 'clear_tasks_only'}
+                    onChange={() => setMode('clear_tasks_only')}
+                    className="mt-0.5 accent-amber-500"
+                  />
+                  <div>
+                    <span className="font-semibold text-amber-300 block">
+                      Delete {taskCount} {taskLabel} only (Keep folder)
+                    </span>
+                    <span className="text-amber-400/80 text-[11px]">
+                      Deletes the tasks inside, leaving &quot;{folder.name}&quot; empty.
                     </span>
                   </div>
                 </label>
@@ -97,12 +138,14 @@ export default function DeleteFolderDialog({
                   <input
                     type="radio"
                     name="deleteChoice"
-                    checked={deleteTasksToo}
-                    onChange={() => setDeleteTasksToo(true)}
+                    checked={mode === 'delete_folder_and_tasks'}
+                    onChange={() => setMode('delete_folder_and_tasks')}
                     className="mt-0.5 accent-red-500"
                   />
                   <div>
-                    <span className="font-semibold text-red-300 block">Delete folder and all {taskCount} tasks</span>
+                    <span className="font-semibold text-red-300 block">
+                      Delete folder and all {taskCount} {taskLabel}
+                    </span>
                     <span className="text-red-400/80 text-[11px]">
                       Permanently wipes the folder and its contents.
                     </span>
@@ -130,10 +173,22 @@ export default function DeleteFolderDialog({
             type="button"
             onClick={handleConfirm}
             disabled={loading}
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed text-white transition-colors flex items-center gap-1.5 shadow-lg shadow-red-600/30"
+            className={`px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed text-white transition-colors flex items-center gap-1.5 shadow-lg ${
+              isClearTasksOnly
+                ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
+                : 'bg-red-600 hover:bg-red-500 shadow-red-600/30'
+            }`}
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-            <span>{loading ? 'Deleting Folder...' : 'Confirm Delete'}</span>
+            <span>
+              {loading
+                ? isClearTasksOnly
+                  ? 'Clearing Tasks...'
+                  : 'Deleting Folder...'
+                : isClearTasksOnly
+                ? 'Clear Tasks'
+                : 'Confirm Delete'}
+            </span>
           </button>
         </div>
       </div>
