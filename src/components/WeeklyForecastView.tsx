@@ -13,6 +13,7 @@ import {
   TrendingUp,
   BarChart2,
   CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import type { Task, TaskFolder, DailyScheduleItem } from '@/types';
 import { calculateWeeklyForecast } from '@/lib/weekly-forecast';
@@ -23,6 +24,7 @@ interface WeeklyForecastViewProps {
   scheduleItems?: DailyScheduleItem[];
   onSelectDate?: (dateStr: string) => void;
   onNavigateToPlanner?: () => void;
+  onRebalanceWeek?: (dayDates: string[]) => Promise<string | void>;
 }
 
 export default function WeeklyForecastView({
@@ -31,9 +33,12 @@ export default function WeeklyForecastView({
   scheduleItems = [],
   onSelectDate,
   onNavigateToPlanner,
+  onRebalanceWeek,
 }: WeeklyForecastViewProps) {
   // Start date for the 7-day window (defaults to today)
   const [currentStartOffset, setCurrentStartOffset] = useState<number>(0);
+  const [rebalancing, setRebalancing] = useState(false);
+  const [rebalanceNote, setRebalanceNote] = useState<string | null>(null);
 
   const windowStartDate = useMemo(() => {
     const d = new Date();
@@ -182,7 +187,35 @@ export default function WeeklyForecastView({
               {forecast.recommendation ||
                 'Heavy task concentration detected. Consider redistributing 1–2 tasks across lighter days to avoid burnout.'}
             </p>
+            {onRebalanceWeek && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={rebalancing}
+                  onClick={async () => {
+                    setRebalancing(true);
+                    setRebalanceNote(null);
+                    try {
+                      const msg = await onRebalanceWeek(forecast.days.map((d) => d.date));
+                      if (msg) setRebalanceNote(msg);
+                    } finally {
+                      setRebalancing(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  {rebalancing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>{rebalancing ? 'Rebalancing Week...' : 'Auto-Rebalance Overloaded Week'}</span>
+                </button>
+              </div>
+            )}
           </div>
+        </div>
+      )}
+      {rebalanceNote && (
+        <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-emerald-200 text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{rebalanceNote}</span>
         </div>
       )}
 

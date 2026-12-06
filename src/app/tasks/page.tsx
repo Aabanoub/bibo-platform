@@ -8,6 +8,8 @@ import DeleteFolderDialog from '@/components/DeleteFolderDialog';
 import TaskFolderCard, { getFolderCountdown } from '@/components/TaskFolderCard';
 import DailyPlannerView from '@/components/DailyPlannerView';
 import WeeklyForecastView from '@/components/WeeklyForecastView';
+import SyllabusImportModal from '@/components/SyllabusImportModal';
+import { recoverUnfinishedTasks } from '@/lib/adaptive-scheduler';
 import { toLocalDateStr } from '@/lib/weekly-forecast';
 import { parseLocalDate } from '@/lib/date-utils';
 import { timeToMinutes, type SchedulingPreferences } from '@/lib/daily-planner';
@@ -225,6 +227,7 @@ export default function TasksPage() {
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<TaskFolder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<TaskFolder | null>(null);
+  const [isSyllabusModalOpen, setIsSyllabusModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -2007,11 +2010,30 @@ export default function TasksPage() {
           tasks={tasks}
           folders={folders}
           scheduleItems={scheduleItems}
+          allScheduleItems={allScheduleItems}
           currentDate={plannerDate}
           onDateChange={(d) => setPlannerDate(d)}
           onSaveSchedule={handleSaveSchedule}
           onCompleteTask={handleCompleteTaskFromPlanner}
           onToggleSessionComplete={handleToggleSessionComplete}
+          onCreateQuickTask={async (title) => {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) return;
+            const { data } = await supabase
+              .from('tasks')
+              .insert({
+                user_id: user.id,
+                title,
+                priority: 'high',
+                difficulty: 'medium',
+                estimated_duration: 20,
+                status: 'todo',
+                due_date: plannerDate,
+              })
+              .select()
+              .single();
+            if (data) setTasks((prev) => [data as Task, ...prev]);
+          }}
           userPreferences={{
             startTime: userProfile?.daily_start_time || '08:00',
             endTime: userProfile?.daily_end_time || '21:00',
@@ -2034,6 +2056,43 @@ export default function TasksPage() {
             setActiveMainTab('planner');
           }}
           onNavigateToPlanner={() => setActiveMainTab('planner')}
+          onRebalanceWeek={async (dayDates) => {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user || dayDates.length === 0) return 'Sign in required.';
+            const weekSet = new Set(dayDates);
+            const weekTasks = tasks.filter((t) => {
+              if (t.status === 'done') return false;
+              const folder = t.folder_id ? foldersMap.get(t.folder_id) : undefined;
+              const eff = getEffectiveDueDate(t, folder);
+              return Boolean(eff && weekSet.has(eff));
+            });
+            if (weekTasks.length === 0) return 'No open tasks in this week to rebalance.';
+            const limit = userProfile?.max_daily_study_minutes || 360;
+            const { rebalancedSchedule, explanation } = recoverUnfinishedTasks(
+              weekTasks,
+              folders,
+              dayDates,
+              limit
+            );
+            const updates: { id: string; due_date: string }[] = [];
+            rebalancedSchedule.forEach((dayTasks, dateStr) => {
+              for (const t of dayTasks) {
+                updates.push({ id: t.id, due_date: dateStr });
+              }
+            });
+            for (const u of updates) {
+              await supabase
+                .from('tasks')
+                .update({ due_date: u.due_date, updated_at: new Date().toISOString() })
+                .eq('id', u.id)
+                .eq('user_id', user.id);
+            }
+            const mapUpdates = new Map(updates.map((u) => [u.id, u.due_date]));
+            setTasks((prev) =>
+              prev.map((t) => (mapUpdates.has(t.id) ? { ...t, due_date: mapUpdates.get(t.id)! } : t))
+            );
+            return explanation;
+          }}
         />
       )}
 
@@ -2095,6 +2154,15 @@ export default function TasksPage() {
                 )}
                 <span className="hidden sm:inline">Export Schedule PDF</span>
                 <span className="sm:hidden">Schedule PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSyllabusModalOpen(true)}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600/25 to-indigo-600/25 hover:from-purple-600/35 hover:to-indigo-600/35 text-purple-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-purple-500/40 shadow-sm active:scale-95"
+                title="Import or scan a syllabus into auto-sequenced lessons"
+              >
+                <Sparkles className="w-4 h-4 text-purple-300" />
+                <span>AI Syllabus</span>
               </button>
               <button
                 type="button"
@@ -3253,6 +3321,16 @@ export default function TasksPage() {
         }}
         onSave={handleSaveFolder}
         initialFolder={editingFolder}
+      />
+
+      <SyllabusImportModal
+        isOpen={isSyllabusModalOpen}
+        onClose={() => setIsSyllabusModalOpen(false)}
+        onImported={(newFolder, newTasks) => {
+          setFolders((prev) => [newFolder, ...prev]);
+          setTasks((prev) => [...newTasks, ...prev]);
+          setExpandedFolders((prev) => ({ ...prev, [newFolder.id]: true }));
+        }}
       />
 
       {/* ── FOLDER DELETE CONFIRMATION DIALOG ── */}

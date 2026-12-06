@@ -1,0 +1,91 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createServerClient } from '@/lib/supabase-server';
+import { generateStructuredJson } from '@/lib/ai-providers';
+import { calculateSmartDistribution } from '@/lib/smart-distribution';
+import { getDateStrInTimeZone } from '@/lib/date-utils';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 45;
+
+interface ExtractedSyllabus {
+  folder_name: string;
+  color?: 'blue' | 'purple' | 'emerald' | 'amber' | 'rose' | 'cyan';
+  lessons: {
+    title: string;
+    priority?: 'low' | 'medium' | 'high' | 'urgent';
+    difficulty?: 'easy' | 'medium' | 'hard';
+    estimated_duration?: number;
+  }[];
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const supabase = await createServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const rawText = typeof body?.rawText === 'string' ? body.rawText.trim() : '';
+    const customFolderName = typeof body?.folderName === 'string' ? body.folderName.trim() : '';
+    const deadlineInput = typeof body?.deadline === 'string' ? body.deadline.trim() : '';
+
+    if (!rawText) {
+      return NextResponse.json({ error: 'Syllabus text is required.' }, { status: 400 });
+    }
+
+    const aiParsed = await generateStructuredJson<ExtractedSyllabus>(
+      `You convert messy syllabus text, lecture lists, or study outlines into sequenced lessons for Evolve.
+Return JSON:
+{
+  "folder_name": "Subject name",
+  "color": "blue" | "purple" | "emerald" | "amber" | "rose" | "cyan",
+  "lessons": [
+    {
+      "title": "Lesson 1: ...",
+      "priority": "high" | "medium" | "low" | "urgent",
+      "difficulty": "easy" | "medium" | "hard",
+      "estimated_duration": 30 | 45 | 60 | 90
+    }
+  ]
+}
+Keep lessons in strict natural ascending numerical order (Lesson 1, Lesson 2...). Max 25 lessons.`,
+      rawText.slice(0, 8000)
+    );
+
+    const folderName = customFolderName || aiParsed.folder_name || 'Course Study Plan';
+    const deadline =
+      deadlineInput ||
+      getDateStrInTimeZone('Africa/Cairo', new Date(Date.now() + 14 * 86400000));
+
+    const lessons = (aiParsed.lessons || [])
+      .filter((l) => l?.title && String(l.title).trim().length > 0)
+      .slice(0, 25)
+      .map((l) => ({
+        title: String(l.title).trim(),
+        priority: (['urgent', 'high', 'medium', 'low'].includes(l.priority || '')
+          ? l.priority
+          : 'medium') as 'urgent' | 'high' | 'medium' | 'low',
+        difficulty: (['easy', 'medium', 'hard'].includes(l.difficulty || '')
+          ? l.difficulty
+          : 'medium') as 'easy' | 'medium' | 'hard',
+        estimated_duration: Math.max(15, Math.min(120, Number(l.estimated_duration) || 45)),
+      }));
+
+    const startDate = getDateStrInTimeZone('Africa/Cairo');
+    const distribution = calculateSmartDistribution(lessons, deadline, startDate);
+
+    return NextResponse.json({
+      folder_name: folderName,
+      color: aiParsed.color || 'blue',
+      deadline,
+      distribution,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Failed to parse syllabus.';
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}

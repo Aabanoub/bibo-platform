@@ -26,14 +26,14 @@ export async function POST(req: NextRequest) {
 
     let base64Data = '';
     let mimeType = 'image/jpeg';
-    let mode: 'receipt' | 'document' = 'receipt';
+    let mode: 'receipt' | 'document' | 'syllabus' = 'receipt';
 
     const contentType = req.headers.get('content-type') || '';
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       const file = formData.get('image') as Blob | null;
-      mode = (formData.get('mode') as 'receipt' | 'document') || 'receipt';
+      mode = (formData.get('mode') as 'receipt' | 'document' | 'syllabus') || 'receipt';
 
       if (!file) {
         return NextResponse.json({ error: 'No image file uploaded.' }, { status: 400 });
@@ -92,6 +92,24 @@ CRITICAL RULES:
 - "amount" MUST be a pure positive number (float, e.g. 25.50, NEVER a string or including currency symbols like "$").
 - "date" MUST be in strict YYYY-MM-DD format. If no date is found or unclear, use today's date.
 If any field cannot be found, make a reasonable estimate or leave it null.
+`;
+    } else if (mode === 'syllabus') {
+      systemPrompt = `
+You are an academic course & syllabus extractor. Analyze this photo of a syllabus, textbook table of contents, or exam schedule.
+Return ONLY a valid JSON object without markdown backticks:
+{
+  "folder_name": "Detected course/subject title",
+  "deadline": "YYYY-MM-DD" or null,
+  "lessons": [
+    {
+      "title": "Lesson 1: Topic title",
+      "priority": "high" | "medium" | "low",
+      "difficulty": "easy" | "medium" | "hard",
+      "estimated_duration": 30 | 45 | 60
+    }
+  ]
+}
+Keep lessons in strict natural ascending numerical order. Maximum 25 lessons.
 `;
     } else {
       systemPrompt = `

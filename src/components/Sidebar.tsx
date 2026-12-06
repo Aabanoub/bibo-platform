@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import NotificationBell from '@/components/NotificationBell';
+import GlobalAiCommandModal from '@/components/GlobalAiCommandModal';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigation } from '@/context/NavigationContext';
 
@@ -58,7 +59,28 @@ export default function Sidebar() {
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [aiCommandOpen, setAiCommandOpen] = useState(false);
   const [user, setUser] = useState<{ email?: string; name?: string; avatar?: string } | null>(null);
+
+  // Global Cmd/Ctrl + K shortcut & custom trigger for Quick AI Omni-Bar
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (isStudyLockdownActive) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setAiCommandOpen((prev) => !prev);
+      }
+    };
+    const handleOpenEvent = () => {
+      if (!isStudyLockdownActive) setAiCommandOpen(true);
+    };
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('open-global-ai-command', handleOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('open-global-ai-command', handleOpenEvent);
+    };
+  }, [isStudyLockdownActive]);
 
   // Close mobile drawer when study lockdown becomes active
   useEffect(() => {
@@ -188,6 +210,33 @@ export default function Sidebar() {
           <Lock size={15} className="animate-pulse" />
         </div>
       )}
+
+      {/* Quick AI Omni-Command Trigger */}
+      <div
+        className={`px-3 pt-3 ${
+          isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setAiCommandOpen(true)}
+          title="Quick AI Command Bar (Ctrl+K)"
+          aria-label="Open Quick AI Command Bar"
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2'
+          } rounded-xl bg-gradient-to-r from-blue-600/20 to-purple-600/20 hover:from-blue-600/30 hover:to-purple-600/30 border border-purple-500/30 text-xs font-semibold text-purple-200 transition active:scale-95`}
+        >
+          <span className="flex items-center gap-2">
+            <Sparkles size={15} className="text-purple-400 shrink-0" />
+            {!collapsed && <span>Quick AI</span>}
+          </span>
+          {!collapsed && (
+            <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-400 font-mono">
+              Ctrl K
+            </kbd>
+          )}
+        </button>
+      </div>
 
       {/* Navigation */}
       <nav
@@ -325,6 +374,15 @@ export default function Sidebar() {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setAiCommandOpen(true)}
+            aria-label="Quick AI Command"
+            title="Quick AI Command"
+            className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition active:scale-95"
+          >
+            <Sparkles size={15} aria-hidden="true" />
+          </button>
           <NotificationBell collapsed={true} placement="top" />
           <Link
             href="/settings"
@@ -368,6 +426,8 @@ export default function Sidebar() {
       >
         {sidebarContent}
       </aside>
+
+      <GlobalAiCommandModal isOpen={aiCommandOpen} onClose={() => setAiCommandOpen(false)} />
     </>
   );
 }

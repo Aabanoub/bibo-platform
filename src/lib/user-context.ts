@@ -1,5 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
+import { searchUserNotesRag, type RagNoteMatch } from '@/lib/notes-rag';
+import {
+  computeDurationCalibration,
+  computeFinanceForecast,
+  type DurationCalibrationSummary,
+  type FinanceForecastInsights,
+} from '@/lib/ai-intelligence';
 
 export interface UserPlatformData {
   totalIncome: number;
@@ -29,6 +36,9 @@ export interface UserPlatformData {
     is_pinned?: boolean;
     snippet?: string;
   }[];
+  ragNotes?: RagNoteMatch[];
+  calibration?: DurationCalibrationSummary;
+  financeForecast?: FinanceForecastInsights;
   folders?: {
     name: string;
     due_date?: string | null;
@@ -36,52 +46,64 @@ export interface UserPlatformData {
 }
 
 /**
- * Fetch the user's real-time platform data (Finance, Tasks, Habits, Notes, Folders)
+ * Fetch the user's real-time platform data (Finance, Tasks, Habits, Notes + Semantic RAG, Folders, Schedule Calibration)
  * to give the AI assistant full awareness of their digital cockpit.
  */
 export async function fetchUserPlatformData(
   supabase: SupabaseClient,
-  userId: string
+  userId: string,
+  userQuery?: string
 ): Promise<UserPlatformData> {
   const today = getDateStrInTimeZone('Africa/Cairo');
 
   try {
-    const [txRes, tasksRes, habitsRes, habitLogsRes, notesRes, foldersRes] = await Promise.all([
-      supabase
-        .from('transactions')
-        .select('amount, type, category, description, date')
-        .eq('user_id', userId)
-        .order('date', { ascending: false })
-        .limit(30),
-      supabase
-        .from('tasks')
-        .select('title, priority, status, due_date')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(25),
-      supabase
-        .from('habits')
-        .select('id, name, frequency')
-        .eq('user_id', userId),
-      supabase
-        .from('habit_logs')
-        .select('habit_id')
-        .eq('user_id', userId)
-        .eq('completed_at', today),
-      supabase
-        .from('notes')
-        .select('title, tags, is_pinned, content')
-        .eq('user_id', userId)
-        .order('updated_at', { ascending: false })
-        .limit(10),
-      supabase
-        .from('task_folders')
-        .select('name, due_date')
-        .eq('user_id', userId)
-        .order('due_date', { ascending: true }),
-    ]);
+    const [txRes, tasksRes, habitsRes, habitLogsRes, notesRes, foldersRes, scheduleRes, salaryPlanRes, ragMatches] =
+      await Promise.all([
+        supabase
+          .from('transactions')
+          .select('amount, type, category, description, date')
+          .eq('user_id', userId)
+          .order('date', { ascending: false })
+          .limit(60),
+        supabase
+          .from('tasks')
+          .select('title, priority, status, due_date')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        supabase.from('habits').select('id, name, frequency').eq('user_id', userId),
+        supabase
+          .from('habit_logs')
+          .select('habit_id')
+          .eq('user_id', userId)
+          .eq('completed_at', today),
+        supabase
+          .from('notes')
+          .select('title, tags, is_pinned, content')
+          .eq('user_id', userId)
+          .order('updated_at', { ascending: false })
+          .limit(10),
+        supabase
+          .from('task_folders')
+          .select('name, due_date')
+          .eq('user_id', userId)
+          .order('due_date', { ascending: true }),
+        supabase
+          .from('daily_schedule_items')
+          .select('session_type, duration_minutes, actual_duration_minutes, difficulty, is_completed')
+          .eq('user_id', userId)
+          .eq('is_completed', true)
+          .limit(80),
+        supabase
+          .from('salary_distribution_plans')
+          .select('*')
+          .eq('user_id', userId)
+          .maybeSingle(),
+        userQuery ? searchUserNotesRag(supabase, userId, userQuery, 5) : Promise.resolve([]),
+      ]);
 
-    const transactions = (txRes.data ?? []).map((t: any) => ({
+    const rawTx = txRes.data ?? [];
+    const transactions = rawTx.map((t: any) => ({
       amount: Number(t.amount) || 0,
       type: (t.type as 'income' | 'expense') || 'expense',
       category: t.category,
@@ -119,6 +141,8 @@ export async function fetchUserPlatformData(
     }
 
     const netBalance = totalIncome - totalExpenses;
+    const calibration = computeDurationCalibration((scheduleRes?.data || []) as any);
+    const financeForecast = computeFinanceForecast(rawTx as any, salaryPlanRes?.data || null, null);
 
     return {
       totalIncome,
@@ -132,6 +156,9 @@ export async function fetchUserPlatformData(
         completedToday: completedHabitIds.has(h.id),
       })),
       notes,
+      ragNotes: ragMatches,
+      calibration,
+      financeForecast,
       folders,
     };
   } catch (err) {
@@ -156,7 +183,8 @@ export function formatContextPrompt(
   data: UserPlatformData,
   userName?: string
 ): string {
-  const currencyFmt = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const currencyFmt = (n: number) =>
+    `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const hasTransactions = data.recentTransactions.length > 0;
 
@@ -164,7 +192,9 @@ export function formatContextPrompt(
     ? data.recentTransactions
         .map(
           (t) =>
-            `- [${t.date}] ${t.type.toUpperCase()}: ${currencyFmt(t.amount)} (${t.category || 'General'}) - ${t.description || 'No description'}`
+            `- [${t.date}] ${t.type.toUpperCase()}: ${currencyFmt(t.amount)} (${t.category || 'General'}) - ${
+              t.description || 'No description'
+            }`
         )
         .join('\n')
     : 'No transactions recorded yet in the Finance tab.';
@@ -180,7 +210,10 @@ export function formatContextPrompt(
 
   const habitList = data.habits.length
     ? data.habits
-        .map((h) => `- "${h.name}" (${h.frequency}): ${h.completedToday ? '✅ Done today' : '⬜ Not completed yet today'}`)
+        .map(
+          (h) =>
+            `- "${h.name}" (${h.frequency}): ${h.completedToday ? '✅ Done today' : '⬜ Not completed yet today'}`
+        )
         .join('\n')
     : 'No habits configured yet.';
 
@@ -193,11 +226,46 @@ export function formatContextPrompt(
         .join('\n')
     : 'No notes created yet.';
 
+  const ragSection =
+    data.ragNotes && data.ragNotes.length > 0
+      ? `\n🔎 SEMANTIC NOTE SEARCH HITS (Full Relevant Excerpts from User's Second Brain):\n${data.ragNotes
+          .map(
+            (n) =>
+              `- ### "${n.title}" (${n.source}, score ${n.similarity.toFixed(2)})\n  ${n.content.replace(
+                /\n+/g,
+                '\n  '
+              )}`
+          )
+          .join('\n')}\n`
+      : '';
+
+  const calibrationSection =
+    data.calibration && data.calibration.totalSamples >= 2
+      ? `\n⏱️ STUDY DURATION CALIBRATION:\n- ${data.calibration.headline}\n- Overall pace multiplier: ${data.calibration.overallBiasRatio}x across ${data.calibration.totalSamples} completed sessions.`
+      : '';
+
+  const forecastSection =
+    data.financeForecast && data.financeForecast.monthlyExpenses > 0
+      ? `\n📈 CFO MONTHLY FORECAST:\n- ${data.financeForecast.cfoHeadline}\n- Burn rate: ${currencyFmt(
+          data.financeForecast.dailyBurnRate
+        )}/day | Projected Month Spend: ${currencyFmt(
+          data.financeForecast.projectedMonthExpenses
+        )}${
+          data.financeForecast.topCategory
+            ? ` | Top Category: ${data.financeForecast.topCategory.name} (${data.financeForecast.topCategory.sharePct}%)`
+            : ''
+        }`
+      : '';
+
   const folderList = (data.folders || []).length
     ? (data.folders || [])
         .map((f) => {
           const dueFmt = f.due_date
-            ? new Date(f.due_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+            ? new Date(f.due_date).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              })
             : 'No exam date set';
           return `- 📁 Folder / Subject: "${f.name}" (Exam / Due Date: ${dueFmt})`;
         })
@@ -207,7 +275,12 @@ export function formatContextPrompt(
   return `
 ================================================================================
 CRITICAL CONTEXT & STRICT OVERRIDE FOR ${userName || 'Abanoub'}:
-Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}.
+Today is ${new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })}.
 
 You are directly integrated with this user's personal web platform. You have FULL ACCESS to their live database below:
 
@@ -221,29 +294,32 @@ ${folderList}
 - Number of Transactions: ${data.recentTransactions.length}
 - Recent Transactions:
 ${txList}
+${forecastSection}
 
 📋 LIVE TASKS (From Platform's Tasks Database):
 - Pending Tasks (${pendingTasks.length}):
 ${pendingList}
 - Total Completed Tasks: ${completedTasks.length}
+${calibrationSection}
 
 🏃 LIVE HABITS (From Platform's Habits Database):
 ${habitList}
 
-📝 LIVE NOTES (From Platform's Notes Database):
+📝 LIVE NOTES (Recent Titles):
 ${notesList}
-
+${ragSection}
 STRICT INSTRUCTIONS FOR EVERY USER QUESTION:
-1. IF THE USER ASKS ABOUT MONEY, BALANCE, EXPENSES, OR INCOME:
+1. IF THE USER ASKS ABOUT MONEY, BALANCE, EXPENSES, OR FORECASTS:
    ${
      hasTransactions
-       ? `- State their exact Net Balance: **${currencyFmt(data.netBalance)}** (Total Income: ${currencyFmt(data.totalIncome)}, Total Expenses: ${currencyFmt(data.totalExpenses)}). List their recent transactions directly.`
+       ? `- State their exact Net Balance: **${currencyFmt(data.netBalance)}** (Total Income: ${currencyFmt(
+           data.totalIncome
+         )}, Total Expenses: ${currencyFmt(data.totalExpenses)}). Include CFO cashflow forecast when helpful.`
        : `- State clearly: **"Your current recorded net balance in the platform is $0.00 because you haven't added any transactions to the Finance tab yet. To start tracking your balance, go to the Finance page in the sidebar and click '+ Add Transaction' to record your income or expenses. Once you add them, I will automatically calculate and track your live balance here!"**`
    }
-   - NEVER, UNDER ANY CIRCUMSTANCES, ask the user to fill out a table, share bank account numbers, or upload spreadsheets/CSVs. Their finances are tracked directly within this web platform.
-   - Ignore any earlier assistant messages in the chat history where you asked for accounts or forms.
-2. IF THE USER ASKS ABOUT TASKS, HABITS, OR NOTES:
-   - Answer directly using the real lists above.
+   - NEVER ask the user to upload spreadsheets or bank statements.
+2. IF THE USER ASKS ABOUT PAST NOTES, STUDY CONCEPTS, TASKS, OR HABITS:
+   - Ground your answers directly in the Semantic Note Search Hits and live Tasks/Habits above.
 ================================================================================
 `;
 }

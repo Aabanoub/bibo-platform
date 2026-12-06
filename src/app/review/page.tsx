@@ -5,6 +5,12 @@ import { createClient } from '@/lib/supabase';
 import { generateWeeklyReportPdf } from '@/lib/pdf-report';
 import { toLocalDateStr, getLocalDayOffsetStr } from '@/lib/date-utils';
 import {
+  computeLifeCorrelations,
+  computeDurationCalibration,
+  type LifeCorrelationInsights,
+  type DurationCalibrationSummary,
+} from '@/lib/ai-intelligence';
+import {
   Sparkles,
   TrendingUp,
   TrendingDown,
@@ -159,6 +165,8 @@ export default function WeeklyReviewPage() {
     activeHabitsCount: 0,
     notesCreated: 0,
   });
+  const [correlations, setCorrelations] = useState<LifeCorrelationInsights | null>(null);
+  const [calibration, setCalibration] = useState<DurationCalibrationSummary | null>(null);
 
   const loadWeeklyData = useCallback(async () => {
     try {
@@ -223,11 +231,40 @@ export default function WeeklyReviewPage() {
         .select('*')
         .eq('user_id', user.id);
 
-      const { data: habitLogs } = await supabase
-        .from('habit_logs')
-        .select('*')
-        .eq('user_id', user.id)
-        .gte('completed_at', sevenDaysAgoStr);
+      const thirtyDaysAgoDate = getLocalDayOffsetStr(-30);
+      const [{ data: habitLogs }, { data: allHabitLogs }, { data: scheduleRows }, { data: monthTx }] =
+        await Promise.all([
+          supabase
+            .from('habit_logs')
+            .select('*')
+            .eq('user_id', user.id)
+            .gte('completed_at', sevenDaysAgoDate),
+          supabase
+            .from('habit_logs')
+            .select('*')
+            .eq('user_id', user.id)
+            .gte('completed_at', thirtyDaysAgoDate),
+          supabase
+            .from('daily_schedule_items')
+            .select('*')
+            .eq('user_id', user.id)
+            .gte('date', thirtyDaysAgoDate),
+          supabase
+            .from('transactions')
+            .select('*')
+            .eq('user_id', user.id)
+            .gte('date', thirtyDaysAgoDate),
+        ]);
+
+      setCorrelations(
+        computeLifeCorrelations(
+          (allTasks || []) as any,
+          (scheduleRows || []) as any,
+          (allHabitLogs || []) as any,
+          (monthTx || []) as any
+        )
+      );
+      setCalibration(computeDurationCalibration((scheduleRows || []) as any));
 
       // 4. Notes
       const { data: notes } = await supabase
@@ -270,6 +307,12 @@ Generate an executive, professional Sunday Life OS Review for ${userName} for th
 - Tasks: ${stats.completedTasks} completed out of ${stats.totalTasks} total (${stats.taskCompletionRate}% completion rate)
 - Habits: ${stats.habitLogsCount} habit sessions completed across ${stats.activeHabitsCount} active habits
 - Notes: ${stats.notesCreated} new ideas captured
+${
+  correlations && correlations.bullets.length > 0
+    ? `\nCROSS-DOMAIN LIFE PATTERNS (Last 30 days):\n${correlations.bullets.map((b) => `- ${b}`).join('\n')}`
+    : ''
+}
+${calibration && calibration.totalSamples >= 2 ? `- Study Pace Calibration: ${calibration.headline}` : ''}
 
 IMPORTANT: You MUST format your review with structured markdown tables and sections:
 1. 🏆 **Weekly Wins & Key Accomplishments**
@@ -432,6 +475,36 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
           </div>
 
           {/* AI Review Output with Tables */}
+          {correlations && correlations.bullets.length > 0 && (
+            <div className="rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-950/25 via-zinc-900 to-zinc-900 p-4 sm:p-5 space-y-2.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h3 className="text-xs sm:text-sm font-bold text-purple-300 flex items-center gap-2 uppercase tracking-wider">
+                  <Sparkles size={15} className="text-purple-400" />
+                  <span>Cross-Domain Life Correlations (30-Day AI Intelligence)</span>
+                </h3>
+                {calibration && calibration.totalSamples >= 2 && (
+                  <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
+                    Study Pace: {calibration.overallBiasRatio}x
+                  </span>
+                )}
+              </div>
+              <ul className="space-y-1.5 text-xs sm:text-sm text-zinc-200">
+                {correlations.bullets.map((b, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="text-purple-400 mt-0.5">•</span>
+                    <span>{b}</span>
+                  </li>
+                ))}
+                {calibration && calibration.totalSamples >= 2 && (
+                  <li className="flex items-start gap-2">
+                    <span className="text-indigo-400 mt-0.5">•</span>
+                    <span>{calibration.headline}</span>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+
           {aiReview && (
             <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/30 via-zinc-900 to-purple-950/20 p-6 shadow-xl space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">

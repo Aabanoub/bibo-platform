@@ -38,6 +38,8 @@ import {
 } from '@/lib/active-timer-sync';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
 import { lockScreenTimerWidget } from '@/lib/lockscreen-timer-widget';
+import { computeDurationCalibration } from '@/lib/ai-intelligence';
+import RecallQuizModal from '@/components/RecallQuizModal';
 import {
   Sparkles,
   Calendar,
@@ -74,6 +76,7 @@ import {
   Radio,
   Bell,
   Globe,
+  Brain,
 } from 'lucide-react';
 import { FOLDER_COLORS } from './TaskFolderModal';
 
@@ -81,11 +84,13 @@ interface DailyPlannerViewProps {
   tasks: Task[];
   folders: TaskFolder[];
   scheduleItems: DailyScheduleItem[];
+  allScheduleItems?: DailyScheduleItem[];
   currentDate: string; // YYYY-MM-DD
   onDateChange: (date: string) => void;
   onSaveSchedule: (items: DailyScheduleItem[]) => Promise<void>;
   onCompleteTask: (taskId: string, completed: boolean) => Promise<void>;
   onToggleSessionComplete?: (session: DailyScheduleItem, completed: boolean) => Promise<void>;
+  onCreateQuickTask?: (title: string) => Promise<void>;
   userPreferences?: Partial<SchedulingPreferences>;
   onSavePreferences?: (prefs: SchedulingPreferences) => Promise<void>;
 }
@@ -94,11 +99,13 @@ export default function DailyPlannerView({
   tasks,
   folders,
   scheduleItems,
+  allScheduleItems,
   currentDate,
   onDateChange,
   onSaveSchedule,
   onCompleteTask,
   onToggleSessionComplete,
+  onCreateQuickTask,
   userPreferences,
   onSavePreferences,
 }: DailyPlannerViewProps) {
@@ -122,6 +129,12 @@ export default function DailyPlannerView({
   const [isNoTasksAlertOpen, setIsNoTasksAlertOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
+  const [recallTopicTitle, setRecallTopicTitle] = useState<string | null>(null);
+
+  const calibration = React.useMemo(
+    () => computeDurationCalibration(allScheduleItems && allScheduleItems.length > 0 ? allScheduleItems : scheduleItems),
+    [allScheduleItems, scheduleItems]
+  );
 
   // Rearranging & Drag-Drop State
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -1119,6 +1132,22 @@ export default function DailyPlannerView({
         </div>
       </div>
 
+      {/* ── AI DURATION CALIBRATION INSIGHT ── */}
+      {calibration.hasSignificantBias && (
+        <div className="p-3.5 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 text-indigo-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2">
+            <Brain className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-white">AI Pace Calibration: </span>
+              <span>{calibration.headline}</span>
+            </div>
+          </div>
+          <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 shrink-0">
+            Pace: {calibration.overallBiasRatio}x ({calibration.totalSamples} blocks)
+          </span>
+        </div>
+      )}
+
       {/* ── OVERLOAD & DEFERRAL BANNER ── */}
       {overloadNotice && (
         <div className="p-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
@@ -1723,6 +1752,19 @@ export default function DailyPlannerView({
                       </button>
                     )}
 
+                    {/* Recall Quiz chip on completed study blocks */}
+                    {session.is_completed && !isBreak && (
+                      <button
+                        type="button"
+                        onClick={() => setRecallTopicTitle(session.title)}
+                        className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold flex items-center gap-1 transition"
+                        title="2-Min Active Recall Quiz"
+                      >
+                        <Brain className="w-3 h-3" />
+                        <span className="hidden sm:inline">Recall Quiz</span>
+                      </button>
+                    )}
+
                     {/* Lock toggle */}
                     <button
                       type="button"
@@ -2316,6 +2358,21 @@ export default function DailyPlannerView({
                 </button>
               )}
 
+              {completedTimerModal.type === 'study' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const topic = completedTimerModal.sessionTitle;
+                    setCompletedTimerModal(null);
+                    setRecallTopicTitle(topic);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition"
+                >
+                  <Brain className="w-4 h-4" />
+                  <span>60-Second Active Recall Quiz</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setCompletedTimerModal(null)}
@@ -2328,6 +2385,13 @@ export default function DailyPlannerView({
         </div>,
         document.body
       )}
+
+      <RecallQuizModal
+        isOpen={Boolean(recallTopicTitle)}
+        taskTitle={recallTopicTitle || ''}
+        onClose={() => setRecallTopicTitle(null)}
+        onCreateFollowUpTask={onCreateQuickTask}
+      />
     </div>
   );
 }

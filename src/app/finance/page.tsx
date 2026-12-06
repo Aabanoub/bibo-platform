@@ -34,8 +34,10 @@ import {
   SalaryPlan,
   SalaryCycle,
   isPaydayDue,
+  formatCurrency,
 } from '@/lib/salary-distribution';
 import { toLocalDateStr } from '@/lib/date-utils';
+import { computeFinanceForecast } from '@/lib/ai-intelligence';
 
 // ---------------------------------------------------------------------------
 // Constants & Categories
@@ -613,6 +615,11 @@ export default function FinancePage() {
   const displayExpenses = isAllTime ? allTimeExpenses : monthlyExpenses;
   const displayNet = isAllTime ? allTimeNetBalance : monthlyNet;
 
+  const cfoForecast = useMemo(
+    () => computeFinanceForecast(transactions, salaryPlan, activeSalaryCycle),
+    [transactions, salaryPlan, activeSalaryCycle]
+  );
+
   // Daily Spending Chart (Current Month)
   const dailySpending = useMemo(() => {
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -762,6 +769,44 @@ export default function FinancePage() {
             </button>
           </div>
         </div>
+
+        {/* ── AI CFO CASHFLOW FORECAST CARD ── */}
+        {transactions.length > 0 && (
+          <div
+            className={`mb-4 rounded-2xl border p-3.5 sm:p-4 transition-all ${
+              cfoForecast.riskLevel === 'alert'
+                ? 'bg-rose-950/25 border-rose-500/35'
+                : cfoForecast.riskLevel === 'caution'
+                ? 'bg-amber-950/25 border-amber-500/35'
+                : 'bg-emerald-950/20 border-emerald-500/25'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>AI CFO Cashflow Forecast</span>
+                </p>
+                <p className="text-xs sm:text-sm text-slate-200 font-medium">
+                  {cfoForecast.cfoHeadline}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] shrink-0">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
+                  Burn: {formatCurrency(cfoForecast.dailyBurnRate, salaryPlan?.currency || '$')}/d
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
+                  Safe/day: {formatCurrency(cfoForecast.safeDailySpend, salaryPlan?.currency || '$')}
+                </span>
+                {cfoForecast.topCategory && (
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-amber-300 font-medium">
+                    Top: {cfoForecast.topCategory.name} ({cfoForecast.topCategory.sharePct}%)
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Filters Bar: Opens directly below the Scope & Filters bar */}
         {showFilters && (

@@ -5,6 +5,7 @@ import { fetchUserPlatformData, formatContextPrompt, UserPlatformData } from '@/
 import { calculateSmartDistribution } from '@/lib/smart-distribution';
 import { generateDeterministicDailyPlan } from '@/lib/daily-planner';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
+import { embedAndSaveNote } from '@/lib/notes-rag';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -34,8 +35,9 @@ When the user expresses an intent to:
 3. Save or take a note (e.g. "Save a note about meeting with Sarah...", "Take note: Ideas for my project...")
 4. Check off / complete a habit (e.g. "I finished my workout today", "Done with reading")
 
-You MUST fulfill the user's intent by appending this exact JSON block at the VERY END of your reply (on a new line):
-ACTION: {"type": "<action_type>", "data": { ... }}
+You MUST fulfill the user's intent by appending either a single action or an array of actions at the VERY END of your reply (on a new line):
+- Single action: ACTION: {"type": "<action_type>", "data": { ... }}
+- Multiple simultaneous actions (for compound commands like "spent $10 on lunch and finished my reading habit and add task ..."): ACTIONS: [ {"type": "...", "data": {...}}, {"type": "...", "data": {...}} ]
 
 Supported action schemas:
 - create_transaction:
@@ -43,6 +45,9 @@ Supported action schemas:
   (Standard categories: Food, Groceries, Transport, Utilities, Housing, Entertainment, Shopping, Health, Salary, Investment, Other. Default type is "expense" unless income/salary.)
 - create_task:
   {"type": "create_task", "data": {"title": string, "priority": "low" | "medium" | "high" | "urgent", "difficulty"?: "easy" | "medium" | "hard", "estimated_duration"?: number, "due_date"?: "YYYY-MM-DD", "description"?: string}}
+- complete_task:
+  {"type": "complete_task", "data": {"task_title": string}}
+  (Use when the user says they finished/completed an existing task.)
 - distribute_tasks:
   {"type": "distribute_tasks", "data": {"folder_name"?: string, "deadline": "YYYY-MM-DD", "tasks": [{"title": string, "priority"?: "low" | "medium" | "high" | "urgent", "description"?: string}]}}
   (CRITICAL SMART DISTRIBUTION & LESSON SEQUENCING RULES:
@@ -60,10 +65,10 @@ Supported action schemas:
   (Use this when the user asks to schedule their day, plan their tasks for today/tomorrow, or optimize their daily study schedule.)
 
 RULES:
-- Always give a warm, clear conversational response acknowledging the action in your text first.
-- Put the ACTION: {...} block on its own line at the end.
-- Emit at most ONE action per message.
-- If the user is only asking a question or requesting info (e.g. "What is my balance?", "What tasks do I have?"), DO NOT emit an ACTION block; answer directly using the live platform data.
+- Always give a warm, clear conversational response acknowledging the action(s) in your text first.
+- Put ACTION: {...} or ACTIONS: [...] on its own line at the end.
+- Use ACTIONS: [...] whenever the user asks for multiple actions in one message (e.g. logging an expense + completing a task + saving a note).
+- If the user is only asking a question or requesting info (e.g. "What is my balance?", "What did my notes say about Physics?"), DO NOT emit an ACTION block; answer directly using the live platform data & semantic note search hits.
 `;
 
 // ---------------------------------------------------------------------------
@@ -197,11 +202,65 @@ async function executeAction(
         return { type: action.type, success: false, message: error.message };
       }
 
+      if (data?.id) {
+        await embedAndSaveNote(supabase, userId, {
+          id: data.id,
+          title,
+          content,
+          tags,
+        }).catch(() => false);
+      }
+
       return {
         type: action.type,
         success: true,
         message: `Saved note "${title}"`,
         data,
+      };
+    }
+
+    if (action.type === 'complete_task') {
+      const taskTitle = action.data.task_title?.trim();
+      if (!taskTitle) return null;
+
+      const { data: candidates } = await supabase
+        .from('tasks')
+        .select('id, title')
+        .eq('user_id', userId)
+        .neq('status', 'done')
+        .ilike('title', `%${taskTitle}%`)
+        .limit(1);
+
+      const matched = candidates?.[0];
+      if (!matched) {
+        return {
+          type: action.type,
+          success: false,
+          message: `No open task matching "${taskTitle}" found.`,
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const { error: updErr } = await supabase
+        .from('tasks')
+        .update({ status: 'done', completed_at: nowIso, updated_at: nowIso })
+        .eq('id', matched.id)
+        .eq('user_id', userId);
+
+      if (updErr) {
+        return { type: action.type, success: false, message: updErr.message };
+      }
+
+      await supabase
+        .from('daily_schedule_items')
+        .update({ is_completed: true, updated_at: nowIso })
+        .eq('task_id', matched.id)
+        .eq('user_id', userId);
+
+      return {
+        type: action.type,
+        success: true,
+        message: `Completed task "${matched.title}"`,
       };
     }
 
@@ -699,10 +758,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
       }
 
-      if (userContext) {
-        liveContextPrompt = formatContextPrompt(userContext, userName);
-      } else if (user) {
-        const platformData = await fetchUserPlatformData(supabaseClient, user.id);
+      if (user) {
+        const latestQuery = messages[messages.length - 1]?.content || '';
+        const platformData = await fetchUserPlatformData(supabaseClient, user.id, latestQuery);
         const resolvedName =
           userName ||
           user.user_metadata?.full_name ||
@@ -710,6 +768,8 @@ export async function POST(req: NextRequest) {
           user.email?.split('@')[0] ||
           'User';
         liveContextPrompt = formatContextPrompt(platformData, resolvedName);
+      } else if (userContext) {
+        liveContextPrompt = formatContextPrompt(userContext, userName);
       }
     } catch (err) {
       if (!isInternalWebhookCall) {
@@ -742,15 +802,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ---- Parse and execute any ACTION block ----
+    // ---- Parse and execute single ACTION: {...} OR multi-action ACTIONS: [...] ----
     let cleanReply = rawReply;
-    let actionExecuted: ActionExecuted | null = null;
+    const actionsExecuted: ActionExecuted[] = [];
 
-    // Match ACTION: { ... } even with markdown dividers (---), bold (**ACTION:**), or fenced code blocks
-    const actionHeaderRegex = /(?:\n?\s*---+\s*\n+|\s*(?:---\s*)?)?(?:```(?:json)?\s*)?(?:\*{1,2}|_{1,2}|`)?\bACTION:\s*(?:\*{1,2}|_{1,2}|`)?\s*(\{)/i;
+    const actionHeaderRegex =
+      /(?:\n?\s*---+\s*\n+|\s*(?:---\s*)?)?(?:```(?:json)?\s*)?(?:\*{1,2}|_{1,2}|`)?\bACTIONS?:\s*(?:\*{1,2}|_{1,2}|`)?\s*([\[{])/i;
     const headerMatch = actionHeaderRegex.exec(rawReply);
 
     if (headerMatch && headerMatch.index !== undefined) {
+      const openChar = headerMatch[1];
+      const closeChar = openChar === '[' ? ']' : '}';
       const jsonStartIdx = headerMatch.index + headerMatch[0].length - 1;
       let depth = 0;
       let inString = false;
@@ -772,8 +834,8 @@ export async function POST(req: NextRequest) {
           continue;
         }
         if (!inString) {
-          if (ch === '{') depth++;
-          else if (ch === '}') {
+          if (ch === openChar) depth++;
+          else if (ch === closeChar) {
             depth--;
             if (depth === 0) {
               jsonEndIdx = i;
@@ -786,26 +848,33 @@ export async function POST(req: NextRequest) {
       if (jsonEndIdx > jsonStartIdx) {
         const jsonStr = rawReply.slice(jsonStartIdx, jsonEndIdx + 1);
         try {
-          const actionJson = JSON.parse(jsonStr);
+          const parsed = JSON.parse(jsonStr);
           let cutEnd = jsonEndIdx + 1;
           const trailing = rawReply.slice(cutEnd).match(/^\s*```/);
           if (trailing) cutEnd += trailing[0].length;
 
           cleanReply = (rawReply.slice(0, headerMatch.index) + rawReply.slice(cutEnd)).trim();
 
-          if (authenticatedUser && supabaseClient && actionJson?.type && actionJson?.data) {
+          const payloadList: ActionPayload[] = Array.isArray(parsed) ? parsed : [parsed];
+
+          if (authenticatedUser && supabaseClient) {
             const resolvedName =
               userName ||
               authenticatedUser.user_metadata?.full_name ||
               authenticatedUser.email?.split('@')[0] ||
               'User';
 
-            actionExecuted = await executeAction(
-              supabaseClient,
-              authenticatedUser.id,
-              resolvedName,
-              actionJson
-            );
+            for (const act of payloadList.slice(0, 6)) {
+              if (act?.type && act?.data) {
+                const resItem = await executeAction(
+                  supabaseClient,
+                  authenticatedUser.id,
+                  resolvedName,
+                  act
+                );
+                if (resItem) actionsExecuted.push(resItem);
+              }
+            }
           }
         } catch (parseErr) {
           console.warn('Failed to parse or execute action block:', parseErr);
@@ -813,9 +882,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const combinedAction: ActionExecuted | null =
+      actionsExecuted.length > 1
+        ? {
+            type: 'multi_action',
+            success: actionsExecuted.every((a) => a.success),
+            message: actionsExecuted.map((a) => a.message).join(' • '),
+            data: actionsExecuted,
+          }
+        : actionsExecuted[0] || null;
+
     return NextResponse.json({
       reply: cleanReply,
-      action: actionExecuted,
+      action: combinedAction,
+      actions: actionsExecuted,
     });
   } catch (err: unknown) {
     console.error('[/api/ai] Fatal Error:', err);

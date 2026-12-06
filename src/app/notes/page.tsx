@@ -17,8 +17,11 @@ import {
   StickyNote,
   Camera,
   ChevronLeft,
+  Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import DocumentScannerModal from '@/components/DocumentScannerModal';
+import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -56,6 +59,88 @@ export default function NotesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [voiceProcessing, setVoiceProcessing] = useState(false);
+  const [voiceTasksBanner, setVoiceTasksBanner] = useState<{
+    tasks: { title: string; priority: string; estimated_duration: number }[];
+    added: boolean;
+  } | null>(null);
+
+  const triggerNoteEmbed = useCallback((noteId: string) => {
+    fetch('/api/ai/embed-note', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ noteId }),
+    }).catch(() => {});
+  }, []);
+
+  const handleVoiceBrainDump = async (transcript: string) => {
+    if (!transcript.trim()) return;
+    setVoiceProcessing(true);
+    setError(null);
+    setVoiceTasksBanner(null);
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) throw new Error('Please sign in to save voice notes.');
+
+      const res = await fetch('/api/ai/voice-note', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript }),
+      });
+      const structured = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(structured.error || 'Voice note structuring failed.');
+
+      const { data: newRow, error: insertErr } = await supabase
+        .from('notes')
+        .insert({
+          user_id: user.id,
+          title: structured.title || 'Voice Note',
+          content: structured.markdown_content || transcript,
+          tags: structured.tags || ['voice'],
+          is_pinned: false,
+        })
+        .select()
+        .single();
+
+      if (insertErr) throw insertErr;
+      if (newRow) {
+        setNotes((prev) => [newRow as Note, ...prev]);
+        selectNote(newRow as Note);
+        triggerNoteEmbed(newRow.id);
+      }
+      if (Array.isArray(structured.extracted_tasks) && structured.extracted_tasks.length > 0) {
+        setVoiceTasksBanner({ tasks: structured.extracted_tasks, added: false });
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to process voice note');
+    } finally {
+      setVoiceProcessing(false);
+    }
+  };
+
+  const handleSaveExtractedTasks = async () => {
+    if (!voiceTasksBanner || voiceTasksBanner.added) return;
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      const rows = voiceTasksBanner.tasks.map((t) => ({
+        user_id: user.id,
+        title: t.title,
+        priority: t.priority,
+        difficulty: 'medium',
+        estimated_duration: t.estimated_duration,
+        status: 'todo',
+      }));
+      await supabase.from('tasks').insert(rows);
+      setVoiceTasksBanner({ ...voiceTasksBanner, added: true });
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to add extracted tasks');
+    }
+  };
 
   const handleSaveScannedNote = async (data: {
     title: string;
@@ -92,6 +177,7 @@ export default function NotesPage() {
     if (newRow) {
       setNotes((prev) => [newRow as Note, ...prev]);
       selectNote(newRow as Note);
+      triggerNoteEmbed(newRow.id);
     }
   };
 
@@ -113,6 +199,12 @@ export default function NotesPage() {
 
       if (err) throw err;
       setNotes((data as Note[]) ?? []);
+      // Quietly backfill pgvector embeddings for any older unindexed notes
+      fetch('/api/ai/embed-note', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backfill: true }),
+      }).catch(() => {});
     } catch (e: any) {
       const msg = e?.message || e?.error_description || (e instanceof Error ? e.message : 'Failed to load notes');
       setError(msg);
@@ -227,6 +319,7 @@ export default function NotesPage() {
               : n,
           ),
         );
+        triggerNoteEmbed(selectedId);
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : 'Auto-save failed');
       } finally {
@@ -397,6 +490,10 @@ export default function NotesPage() {
               Notes
             </h1>
             <div className="flex items-center gap-1.5">
+              <VoiceRecorderButton
+                onTranscribed={handleVoiceBrainDump}
+                disabled={voiceProcessing}
+              />
               <button
                 onClick={() => setScannerOpen(true)}
                 className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-400 border border-blue-500/20 transition-colors active:scale-95"
@@ -437,6 +534,42 @@ export default function NotesPage() {
           </div>
 
           {/* Tag filter */}
+          {voiceProcessing && (
+            <div className="mt-2.5 p-2 rounded-lg bg-indigo-950/60 border border-indigo-500/30 text-indigo-200 text-xs flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 animate-pulse text-indigo-400 shrink-0" />
+              <span>Structuring voice transcript with AI...</span>
+            </div>
+          )}
+          {voiceTasksBanner && (
+            <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-500/30 text-emerald-200 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold">
+                  Found {voiceTasksBanner.tasks.length} task(s) in your voice note
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVoiceTasksBanner(null)}
+                  className="text-slate-400 hover:text-white"
+                  aria-label="Dismiss voice tasks banner"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {voiceTasksBanner.added ? (
+                <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Added to Tasks!
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveExtractedTasks}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
+                >
+                  + Add {voiceTasksBanner.tasks.length} Extracted Tasks
+                </button>
+              )}
+            </div>
+          )}
           {allTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2.5 max-h-16 overflow-y-auto">
               {filterTag && (

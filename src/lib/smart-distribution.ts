@@ -49,7 +49,7 @@ export interface SmartDistributionPlan<T extends TaskInput = TaskInput> {
 export function calculateSmartDistribution<T extends TaskInput>(
   tasks: T[],
   deadlineInput: string | Date,
-  startDateInput: Date = new Date(),
+  startDateInput: string | Date = new Date(),
   folderMap?: Map<string, { name: string }>
 ): SmartDistributionPlan<T> {
   const pendingTasks = tasks.filter((t) => t.status !== 'done');
