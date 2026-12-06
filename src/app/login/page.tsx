@@ -348,7 +348,7 @@ export default function LoginPage() {
                     type="button"
                     onClick={handleResendConfirmation}
                     disabled={resending}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50"
+                    className="inline-flex min-h-[28px] items-center gap-1.5 px-2 py-1 text-xs font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50"
                   >
                     <Send size={13} />
                     {resending ? 'Sending...' : 'Resend confirmation email'}
@@ -496,7 +496,7 @@ export default function LoginPage() {
                         setMode('forgot_password');
                         setMessage(null);
                       }}
-                      className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+                      className="inline-flex min-h-[28px] items-center px-1.5 py-1 text-xs text-blue-400 hover:text-blue-300 hover:underline"
                     >
                       Forgot password?
                     </button>
@@ -515,14 +515,14 @@ export default function LoginPage() {
                     placeholder={mode === 'signup' ? 'Min 6 characters' : 'Enter password'}
                     required
                     autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    className="input pl-10 pr-10"
+                    className="input pl-10 pr-12"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     title={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 transition-colors hover:text-slate-300"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-800/60 hover:text-slate-300"
                   >
                     {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                   </button>
@@ -569,7 +569,7 @@ export default function LoginPage() {
                   setMode('signin');
                   setMessage(null);
                 }}
-                className="text-xs font-semibold text-blue-400 hover:text-blue-300 hover:underline"
+                className="inline-flex min-h-[32px] items-center px-2 py-1 text-xs font-semibold text-blue-400 hover:text-blue-300 hover:underline"
               >
                 ← Back to Sign In
               </button>
