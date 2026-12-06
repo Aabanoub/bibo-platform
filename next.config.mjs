@@ -1,4 +1,4 @@
-import { getSecurityHeaders } from './src/lib/security-headers.mjs';
+import { getStaticSecurityHeaders } from './src/lib/security-headers.mjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -14,7 +14,7 @@ const nextConfig = {
     return [
       {
         source: '/(.*)',
-        headers: getSecurityHeaders(),
+        headers: getStaticSecurityHeaders(),
       },
       {
         source: '/:all*(svg|jpg|png|webp|ico|woff2)',

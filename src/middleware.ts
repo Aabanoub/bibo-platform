@@ -1,16 +1,32 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { applySecurityHeaders } from "@/lib/security-headers.mjs";
+import {
+  applySecurityHeaders,
+  buildContentSecurityPolicy,
+  generateCspNonce,
+} from "@/lib/security-headers.mjs";
 
 /**
  * Next.js middleware that:
- *   1. Refreshes the Supabase auth session on every request (keeps cookies
- *      in sync with the Supabase JWT lifecycle).
- *   2. Redirects unauthenticated users to /login for all protected routes.
+ *   1. Issues a fresh per-request CSP nonce (eliminating 'unsafe-inline' in script-src).
+ *   2. Refreshes the Supabase auth session on every request.
+ *   3. Redirects unauthenticated users to /login for all protected routes.
  */
 export async function middleware(request: NextRequest) {
-  // Start with a plain "next" response so we can read/write cookies on it.
-  let supabaseResponse = NextResponse.next({ request });
+  const nonce = generateCspNonce();
+  const cspHeader = buildContentSecurityPolicy(
+    process.env.NODE_ENV === "production",
+    nonce
+  );
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", cspHeader);
+
+  // Start with a plain "next" response carrying nonce headers so Next SSR scripts inherit the nonce.
+  let supabaseResponse = NextResponse.next({
+    request: { headers: requestHeaders },
+  });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key';
@@ -29,8 +45,10 @@ export async function middleware(request: NextRequest) {
             request.cookies.set(name, value);
           });
 
-          // Also set them on the outgoing response so the browser stores them
-          supabaseResponse = NextResponse.next({ request });
+          // Also set them on the outgoing response while preserving x-nonce & CSP request headers
+          supabaseResponse = NextResponse.next({
+            request: { headers: requestHeaders },
+          });
           cookiesToSet.forEach(({ name, value, options }) => {
             supabaseResponse.cookies.set(name, value, options);
           });
@@ -75,7 +93,8 @@ export async function middleware(request: NextRequest) {
         NextResponse.json(
           { error: 'Sorry, we are working on it. Your account is currently undergoing updates.' },
           { status: 503 }
-        )
+        ),
+        cspHeader
       );
     }
 
@@ -90,17 +109,17 @@ export async function middleware(request: NextRequest) {
     if (!isAllowedForLocked) {
       const maintenanceUrl = request.nextUrl.clone();
       maintenanceUrl.pathname = '/maintenance';
-      return applySecurityHeaders(NextResponse.redirect(maintenanceUrl));
+      return applySecurityHeaders(NextResponse.redirect(maintenanceUrl), cspHeader);
     }
 
-    return applySecurityHeaders(supabaseResponse);
+    return applySecurityHeaders(supabaseResponse, cspHeader);
   }
 
   // If a non-locked user manually visits /maintenance, send them to home
   if (!isUserLocked && pathname === '/maintenance') {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = '/';
-    return applySecurityHeaders(NextResponse.redirect(homeUrl));
+    return applySecurityHeaders(NextResponse.redirect(homeUrl), cspHeader);
   }
 
   const isPublicRoute =
@@ -122,17 +141,17 @@ export async function middleware(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("redirectTo", pathname);
-    return applySecurityHeaders(NextResponse.redirect(loginUrl));
+    return applySecurityHeaders(NextResponse.redirect(loginUrl), cspHeader);
   }
 
   // If user IS authenticated and visits /login, redirect directly to dashboard
   if (isAuthenticated && pathname === "/login") {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
-    return applySecurityHeaders(NextResponse.redirect(homeUrl));
+    return applySecurityHeaders(NextResponse.redirect(homeUrl), cspHeader);
   }
 
-  return applySecurityHeaders(supabaseResponse);
+  return applySecurityHeaders(supabaseResponse, cspHeader);
 }
 
 /**

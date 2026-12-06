@@ -1,16 +1,27 @@
 /**
- * Shared HTTP Security Headers & Content-Security-Policy configuration
- * Applied consistently across Next.js config routes and Middleware redirects.
+ * Shared HTTP Security Headers & Nonce-based Content-Security-Policy
+ * Eliminates 'unsafe-inline' from script-src via per-request cryptographic nonces.
  */
 
-export function buildContentSecurityPolicy(isProd = process.env.NODE_ENV === 'production') {
-  const scriptSrc = isProd
-    ? "script-src 'self' 'unsafe-inline'"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+export function generateCspNonce() {
+  return btoa(crypto.randomUUID());
+}
+
+export function buildContentSecurityPolicy(
+  isProd = process.env.NODE_ENV === 'production',
+  nonce = ''
+) {
+  const scriptTokens = ["'self'"];
+  if (nonce) {
+    scriptTokens.push(`'nonce-${nonce}'`);
+  }
+  if (!isProd) {
+    scriptTokens.push("'unsafe-eval'");
+  }
 
   const directives = [
     "default-src 'self'",
-    scriptSrc,
+    `script-src ${scriptTokens.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.supabase.co",
     "font-src 'self' data:",
@@ -31,12 +42,8 @@ export function buildContentSecurityPolicy(isProd = process.env.NODE_ENV === 'pr
   return directives.join('; ');
 }
 
-export function getSecurityHeaders(isProd = process.env.NODE_ENV === 'production') {
+export function getStaticSecurityHeaders(isProd = process.env.NODE_ENV === 'production') {
   const headers = [
-    {
-      key: 'Content-Security-Policy',
-      value: buildContentSecurityPolicy(isProd),
-    },
     {
       key: 'X-Frame-Options',
       value: 'SAMEORIGIN',
@@ -67,13 +74,17 @@ export function getSecurityHeaders(isProd = process.env.NODE_ENV === 'production
 }
 
 /**
- * Stamps all security headers onto a NextResponse (including middleware redirects).
+ * Stamps all security headers + per-request nonce CSP onto a NextResponse.
  * @template {Response} T
  * @param {T} response
+ * @param {string} [cspHeader]
  * @returns {T}
  */
-export function applySecurityHeaders(response) {
-  for (const { key, value } of getSecurityHeaders()) {
+export function applySecurityHeaders(response, cspHeader) {
+  if (cspHeader) {
+    response.headers.set('Content-Security-Policy', cspHeader);
+  }
+  for (const { key, value } of getStaticSecurityHeaders()) {
     response.headers.set(key, value);
   }
   return response;
