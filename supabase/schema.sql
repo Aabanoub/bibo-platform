@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     due_date    TIMESTAMPTZ,
     reminder_at TIMESTAMPTZ,
     reminder_sent BOOLEAN NOT NULL DEFAULT false,
+    completed_at TIMESTAMPTZ,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

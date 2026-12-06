@@ -113,7 +113,7 @@ export default function WeeklyForecastView({
             </span>
             <h2 className="text-lg font-bold text-white">7-Day Workload Forecast</h2>
             {currentStartOffset === 0 && (
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 whitespace-nowrap shrink-0">
                 This Week
               </span>
             )}

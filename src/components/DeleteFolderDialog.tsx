@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { TaskFolder } from '@/types';
 import { AlertCircle, Trash2, X, Loader2, ArrowRight } from 'lucide-react';
 
@@ -21,6 +21,10 @@ export default function DeleteFolderDialog({
 }: DeleteFolderDialogProps) {
   const [loading, setLoading] = useState(false);
   const [deleteTasksToo, setDeleteTasksToo] = useState(false);
+
+  useEffect(() => {
+    setDeleteTasksToo(false);
+  }, [isOpen, folder?.id]);
 
   if (!isOpen || !folder) return null;
 

@@ -49,10 +49,10 @@ export function getFolderCountdown(dueDateStr: string | null) {
     label = `Exam Tomorrow`;
     badgeColor = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
   } else if (diffDays <= 7) {
-    label = `${diffDays} days left`;
+    label = `${diffDays} ${diffDays === 1 ? 'day' : 'days'} left`;
     badgeColor = 'bg-sky-500/20 text-sky-300 border-sky-500/30';
   } else {
-    label = `${diffDays} days left`;
+    label = `${diffDays} ${diffDays === 1 ? 'day' : 'days'} left`;
     badgeColor = 'bg-slate-800 text-slate-300 border-slate-700';
   }
 
@@ -168,7 +168,7 @@ export default function TaskFolderCard({
             <button
               type="button"
               onClick={(e) => onEdit(folder, e)}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               title="Edit folder"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -176,7 +176,7 @@ export default function TaskFolderCard({
             <button
               type="button"
               onClick={(e) => onDelete(folder, e)}
-              className="p-1 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
               title="Delete folder"
             >
               <Trash2 className="w-3.5 h-3.5" />

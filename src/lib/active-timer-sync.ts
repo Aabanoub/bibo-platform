@@ -102,6 +102,7 @@ export async function saveActiveTimerToDb(
     const { error: tableErr } = await supabase.from('active_study_timers').upsert({
       user_id: userId,
       ...payload,
+      total_duration_seconds: state.totalSeconds,
     });
 
     if (tableErr) {
@@ -160,7 +161,15 @@ export async function loadActiveTimerFromDb(
       .maybeSingle();
 
     if (!tableErr && tableData && tableData.session_id) {
-      return computeAdjustedTimerState(tableData as ActiveStudyTimerState);
+      const normalizedTotal =
+        Number(tableData.total_seconds) || Number(tableData.total_duration_seconds) || 0;
+      const normalized: ActiveStudyTimerState = {
+        ...(tableData as ActiveStudyTimerState),
+        total_seconds: normalizedTotal,
+        duration_minutes:
+          Number(tableData.duration_minutes) || Math.max(1, Math.round(normalizedTotal / 60)),
+      };
+      return computeAdjustedTimerState(normalized);
     }
 
     // 2. Check profiles.active_study_timer fallback

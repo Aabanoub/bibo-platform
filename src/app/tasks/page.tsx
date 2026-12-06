@@ -9,6 +9,7 @@ import TaskFolderCard, { getFolderCountdown } from '@/components/TaskFolderCard'
 import DailyPlannerView from '@/components/DailyPlannerView';
 import WeeklyForecastView from '@/components/WeeklyForecastView';
 import { toLocalDateStr } from '@/lib/weekly-forecast';
+import { parseLocalDate } from '@/lib/date-utils';
 import { timeToMinutes, type SchedulingPreferences } from '@/lib/daily-planner';
 import { extractLessonSequence } from '@/lib/lesson-sequencing';
 import {
@@ -102,7 +103,7 @@ const PRIORITY_CONFIG: Record<
 // ---------------------------------------------------------------------------
 
 function getEffectiveDueDate(task: Task, folder?: TaskFolder): string | null {
-  if (task.due_date) return task.due_date;
+  if (task.due_date) return task.due_date.slice(0, 10);
   if (folder?.due_date) return folder.due_date.slice(0, 10);
   return null;
 }
@@ -116,7 +117,7 @@ function calculateTaskScore(task: Task, folder?: TaskFolder): number {
 
   let score = 0;
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = toLocalDateStr(now);
 
   // 1. Base Priority
   const priorityScores: Record<TaskPriority, number> = {
@@ -1114,7 +1115,7 @@ export default function TasksPage() {
           .eq('user_id', user.id);
       }
 
-      if (nextStatus === 'done') {
+      if (nextStatus === 'done' && task.reminder_at) {
         try {
           await supabase
             .from('scheduled_notifications')
@@ -1256,13 +1257,25 @@ export default function TasksPage() {
 
     try {
       if (deleteTasksToo) {
-        await supabase.from('tasks').delete().eq('folder_id', folderId);
+        const deletedTaskIds = new Set(
+          tasks.filter((t) => t.folder_id === folderId).map((t) => t.id)
+        );
+        const { error: delTasksErr } = await supabase
+          .from('tasks')
+          .delete()
+          .eq('folder_id', folderId);
+        if (delTasksErr) throw delTasksErr;
         setTasks((prev) => prev.filter((t) => t.folder_id !== folderId));
+        if (deletedTaskIds.size > 0) {
+          setScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
+          setAllScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
+        }
       } else {
-        await supabase
+        const { error: unlinkErr } = await supabase
           .from('tasks')
           .update({ folder_id: null, updated_at: new Date().toISOString() })
           .eq('folder_id', folderId);
+        if (unlinkErr) throw unlinkErr;
         setTasks((prev) =>
           prev.map((t) => (t.folder_id === folderId ? { ...t, folder_id: null } : t))
         );
@@ -1542,10 +1555,13 @@ export default function TasksPage() {
             reminder_at: reminderDateISO,
             reminder_sent:
               reminderDateISO !== existingTask?.reminder_at ? false : existingTask?.reminder_sent,
-            completed_at: isCompleted ? new Date().toISOString() : null,
+            completed_at: isCompleted
+              ? existingTask?.completed_at || new Date().toISOString()
+              : null,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', editingTaskId);
+          .eq('id', editingTaskId)
+          .eq('user_id', user.id);
 
         if (err) throw err;
 
@@ -1629,6 +1645,7 @@ export default function TasksPage() {
   const deleteTask = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (deletingTaskId === id) return;
+    const taskToDelete = tasks.find((t) => t.id === id);
     setDeletingTaskId(id);
     try {
       setTasks((prev) => prev.filter((t) => t.id !== id));
@@ -1638,14 +1655,17 @@ export default function TasksPage() {
       await supabase.from('daily_schedule_items').delete().eq('task_id', id);
       const { error: err } = await supabase.from('tasks').delete().eq('id', id);
       if (err) throw err;
-      try {
-        await supabase
-          .from('scheduled_notifications')
-          .delete()
-          .like('idempotency_key', `task_reminder_${id}_%`);
-      } catch {}
+      if (taskToDelete?.reminder_at) {
+        try {
+          await supabase
+            .from('scheduled_notifications')
+            .delete()
+            .like('idempotency_key', `task_reminder_${id}_%`);
+        } catch {}
+      }
     } catch (e: unknown) {
       fetchTasks();
+      fetchScheduleAndProfile(plannerDate);
       setError(e instanceof Error ? e.message : 'Failed to delete task');
     } finally {
       setDeletingTaskId(null);
@@ -1662,13 +1682,17 @@ export default function TasksPage() {
 
     if (!confirm(`Are you sure you want to clear ${doneIds.length} completed task(s)?`)) return;
 
+    const doneIdSet = new Set(doneIds);
     setIsClearingCompleted(true);
     try {
       setTasks((prev) => prev.filter((t) => t.status !== 'done'));
+      setScheduleItems((prev) => prev.filter((s) => !s.task_id || !doneIdSet.has(s.task_id)));
+      setAllScheduleItems((prev) => prev.filter((s) => !s.task_id || !doneIdSet.has(s.task_id)));
       const { error: err } = await supabase.from('tasks').delete().in('id', doneIds);
       if (err) throw err;
     } catch (e: unknown) {
       fetchTasks();
+      fetchScheduleAndProfile(plannerDate);
       setError(e instanceof Error ? e.message : 'Failed to clear completed tasks');
     } finally {
       setIsClearingCompleted(false);
@@ -1766,8 +1790,8 @@ export default function TasksPage() {
       list = list.filter((t) => t.status === 'done');
     }
 
-    // 3. Sorting Algorithm
-    return list.sort((a, b) => {
+    // 3. Sorting Algorithm (clone first so state `tasks` is never mutated)
+    return [...list].sort((a, b) => {
       // Keep done tasks at the very bottom unless in 'done' tab
       if (activeTab !== 'done') {
         if (a.status === 'done' && b.status !== 'done') return 1;
@@ -1863,7 +1887,9 @@ export default function TasksPage() {
                 </span>
               </h1>
               <p className="text-xs text-slate-400">
-                {taskStats.total === 0
+                {loading
+                  ? 'Loading tasks...'
+                  : taskStats.total === 0
                   ? 'No tasks created yet'
                   : `${taskStats.done} of ${taskStats.total} completed (${taskStats.percent}%)`}
               </p>
@@ -1913,8 +1939,14 @@ export default function TasksPage() {
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
-          <button onClick={() => setError(null)} className="p-1 hover:text-white">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            title="Dismiss error"
+            className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg hover:text-white"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -1929,40 +1961,43 @@ export default function TasksPage() {
           <button
             type="button"
             onClick={() => setActiveMainTab('tasks')}
-            className={`flex-1 min-w-fit whitespace-nowrap flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
               activeMainTab === 'tasks'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
-            <CheckSquare className="w-4 h-4" />
-            <span>Tasks & Folders</span>
+            <CheckSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="sm:hidden">Tasks</span>
+            <span className="hidden sm:inline">Tasks & Folders</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveMainTab('planner')}
-            className={`flex-1 min-w-fit whitespace-nowrap flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
               activeMainTab === 'planner'
                 ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
-            <Sparkles className="w-4 h-4 text-purple-300" />
-            <span>AI Daily Planner</span>
+            <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-300 shrink-0" />
+            <span className="sm:hidden">AI Planner</span>
+            <span className="hidden sm:inline">AI Daily Planner</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveMainTab('forecast')}
-            className={`flex-1 min-w-fit whitespace-nowrap flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
               activeMainTab === 'forecast'
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
-            <BarChart2 className="w-4 h-4 text-emerald-300" />
-            <span>Weekly Forecast</span>
+            <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
+            <span className="sm:hidden">Forecast</span>
+            <span className="hidden sm:inline">Weekly Forecast</span>
           </button>
         </div>
       )}
@@ -2015,7 +2050,7 @@ export default function TasksPage() {
               <div>
                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                   <span>Subject Folders & Tasks</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 font-semibold font-mono">
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 font-semibold font-mono whitespace-nowrap shrink-0">
                     {folders.length} {folders.length === 1 ? 'Folder' : 'Folders'}
                   </span>
                 </h2>
@@ -2081,7 +2116,7 @@ export default function TasksPage() {
           </div>
 
           {/* ── EMPTY STATE WHEN NO FOLDERS ── */}
-          {folders.length === 0 && (
+          {!loading && folders.length === 0 && (
             <div className="p-8 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center mx-auto">
                 <FolderPlus className="w-6 h-6" />
@@ -2093,6 +2128,7 @@ export default function TasksPage() {
                   Then add lessons and study tasks to stay on track!
                 </p>
               </div>
+              <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
               <button
                 type="button"
                 onClick={handleExportSchedulePdf}
@@ -2116,6 +2152,7 @@ export default function TasksPage() {
                 <FolderPlus className="w-4 h-4" />
                 <span>Create Subject Folder</span>
               </button>
+              </div>
             </div>
           )}
 
@@ -2231,25 +2268,28 @@ export default function TasksPage() {
                     <button
                       type="button"
                       onClick={(e) => handleOpenEditFolder(folder, e)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                      aria-label={`Edit folder ${folder.name}`}
+                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                       title="Edit folder"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
 
                     <button
                       type="button"
                       onClick={(e) => handleOpenDeleteFolder(folder, e)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
+                      aria-label={`Delete folder ${folder.name}`}
+                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
                       title="Delete folder"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => toggleExpandFolder(folder.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                      aria-label={isCollapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
+                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                       title={isCollapsed ? 'Expand folder' : 'Collapse folder'}
                     >
                       {isCollapsed ? (
@@ -2345,7 +2385,8 @@ export default function TasksPage() {
                     <button
                       type="button"
                       onClick={() => toggleExpandFolder('unfiled')}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                      aria-label={isCollapsed ? 'Expand General Tasks' : 'Collapse General Tasks'}
+                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                       title={isCollapsed ? 'Expand section' : 'Collapse section'}
                     >
                       {isCollapsed ? (
@@ -2604,7 +2645,7 @@ export default function TasksPage() {
                 <button
                   type="button"
                   onClick={() => setQuickDatePreset('today')}
-                  className={`py-1 px-2.5 rounded-lg border text-[11px] transition-colors flex items-center gap-1 ${quickDueDate === new Date().toISOString().slice(0, 10)
+                  className={`py-1 px-2.5 rounded-lg border text-[11px] transition-colors flex items-center gap-1 ${quickDueDate === toLocalDateStr(new Date())
                     ? 'bg-blue-600/30 border-blue-500 text-blue-300 font-semibold'
                     : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:bg-slate-700'
                     }`}
@@ -2980,9 +3021,11 @@ export default function TasksPage() {
               <button
                 type="button"
                 onClick={() => setIsTaskModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                aria-label="Close task modal"
+                title="Close"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -3098,9 +3141,9 @@ export default function TasksPage() {
                       onChange={(e) => setTaskModalDifficulty(e.target.value as TaskDifficulty)}
                       className="w-full bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none pr-7"
                     >
-                      <option value="medium">🔵 Medium (Standard focus)</option>
-                      <option value="easy">🟢 Easy (Quick / Low effort)</option>
-                      <option value="hard">🔴 Hard (High energy & deep focus)</option>
+                      <option value="medium">🔵 Medium (Standard)</option>
+                      <option value="easy">🟢 Easy (Low effort)</option>
+                      <option value="hard">🔴 Hard (Deep focus)</option>
                     </select>
                     <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500" />
                   </div>
@@ -3382,7 +3425,7 @@ function TaskItem({
                   e.stopPropagation();
                   onSelectFolder?.(folder.id);
                 }}
-                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md border transition-all hover:scale-105 ${
+                className={`inline-flex items-center gap-1 min-h-[24px] text-[10px] font-semibold px-2 py-1 rounded-md border transition-all hover:scale-105 ${
                   FOLDER_COLORS[folder.color]?.bg || 'bg-blue-500/15'
                 } ${FOLDER_COLORS[folder.color]?.text || 'text-blue-300'} ${
                   FOLDER_COLORS[folder.color]?.border || 'border-blue-500/30'
@@ -3420,10 +3463,18 @@ function TaskItem({
                   ? `Overdue (${daysOverdue}d ago)`
                   : dueToday
                     ? 'Due Today'
-                    : new Date(task.due_date).toLocaleDateString([], {
+                    : parseLocalDate(task.due_date.slice(0, 10)).toLocaleDateString([], {
                       month: 'short',
                       day: 'numeric',
                     })}
+              </span>
+            )}
+
+            {/* Estimated Duration Badge (when customized) */}
+            {task.estimated_duration && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/40">
+                <Clock className="w-2.5 h-2.5 shrink-0" />
+                {task.estimated_duration}m
               </span>
             )}
 
@@ -3473,13 +3524,14 @@ function TaskItem({
           <button
             type="button"
             onClick={(e) => onToggleInProgress(task, e)}
-            className={`p-1.5 rounded-lg text-xs transition-colors ${isInProgress
+            aria-label={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
+            className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-xs transition-colors ${isInProgress
               ? 'bg-blue-600/30 text-blue-300 hover:bg-blue-600/50'
               : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
             title={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
           >
-            <Zap className="w-3.5 h-3.5" />
+            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         )}
 
@@ -3487,10 +3539,11 @@ function TaskItem({
         <button
           type="button"
           onClick={(e) => onEdit(task, e)}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          aria-label="Edit task"
+          className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           title="Edit task"
         >
-          <Edit3 className="w-3.5 h-3.5" />
+          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         {/* Delete Button */}
@@ -3498,13 +3551,14 @@ function TaskItem({
           type="button"
           disabled={isDeleting}
           onClick={(e) => onDelete(task.id, e)}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+          aria-label="Delete task"
+          className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
           title="Delete task"
         >
           {isDeleting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-red-400" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-red-400" aria-hidden="true" />
           ) : (
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           )}
         </button>
       </div>
