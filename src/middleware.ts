@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { applySecurityHeaders } from "@/lib/security-headers.mjs";
 
 /**
  * Next.js middleware that:
@@ -70,9 +71,11 @@ export async function middleware(request: NextRequest) {
   // If this user is locked for updates
   if (isUserLocked) {
     if (pathname.startsWith('/api/')) {
-      return NextResponse.json(
-        { error: 'Sorry, we are working on it. Your account is currently undergoing updates.' },
-        { status: 503 }
+      return applySecurityHeaders(
+        NextResponse.json(
+          { error: 'Sorry, we are working on it. Your account is currently undergoing updates.' },
+          { status: 503 }
+        )
       );
     }
 
@@ -87,17 +90,17 @@ export async function middleware(request: NextRequest) {
     if (!isAllowedForLocked) {
       const maintenanceUrl = request.nextUrl.clone();
       maintenanceUrl.pathname = '/maintenance';
-      return NextResponse.redirect(maintenanceUrl);
+      return applySecurityHeaders(NextResponse.redirect(maintenanceUrl));
     }
 
-    return supabaseResponse;
+    return applySecurityHeaders(supabaseResponse);
   }
 
   // If a non-locked user manually visits /maintenance, send them to home
   if (!isUserLocked && pathname === '/maintenance') {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = '/';
-    return NextResponse.redirect(homeUrl);
+    return applySecurityHeaders(NextResponse.redirect(homeUrl));
   }
 
   const isPublicRoute =
@@ -119,17 +122,17 @@ export async function middleware(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("redirectTo", pathname);
-    return NextResponse.redirect(loginUrl);
+    return applySecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
   // If user IS authenticated and visits /login, redirect directly to dashboard
   if (isAuthenticated && pathname === "/login") {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
-    return NextResponse.redirect(homeUrl);
+    return applySecurityHeaders(NextResponse.redirect(homeUrl));
   }
 
-  return supabaseResponse;
+  return applySecurityHeaders(supabaseResponse);
 }
 
 /**

@@ -1,3 +1,5 @@
+import { getSecurityHeaders } from './src/lib/security-headers.mjs';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   compress: true,
@@ -10,6 +12,10 @@ const nextConfig = {
   },
   async headers() {
     return [
+      {
+        source: '/(.*)',
+        headers: getSecurityHeaders(),
+      },
       {
         source: '/:all*(svg|jpg|png|webp|ico|woff2)',
         headers: [
