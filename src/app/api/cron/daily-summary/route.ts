@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { generatePlainText, getProviderKeys } from '@/lib/ai-providers';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 
 export const dynamic = 'force-dynamic';
@@ -76,24 +76,15 @@ export async function GET(req: NextRequest) {
     }
 
     // ---- Validate AI keys ----
-    const groqKey = process.env.GROQ_API_KEY;
-    const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
-    if (!groqKey && !geminiKey) {
+    const keys = getProviderKeys();
+    if (!keys.groq && !keys.cerebras && !keys.gemini && !keys.openrouter) {
       return NextResponse.json(
-        { error: 'Neither GROQ_API_KEY nor GEMINI_API_KEY is configured.' },
+        { error: 'No AI API key configured.' },
         { status: 500 },
       );
     }
 
     const supabase = getSupabaseAdmin();
-    const candidateModels = [
-      'gemini-flash-lite-latest',
-      'gemini-3.1-flash-lite',
-      'gemini-3.5-flash-lite',
-      'gemini-3.8-flash',
-      'gemini-flash-latest',
-    ];
-    const genAI = geminiKey ? new GoogleGenerativeAI(geminiKey) : null;
     const { startISO, endISO, dateLabel } = todayRange();
 
     // ---- Fetch all users ----
@@ -200,41 +191,14 @@ Keep it warm, structured, and concise.
 `.trim();
 
         let summary = '';
-
-        // 1. Try Groq
-        if (groqKey) {
-          try {
-            const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${groqKey}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                model: 'openai/gpt-oss-120b',
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.7,
-              }),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              summary = data.choices?.[0]?.message?.content?.trim() || '';
-            }
-          } catch {}
-        }
-
-        // 2. Fall back to Gemini
-        if (!summary && genAI) {
-          for (const modelToTry of candidateModels) {
-            try {
-              const model = genAI.getGenerativeModel({ model: modelToTry });
-              const result = await model.generateContent(prompt);
-              summary = result.response.text();
-              if (summary) break;
-            } catch {
-              await new Promise((r) => setTimeout(r, 300));
-            }
-          }
+        try {
+          const genRes = await generatePlainText('', prompt, {
+            temperature: 0.7,
+            strategy: 'reasoning',
+          });
+          summary = genRes.text;
+        } catch {
+          summary = '';
         }
 
         if (!summary) {

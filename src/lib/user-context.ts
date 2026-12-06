@@ -43,6 +43,12 @@ export interface UserPlatformData {
     name: string;
     due_date?: string | null;
   }[];
+  memories?: {
+    id?: string;
+    category: string;
+    content: string;
+    importance: number;
+  }[];
 }
 
 /**
@@ -57,20 +63,31 @@ export async function fetchUserPlatformData(
   const today = getDateStrInTimeZone('Africa/Cairo');
 
   try {
-    const [txRes, tasksRes, habitsRes, habitLogsRes, notesRes, foldersRes, scheduleRes, salaryPlanRes, ragMatches] =
+    const [
+      txRes,
+      tasksRes,
+      habitsRes,
+      habitLogsRes,
+      notesRes,
+      foldersRes,
+      scheduleRes,
+      salaryPlanRes,
+      memoriesRes,
+      ragMatches,
+    ] =
       await Promise.all([
         supabase
           .from('transactions')
           .select('amount, type, category, description, date')
           .eq('user_id', userId)
           .order('date', { ascending: false })
-          .limit(60),
+          .limit(200),
         supabase
           .from('tasks')
           .select('title, priority, status, due_date')
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
-          .limit(30),
+          .limit(40),
         supabase.from('habits').select('id, name, frequency').eq('user_id', userId),
         supabase
           .from('habit_logs')
@@ -99,7 +116,18 @@ export async function fetchUserPlatformData(
           .select('*')
           .eq('user_id', userId)
           .maybeSingle(),
-        userQuery ? searchUserNotesRag(supabase, userId, userQuery, 5) : Promise.resolve([]),
+        supabase
+          .from('user_memories')
+          .select('id, category, content, importance')
+          .eq('user_id', userId)
+          .order('importance', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .limit(12)
+          .then(
+            (r) => r,
+            () => ({ data: [] })
+          ),
+        userQuery ? searchUserNotesRag(supabase, userId, userQuery, 4) : Promise.resolve([]),
       ]);
 
     const rawTx = txRes.data ?? [];
@@ -132,6 +160,13 @@ export async function fetchUserPlatformData(
       due_date: f.due_date,
     }));
 
+    const memories = (memoriesRes?.data ?? []).map((m: any) => ({
+      id: m.id,
+      category: m.category || 'preference',
+      content: m.content,
+      importance: Number(m.importance) || 3,
+    }));
+
     let totalIncome = 0;
     let totalExpenses = 0;
 
@@ -160,6 +195,7 @@ export async function fetchUserPlatformData(
       calibration,
       financeForecast,
       folders,
+      memories,
     };
   } catch (err) {
     console.warn('fetchUserPlatformData warning:', err);
@@ -172,6 +208,7 @@ export async function fetchUserPlatformData(
       habits: [],
       notes: [],
       folders: [],
+      memories: [],
     };
   }
 }
@@ -181,15 +218,18 @@ export async function fetchUserPlatformData(
  */
 export function formatContextPrompt(
   data: UserPlatformData,
-  userName?: string
+  userName?: string,
+  options: { compact?: boolean } = {}
 ): string {
+  const { compact = false } = options;
   const currencyFmt = (n: number) =>
     `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const hasTransactions = data.recentTransactions.length > 0;
+  const txSlice = compact ? data.recentTransactions.slice(0, 6) : data.recentTransactions;
 
   const txList = hasTransactions
-    ? data.recentTransactions
+    ? txSlice
         .map(
           (t) =>
             `- [${t.date}] ${t.type.toUpperCase()}: ${currencyFmt(t.amount)} (${t.category || 'General'}) - ${
@@ -201,9 +241,10 @@ export function formatContextPrompt(
 
   const pendingTasks = data.tasks.filter((t) => t.status !== 'done');
   const completedTasks = data.tasks.filter((t) => t.status === 'done');
+  const pendingSlice = compact ? pendingTasks.slice(0, 12) : pendingTasks;
 
-  const pendingList = pendingTasks.length
-    ? pendingTasks
+  const pendingList = pendingSlice.length
+    ? pendingSlice
         .map((t) => `- [Priority: ${t.priority.toUpperCase()}] "${t.title}" (Status: ${t.status})`)
         .join('\n')
     : 'No pending tasks right now.';
@@ -272,17 +313,24 @@ export function formatContextPrompt(
         .join('\n')
     : 'No exam / subject folders created yet.';
 
+  const memorySection =
+    data.memories && data.memories.length > 0
+      ? `\n🧠 PERSISTENT LONG-TERM USER MEMORIES:\n${data.memories
+          .map((m) => `- [${m.category.toUpperCase()}] ${m.content}`)
+          .join('\n')}\n`
+      : '';
+
   return `
 ================================================================================
-CRITICAL CONTEXT & STRICT OVERRIDE FOR ${userName || 'Abanoub'}:
+CRITICAL CONTEXT FOR ${userName || 'User'}:
 Today is ${new Date().toLocaleDateString('en-US', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   })}.
-
-You are directly integrated with this user's personal web platform. You have FULL ACCESS to their live database below:
+${memorySection}
+You have direct read/write tools connected to ${userName || 'the user'}'s live Evolve database. Live snapshot below:
 
 📁 EXAM & SUBJECT FOLDERS (From Platform's Folders Database):
 ${folderList}

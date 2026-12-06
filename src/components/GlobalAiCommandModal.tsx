@@ -14,12 +14,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
-
-interface ActionResultItem {
-  type: string;
-  success: boolean;
-  message: string;
-}
+import { streamAiChat, type StreamActionItem } from '@/lib/ai-stream-client';
 
 interface GlobalAiCommandModalProps {
   isOpen: boolean;
@@ -27,17 +22,19 @@ interface GlobalAiCommandModalProps {
 }
 
 const QUICK_PROMPTS = [
-  'What should I study or finish next right now?',
-  'Spent $15 on coffee and completed my workout habit',
-  'Save note: Key takeaways from today & add task to review notes tomorrow',
-  'Search my notes and summarize what I studied recently',
+  'What should I finish next right now based on my tasks & deadlines?',
+  'Remember that my best deep-study hours are 6 PM to 10 PM',
+  'Search the web for spaced repetition intervals and save a summary note',
+  'Check my financial balance, burn rate, and today’s habits',
 ];
 
 export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiCommandModalProps) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [statusText, setStatusText] = useState<string>('Thinking...');
   const [reply, setReply] = useState<string | null>(null);
-  const [actions, setActions] = useState<ActionResultItem[]>([]);
+  const [actions, setActions] = useState<StreamActionItem[]>([]);
+  const [metaInfo, setMetaInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -63,32 +60,29 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
     if (!query || loading) return;
 
     setLoading(true);
+    setStatusText('Thinking & checking tools...');
     setError(null);
     setReply(null);
     setActions([]);
+    setMetaInfo(null);
 
     try {
-      const res = await fetch('/api/ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: query }],
-          persona: 'executive-assistant',
-        }),
+      const result = await streamAiChat({
+        messages: [{ role: 'user', content: query }],
+        persona: 'executive-assistant',
+        onStatus: (s) => setStatusText(s),
+        onDelta: (partial) => setReply(partial),
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || `AI request failed (${res.status})`);
+      setReply(result.reply);
+      setActions(result.actions);
+      if (result.meta?.provider && result.meta?.model) {
+        setMetaInfo(
+          `${result.meta.provider} (${result.meta.model})${
+            result.meta.toolSteps ? ` • ${result.meta.toolSteps} tool call${result.meta.toolSteps > 1 ? 's' : ''}` : ''
+          }`
+        );
       }
-
-      setReply(data.reply || 'Done.');
-      const list: ActionResultItem[] = Array.isArray(data.actions)
-        ? data.actions
-        : data.action
-        ? [data.action]
-        : [];
-      setActions(list);
       if (!promptText) setInput('');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Command failed');
@@ -164,10 +158,10 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
             </div>
           )}
 
-          {loading && (
+          {loading && !reply && (
             <div className="py-6 flex flex-col items-center gap-2 text-xs text-slate-400">
               <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
-              <span>Searching your notes, tasks & executing actions...</span>
+              <span>{statusText}</span>
             </div>
           )}
 
@@ -195,8 +189,16 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
           )}
 
           {reply && (
-            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs sm:text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">
+            <div
+              dir="auto"
+              className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs sm:text-sm text-slate-200 whitespace-pre-wrap leading-relaxed"
+            >
               {reply}
+              {metaInfo && (
+                <div className="mt-2.5 pt-2 border-t border-slate-800/70 text-[10px] font-mono text-slate-500">
+                  Engine: {metaInfo}
+                </div>
+              )}
             </div>
           )}
 
@@ -225,7 +227,7 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
 
         {/* Footer */}
         <div className="px-4 py-2.5 border-t border-slate-800/80 bg-slate-950/50 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Supports multi-action commands + pgvector Second-Brain search</span>
+          <span>Multi-step tools • Long-term memory • Live web search</span>
           <Link
             href="/chat"
             onClick={onClose}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
+import { getCandidateModels, getGeminiApiKey, isModelOnCooldown, markModelCooldown } from '@/lib/ai-providers';
 import { createServerClient } from '@/lib/supabase-server';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
 
-    const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
+    const geminiKey = getGeminiApiKey();
 
     if (!geminiKey) {
       return NextResponse.json(
@@ -59,20 +60,9 @@ export async function POST(req: NextRequest) {
       base64Data = parts[1];
     }
 
-    const genAI = new GoogleGenerativeAI(geminiKey);
+    const ai = new GoogleGenAI({ apiKey: geminiKey });
 
-    const candidateModels = Array.from(
-      new Set(
-        [
-          process.env.GEMINI_MODEL,
-          'gemini-flash-lite-latest',
-          'gemini-3.1-flash-lite',
-          'gemini-3.5-flash-lite',
-          'gemini-3.8-flash',
-          'gemini-flash-latest',
-        ].filter(Boolean) as string[]
-      )
-    );
+    const candidateModels = getCandidateModels('gemini');
 
     let systemPrompt = '';
     if (mode === 'receipt') {
@@ -129,12 +119,8 @@ Return ONLY a valid JSON object matching this schema without any markdown backti
     let lastError: any = null;
 
     for (const modelName of candidateModels) {
+      if (isModelOnCooldown('gemini', modelName)) continue;
       try {
-        const model = genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: { responseMimeType: 'application/json' },
-        });
-
         const imagePart = {
           inlineData: {
             data: base64Data,
@@ -142,20 +128,27 @@ Return ONLY a valid JSON object matching this schema without any markdown backti
           },
         };
 
-        const result = await model.generateContent([systemPrompt, imagePart]);
-        const responseText = result.response.text().trim();
+        const result = await ai.models.generateContent({
+          model: modelName,
+          contents: [systemPrompt, imagePart],
+          config: { responseMimeType: 'application/json' },
+        });
+        const responseText = (result.text || '').trim();
 
         try {
           parsedResult = JSON.parse(responseText);
           if (parsedResult) break;
         } catch {
-          // If wrapped in markdown code blocks
           const cleaned = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
           parsedResult = JSON.parse(cleaned);
           if (parsedResult) break;
         }
-      } catch (err) {
+      } catch (err: any) {
         lastError = err;
+        const msg = String(err?.message || '').toLowerCase();
+        if (msg.includes('429') || msg.includes('quota')) {
+          markModelCooldown('gemini', modelName);
+        }
         console.warn(`[Gemini Vision] Model ${modelName} failed:`, err);
       }
     }

@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { generatePlainText } from '@/lib/ai-providers';
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -138,55 +138,6 @@ Keep the tone warm, supportive, and actionable.
 ${sections.join('\n\n')}
 --- End ---`;
 
-  // 1. Try Groq
-  if (groqKey) {
-    try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${groqKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'openai/gpt-oss-120b',
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.7,
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const text = data.choices?.[0]?.message?.content?.trim();
-        if (text) return text;
-      }
-    } catch {}
-  }
-
-  // 2. Try Gemini
-  if (geminiKey) {
-    const candidateModels = [
-      'gemini-flash-lite-latest',
-      'gemini-3.1-flash-lite',
-      'gemini-3.5-flash-lite',
-      'gemini-3.8-flash',
-      'gemini-flash-latest',
-    ];
-    const genAI = new GoogleGenerativeAI(geminiKey);
-    let lastError: any = null;
-
-    for (const modelToTry of candidateModels) {
-      try {
-        const model = genAI.getGenerativeModel({ model: modelToTry });
-        const result = await model.generateContent(prompt);
-        const text = result.response.text();
-        if (text) return text;
-      } catch (err: any) {
-        lastError = err;
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-    }
-    if (lastError) throw lastError;
-  }
-
-  throw new Error('Failed to generate daily summary from all candidate providers.');
+  const result = await generatePlainText('', prompt, { temperature: 0.7, strategy: 'reasoning' });
+  return result.text;
 }

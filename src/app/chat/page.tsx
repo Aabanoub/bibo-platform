@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase';
-import { fetchUserPlatformData } from '@/lib/user-context';
+import { streamAiChat } from '@/lib/ai-stream-client';
 import { ChatMessage } from '@/types';
 import {
   Send,
@@ -11,10 +11,25 @@ import {
   User,
   Sparkles,
   CheckCircle2,
+  Zap,
 } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 
 type Persona = 'executive-assistant' | 'code-reviewer' | 'creative-brainstormer' | 'accountability-coach';
+
+const PERSONA_OPTIONS: { id: Persona; label: string }[] = [
+  { id: 'executive-assistant', label: 'Executive' },
+  { id: 'accountability-coach', label: 'Coach' },
+  { id: 'creative-brainstormer', label: 'Ideas' },
+  { id: 'code-reviewer', label: 'Coder' },
+];
+
+const CHAT_STARTERS = [
+  'What are my top priorities today and how is my budget?',
+  'Remember that I study best between 5 PM and 10 PM',
+  'Search the web for active recall study techniques and save a note',
+  'Distribute my pending Physics lessons evenly before exam day',
+];
 
 // ---------------------------------------------------------------------------
 // Clean markdown renderer – handles headings, tables, code blocks, lists,
@@ -251,7 +266,9 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [persona] = useState<Persona>('executive-assistant');
+  const [statusText, setStatusText] = useState<string>('');
+  const [streamingReply, setStreamingReply] = useState<string>('');
+  const [persona, setPersona] = useState<Persona>('executive-assistant');
   const [initialLoading, setInitialLoading] = useState(true);
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -321,13 +338,15 @@ export default function ChatPage() {
   );
 
   const handleSend = useCallback(
-    async (e?: FormEvent) => {
+    async (e?: FormEvent, quickText?: string) => {
       e?.preventDefault();
-      const text = input.trim();
+      const text = (quickText ?? input).trim();
       if (!text || loading) return;
 
-      setInput('');
+      if (!quickText) setInput('');
       setLoading(true);
+      setStatusText('Thinking & loading context...');
+      setStreamingReply('');
 
       // Optimistic user bubble
       const optimisticUser: ChatMessage = {
@@ -348,62 +367,40 @@ export default function ChatPage() {
           );
         }
 
-        // 2. Build conversation for API (last 50 messages for context window)
-        const recentMessages = [...messages, optimisticUser].slice(-50).map((m) => ({
+        // 2. Keep last 16 turns (long-term memory + pgvector RAG handle deep history)
+        const recentMessages = [...messages, optimisticUser].slice(-16).map((m) => ({
           role: m.role,
           content: m.content,
         }));
 
-        // 2.5 Fetch real-time user platform context (finances, tasks, notes, habits)
-        let userContext = undefined;
-        let userName = undefined;
-        try {
-          const { data: userData } = await supabase.auth.getUser();
-          if (userData?.user) {
-            userContext = await fetchUserPlatformData(supabase, userData.user.id);
-            userName =
-              userData.user.user_metadata?.full_name ||
-              userData.user.user_metadata?.name ||
-              userData.user.email?.split('@')[0];
-          }
-        } catch (ctxErr) {
-          console.warn('Could not fetch userContext client-side:', ctxErr);
-        }
-
-        // 3. Call AI API
-        const res = await fetch('/api/ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: recentMessages,
-            persona,
-            userContext,
-            userName,
-          }),
+        // 3. Call streaming AI agent
+        const result = await streamAiChat({
+          messages: recentMessages,
+          persona,
+          onStatus: (s) => setStatusText(s),
+          onDelta: (partial) => setStreamingReply(partial),
         });
 
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.error || `API error ${res.status}`);
-        }
-
-        const { reply, action } = await res.json();
+        setStreamingReply('');
+        setStatusText('');
 
         // 4. Save assistant response
-        const savedAssistant = await saveMessage('assistant', reply);
+        const savedAssistant = await saveMessage('assistant', result.reply);
         const assistantMsg: ChatMessage = {
           ...(savedAssistant ?? {
             id: crypto.randomUUID(),
             role: 'assistant',
-            content: reply,
+            content: result.reply,
             created_at: new Date().toISOString(),
             persona,
           }),
-          action: action || null,
+          action: result.action || null,
         } as ChatMessage;
 
         setMessages((prev) => [...prev, assistantMsg]);
       } catch (err: unknown) {
+        setStreamingReply('');
+        setStatusText('');
         const errorContent =
           err instanceof Error ? err.message : 'Something went wrong. Please try again.';
         const errorMsg: ChatMessage = {
@@ -472,7 +469,25 @@ export default function ChatPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+          {/* Persona Switcher */}
+          <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-0.5 overflow-x-auto">
+            {PERSONA_OPTIONS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPersona(p.id)}
+                className={`rounded-lg px-2 py-1 text-[10px] sm:text-[11px] font-medium whitespace-nowrap transition ${
+                  persona === p.id
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
           {/* Clear chat */}
           <button
             onClick={handleClearChat}
@@ -493,16 +508,31 @@ export default function ChatPage() {
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-700 border-t-blue-500" />
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-4 py-32 text-center text-zinc-500">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-900">
+            <div className="flex flex-col items-center justify-center gap-4 py-16 sm:py-24 text-center text-zinc-500">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-900 border border-zinc-800">
                 <Sparkles size={28} className="text-blue-500" />
               </div>
-              <p className="text-lg font-medium text-zinc-300">
-                Start a conversation
-              </p>
-              <p className="max-w-sm text-sm">
-                Type a message below to chat with your personal AI assistant.
-              </p>
+              <div className="space-y-1">
+                <p className="text-lg font-medium text-zinc-200">
+                  Evolve Autonomous AI Agent
+                </p>
+                <p className="max-w-md text-xs sm:text-sm text-zinc-400">
+                  Ask anything, remember long-term study habits, search the live web, or manage tasks & finances directly.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-xl w-full pt-2">
+                {CHAT_STARTERS.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    onClick={() => handleSend(undefined, starter)}
+                    className="text-left px-3.5 py-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:bg-zinc-800/80 hover:border-blue-500/40 text-xs text-zinc-300 transition flex items-center gap-2"
+                  >
+                    <Zap size={13} className="text-blue-400 shrink-0" />
+                    <span className="line-clamp-2">{starter}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             messages.map((msg) => {
@@ -534,10 +564,10 @@ export default function ChatPage() {
                       }`}
                   >
                     {isUser ? (
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <p dir="auto" className="whitespace-pre-wrap">{msg.content}</p>
                     ) : (
                       <>
-                        <div className="prose-invert">{renderMarkdown(msg.content)}</div>
+                        <div dir="auto" className="prose-invert">{renderMarkdown(msg.content)}</div>
                         {msg.action && msg.action.success && (
                           <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/40 px-3 py-2 text-xs text-emerald-300">
                             <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
@@ -564,7 +594,30 @@ export default function ChatPage() {
             })
           )}
 
-          {loading && <TypingIndicator />}
+          {loading && streamingReply && (
+            <div className="flex items-end gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-700">
+                <Bot size={16} className="text-zinc-300" />
+              </div>
+              <div
+                dir="auto"
+                className="max-w-[80%] rounded-2xl rounded-bl-md bg-zinc-800 px-4 py-2.5 text-sm leading-relaxed text-zinc-100 sm:max-w-[70%]"
+              >
+                <div className="prose-invert">{renderMarkdown(streamingReply)}</div>
+              </div>
+            </div>
+          )}
+
+          {loading && !streamingReply && (
+            <div className="space-y-1">
+              {statusText && (
+                <p className="pl-11 text-[11px] font-mono text-indigo-400 animate-pulse">
+                  {statusText}
+                </p>
+              )}
+              <TypingIndicator />
+            </div>
+          )}
           <div ref={bottomRef} />
         </div>
       </div>
