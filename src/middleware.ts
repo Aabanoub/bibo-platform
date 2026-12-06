@@ -19,14 +19,11 @@ export async function middleware(request: NextRequest) {
     nonce
   );
 
-  const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-nonce", nonce);
-  requestHeaders.set("Content-Security-Policy", cspHeader);
+  request.headers.set("x-nonce", nonce);
+  request.headers.set("Content-Security-Policy", cspHeader);
 
   // Start with a plain "next" response carrying nonce headers so Next SSR scripts inherit the nonce.
-  let supabaseResponse = NextResponse.next({
-    request: { headers: requestHeaders },
-  });
+  let supabaseResponse = NextResponse.next({ request });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key';
@@ -45,10 +42,8 @@ export async function middleware(request: NextRequest) {
             request.cookies.set(name, value);
           });
 
-          // Also set them on the outgoing response while preserving x-nonce & CSP request headers
-          supabaseResponse = NextResponse.next({
-            request: { headers: requestHeaders },
-          });
+          // Recreate response from mutated request (preserves both refreshed cookies & x-nonce/CSP)
+          supabaseResponse = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) => {
             supabaseResponse.cookies.set(name, value, options);
           });
