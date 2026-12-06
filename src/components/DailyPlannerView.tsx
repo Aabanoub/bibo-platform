@@ -651,15 +651,19 @@ export default function DailyPlannerView({
           await clearActiveTimerFromDb(supabase, userId);
         }
 
-        // If session overran, adapt subsequent unlocked sessions
+        // If session overran, adapt subsequent unlocked sessions and ensure target session is completed
         if (actualMinutes > session.duration_minutes) {
           const adapted = adaptWhenSessionOverruns(
             currentDaySessions,
             session.id,
             actualMinutes,
-            preferences.endTime
+            preferences.endTime,
+            preferences.startTime
           );
-          await onSaveSchedule(adapted.updatedSessions);
+          const finalized = adapted.updatedSessions.map((s) =>
+            s.id === session.id ? { ...s, is_completed: true } : s
+          );
+          await onSaveSchedule(finalized);
         } else {
           const updated = currentDaySessions.map((s) =>
             s.id === session.id
@@ -693,6 +697,7 @@ export default function DailyPlannerView({
       supabase,
       currentDaySessions,
       preferences.endTime,
+      preferences.startTime,
       onSaveSchedule,
       onCompleteTask,
     ]
@@ -759,21 +764,7 @@ export default function DailyPlannerView({
           performNoiseCheck();
         }
 
-        setTimerSecondsLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timerRef.current!);
-            setTimerRunning(false);
-            lockScreenTimerWidget.stop();
-
-            if (activeSession) {
-              handleTimerCompleted(activeSession);
-            }
-            return 0;
-          }
-          const nextLeft = prev - 1;
-          lockScreenTimerWidget.update(nextLeft, true);
-          return nextLeft;
-        });
+        setTimerSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
       }, 1000);
     } else if (timerRef.current) {
       clearInterval(timerRef.current);
@@ -788,6 +779,29 @@ export default function DailyPlannerView({
     performNoiseCheck,
     currentDaySessions,
     activeTimerSessionId,
+  ]);
+
+  // Synchronize lock-screen timer widget & handle natural completion outside setState updater
+  useEffect(() => {
+    if (!timerRunning || !activeTimerSessionId) return;
+
+    if (timerSecondsLeft > 0) {
+      lockScreenTimerWidget.update(timerSecondsLeft, true);
+      return;
+    }
+
+    const activeSession = currentDaySessions.find((s) => s.id === activeTimerSessionId);
+    setTimerRunning(false);
+    lockScreenTimerWidget.stop();
+    if (activeSession && !isCompletingSession) {
+      handleTimerCompleted(activeSession);
+    }
+  }, [
+    timerRunning,
+    timerSecondsLeft,
+    activeTimerSessionId,
+    currentDaySessions,
+    isCompletingSession,
     handleTimerCompleted,
   ]);
 

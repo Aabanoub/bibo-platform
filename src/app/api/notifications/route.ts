@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 
@@ -60,10 +61,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON request payload.' }, { status: 400 });
     }
 
+    const sessionClient = await createServerClient();
+    const {
+      data: { user },
+    } = await sessionClient.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+
     const { userId, subscription } = body;
 
     if (!userId || typeof userId !== 'string') {
       return NextResponse.json({ error: '`userId` is required.' }, { status: 400 });
+    }
+    if (userId !== user.id) {
+      return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
     }
 
     if (!subscription || !subscription.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
@@ -158,6 +170,23 @@ export async function PUT(req: NextRequest) {
     }
 
     const { userId, title, message, actionUrl, tag, category } = body;
+
+    const cronSecret = process.env.CRON_SECRET;
+    const authHeader = req.headers.get('authorization');
+    const isCronAuthorized = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+
+    if (!isCronAuthorized) {
+      const sessionClient = await createServerClient();
+      const {
+        data: { user },
+      } = await sessionClient.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+      }
+      if (userId && userId !== user.id) {
+        return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+      }
+    }
 
     if (!userId || typeof userId !== 'string') {
       return NextResponse.json({ error: '`userId` is required.' }, { status: 400 });
@@ -287,9 +316,20 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON request payload.' }, { status: 400 });
     }
 
+    const sessionClient = await createServerClient();
+    const {
+      data: { user },
+    } = await sessionClient.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+
     const { userId, endpoint } = body;
     if (!userId || typeof userId !== 'string') {
       return NextResponse.json({ error: '`userId` is required.' }, { status: 400 });
+    }
+    if (userId !== user.id) {
+      return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
     }
 
     const supabase = getSupabaseAdmin();

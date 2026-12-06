@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { getDateStrInTimeZone } from '@/lib/date-utils';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -25,14 +26,30 @@ function getSupabaseAdmin() {
 
 function todayRange() {
   const now = new Date();
-  const start = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
-  const end = new Date(start.getTime() + 86_400_000); // +24 h
+  const tz = 'Africa/Cairo';
+  const dateLabel = getDateStrInTimeZone(tz, now);
+  // Compute UTC offset of target timezone at today's UTC noon to get exact local midnight bounds
+  const [y, m, d] = dateLabel.split('-').map(Number);
+  const utcNoon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const tzParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(utcNoon);
+  const tzHour = Number(tzParts.find((p) => p.type === 'hour')?.value ?? '12');
+  const tzMin = Number(tzParts.find((p) => p.type === 'minute')?.value ?? '0');
+  const offsetMinutes = (tzHour - 12) * 60 + tzMin;
+
+  const startMs = Date.UTC(y, m - 1, d, 0, 0, 0) - offsetMinutes * 60_000;
+  const endMs = startMs + 86_400_000;
   return {
-    startISO: start.toISOString(),
-    endISO: end.toISOString(),
-    dateLabel: start.toISOString().slice(0, 10),
+    startISO: new Date(startMs).toISOString(),
+    endISO: new Date(endMs).toISOString(),
+    dateLabel,
   };
 }
 
@@ -126,7 +143,7 @@ export async function GET(req: NextRequest) {
           .from('habit_logs')
           .select('habit_id, completed_at, habits(name)')
           .eq('user_id', userId)
-          .gte('completed_at', dateLabel);
+          .eq('completed_at', dateLabel);
 
         // -- Build prompt --
         const taskList =
@@ -250,17 +267,28 @@ Keep it warm, structured, and concise.
           continue;
         }
 
-        // -- Create notification --
-        const { error: notifError } = await supabase
+        // -- Create notification (idempotent per user + day) --
+        const summaryEventId = `daily_summary_${dateLabel}`;
+        const { data: existingNotif } = await supabase
           .from('notifications')
-          .insert({
-            user_id: userId,
-            title: `📋 Your Daily Summary for ${dateLabel}`,
-            message: `You completed ${tasks?.length ?? 0} task(s) and ${habits?.length ?? 0} habit(s) today. Tap to read your full briefing.`,
-            action_url: '/dashboard',
-            is_read: false,
-            created_at: new Date().toISOString(),
-          });
+          .select('id')
+          .eq('user_id', userId)
+          .eq('event_id', summaryEventId)
+          .maybeSingle();
+
+        const notifError = existingNotif
+          ? null
+          : (
+              await supabase.from('notifications').insert({
+                user_id: userId,
+                title: `📋 Your Daily Summary for ${dateLabel}`,
+                message: `You completed ${tasks?.length ?? 0} task(s) and ${habits?.length ?? 0} habit(s) today. Tap to read your full briefing.`,
+                action_url: '/dashboard',
+                event_id: summaryEventId,
+                is_read: false,
+                created_at: new Date().toISOString(),
+              })
+            ).error;
 
         if (notifError) {
           console.error(

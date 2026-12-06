@@ -86,7 +86,7 @@ export default function SalaryPlanModal({
   const [isEndOfMonth, setIsEndOfMonth] = useState<boolean>(false);
   const [dayOfWeek, setDayOfWeek] = useState<number>(5); // Friday
   const [anchorDate, setAnchorDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
   );
   const [userTimezone, setUserTimezone] = useState<string>('UTC');
 
@@ -149,7 +149,10 @@ export default function SalaryPlanModal({
             setDayOfMonth(cfg.day_of_month || 25);
             setIsEndOfMonth(Boolean(cfg.is_end_of_month));
             setDayOfWeek(cfg.day_of_week ?? 5);
-            setAnchorDate(cfg.anchor_date || new Date().toISOString().split('T')[0]);
+            setAnchorDate(
+              cfg.anchor_date ||
+                `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+            );
 
             if (Array.isArray(data.allocations) && data.allocations.length > 0) {
               setAllocations(ensureStaticMyMoneyCategory(data.allocations));

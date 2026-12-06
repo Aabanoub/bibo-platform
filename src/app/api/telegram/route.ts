@@ -32,6 +32,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (webhookSecret) {
+      const incomingSecret = req.headers.get('x-telegram-bot-api-secret-token');
+      if (incomingSecret !== webhookSecret) {
+        return NextResponse.json({ error: 'Unauthorized Telegram webhook.' }, { status: 401 });
+      }
+    }
+
     const body = await req.json();
     const message = body?.message;
 
@@ -54,9 +62,13 @@ export async function POST(req: NextRequest) {
     const host = req.headers.get('host') || 'localhost:3000';
     const protocol = host.includes('localhost') ? 'http' : 'https';
 
+    const internalSecret = process.env.CRON_SECRET || token;
     const aiRes = await fetch(`${protocol}://${host}/api/ai`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-secret': internalSecret,
+      },
       body: JSON.stringify({
         messages: [{ role: 'user', content: text }],
         persona: 'executive-assistant',

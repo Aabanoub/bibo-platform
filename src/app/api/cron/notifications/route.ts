@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 
@@ -29,10 +30,24 @@ async function processDueNotifications(req: NextRequest) {
   const startTime = Date.now();
   const cronSecret = process.env.CRON_SECRET;
 
-  // Verify CRON authorization if configured (allow internal cron triggers)
+  // Authorize either cron secret (all users) OR authenticated browser session (own notifications only)
   const authHeader = req.headers.get('authorization');
-  if (cronSecret && authHeader && authHeader !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized cron dispatch.' }, { status: 401 });
+  const isCronSecretValid = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+
+  let scopedUserId: string | null = null;
+  if (!isCronSecretValid) {
+    try {
+      const sessionClient = await createServerClient();
+      const {
+        data: { user },
+      } = await sessionClient.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized cron dispatch.' }, { status: 401 });
+      }
+      scopedUserId = user.id;
+    } catch {
+      return NextResponse.json({ error: 'Unauthorized cron dispatch.' }, { status: 401 });
+    }
   }
 
   let supabase: any;
@@ -48,13 +63,19 @@ async function processDueNotifications(req: NextRequest) {
   // 1. Fetch pending notifications scheduled for <= now
   let dueItems: any[] = [];
   try {
-    const { data, error: fetchErr } = await supabase
+    let query = supabase
       .from('scheduled_notifications')
       .select('*')
       .eq('status', 'pending')
       .lte('scheduled_for', nowISO)
       .order('scheduled_for', { ascending: true })
       .limit(50);
+
+    if (scopedUserId) {
+      query = query.eq('user_id', scopedUserId);
+    }
+
+    const { data, error: fetchErr } = await query;
 
     if (fetchErr) {
       console.warn('[cron/notifications] Fetch warning:', fetchErr.message);

@@ -58,18 +58,40 @@ export function calculateSmartDistribution<T extends TaskInput>(
   const sequentiallyOrderedTasks = sortTasksByLessonSequence(pendingTasks, folderMap);
   const totalTasks = sequentiallyOrderedTasks.length;
 
-  // Normalize startDate to midnight
-  const start = new Date(startDateInput);
-  start.setHours(0, 0, 0, 0);
+function formatLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
-  // Normalize deadline to midnight
-  const deadline = new Date(deadlineInput);
-  deadline.setHours(0, 0, 0, 0);
+function parseDateToLocalMidnight(input: Date | string): Date {
+  if (input instanceof Date) {
+    return new Date(input.getFullYear(), input.getMonth(), input.getDate());
+  }
+  const trimmed = String(input).trim().slice(0, 10);
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const d = new Date(input);
+  if (Number.isNaN(d.getTime())) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+  // Normalize startDate to local midnight
+  const start = parseDateToLocalMidnight(startDateInput);
+
+  // Normalize deadline to local midnight
+  const deadline = parseDateToLocalMidnight(deadlineInput);
 
   const diffMs = deadline.getTime() - start.getTime();
   const totalDays = Math.max(0, Math.round(diffMs / (1000 * 60 * 60 * 24)));
 
-  const deadlineStr = deadline.toISOString().split('T')[0];
+  const deadlineStr = formatLocalIsoDate(deadline);
   const deadlineFormatted = deadline.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -77,7 +99,7 @@ export function calculateSmartDistribution<T extends TaskInput>(
   });
 
   if (totalTasks === 0 || totalDays <= 0) {
-    const todayStr = start.toISOString().split('T')[0];
+    const todayStr = formatLocalIsoDate(start);
     return {
       schedule: sequentiallyOrderedTasks.map((task) => ({
         task,
@@ -106,30 +128,35 @@ export function calculateSmartDistribution<T extends TaskInput>(
     reviewBufferDays = 1; // exam day reserved
   }
 
-  const studyDays = Math.max(1, totalDays - reviewBufferDays);
+  // Determine starting and ending day offsets:
+  // If totalDays > 1, start tomorrow (dayOffset = 1) and finish before exam/deadline day
+  // (plus any full review day when reviewBufferDays >= 2). If totalDays === 1, study today (0).
+  const startDayOffset = totalDays > 1 ? 1 : 0;
+  const maxStudyOffset =
+    totalDays > 1
+      ? Math.max(startDayOffset, totalDays - Math.max(1, reviewBufferDays))
+      : 0;
+  const studyDays = maxStudyOffset - startDayOffset + 1;
   const tasksPerDay = Number((totalTasks / studyDays).toFixed(1));
 
-  // Determine starting offset:
-  // If totalDays > 1, start tomorrow (dayOffset = 1) so user has time to prepare today.
-  // If totalDays === 1, start today (dayOffset = 0).
-  const startDayOffset = totalDays > 1 ? 1 : 0;
-  const effectiveStudyDays = totalDays > 1 ? Math.max(1, studyDays) : 1;
-
   const schedule: ScheduledDistributionItem<T>[] = sequentiallyOrderedTasks.map((task, index) => {
-    // Distribute index evenly across study days
-    // fraction from 0 to 1
+    // Distribute index evenly across [startDayOffset .. maxStudyOffset]
     const progress = totalTasks === 1 ? 0 : index / (totalTasks - 1 || 1);
-    const dayOffset = startDayOffset + Math.round(progress * (effectiveStudyDays - 1));
+    const rawOffset = startDayOffset + Math.round(progress * (maxStudyOffset - startDayOffset));
 
-    const assignedDate = new Date(start);
-    assignedDate.setDate(assignedDate.getDate() + dayOffset);
+    let assignedDate = new Date(start);
+    assignedDate.setDate(assignedDate.getDate() + rawOffset);
 
-    // Ensure it never exceeds the day before the deadline if reviewBufferDays > 0
-    if (reviewBufferDays > 0 && assignedDate >= deadline) {
-      assignedDate.setDate(deadline.getDate() - 1);
+    // Final safety clamp: never exceed the day before deadline when totalDays >= 1
+    if (assignedDate >= deadline) {
+      assignedDate = new Date(deadline.getFullYear(), deadline.getMonth(), deadline.getDate() - 1);
     }
 
-    const assignedIso = assignedDate.toISOString().split('T')[0];
+    const dayOffset = Math.max(
+      0,
+      Math.round((assignedDate.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
+    );
+    const assignedIso = formatLocalIsoDate(assignedDate);
 
     return {
       task,

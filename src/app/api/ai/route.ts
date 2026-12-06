@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase-server';
 import { fetchUserPlatformData, formatContextPrompt, UserPlatformData } from '@/lib/user-context';
 import { calculateSmartDistribution } from '@/lib/smart-distribution';
 import { generateDeterministicDailyPlan } from '@/lib/daily-planner';
+import { getDateStrInTimeZone } from '@/lib/date-utils';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -103,7 +104,7 @@ async function executeAction(
       const type = action.data.type === 'income' ? 'income' : 'expense';
       const category = action.data.category || (type === 'income' ? 'Salary' : 'General');
       const description = action.data.description || (type === 'income' ? 'Income' : 'Expense');
-      const date = action.data.date || new Date().toISOString().split('T')[0];
+      const date = action.data.date || getDateStrInTimeZone('Africa/Cairo');
 
       const { data, error } = await supabase
         .from('transactions')
@@ -236,7 +237,7 @@ async function executeAction(
         habitId = newHabit.id;
       }
 
-      const todayDate = new Date().toISOString().split('T')[0];
+      const todayDate = getDateStrInTimeZone('Africa/Cairo');
       const { data, error } = await supabase
         .from('habit_logs')
         .upsert(
@@ -309,7 +310,9 @@ async function executeAction(
       }
 
       // 2. Compute smart distribution plan
-      const deadlineDate = deadline || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+      const deadlineDate =
+        deadline ||
+        getDateStrInTimeZone('Africa/Cairo', new Date(Date.now() + 7 * 86400000));
       const plan = calculateSmartDistribution(
         rawTasks.map((t: any) => ({
           title: t.title?.trim() || 'Lesson',
@@ -417,7 +420,7 @@ async function executeAction(
     }
 
     if (action.type === 'generate_daily_plan') {
-      const targetDate = action.data?.date || new Date().toISOString().split('T')[0];
+      const targetDate = action.data?.date || getDateStrInTimeZone('Africa/Cairo');
 
       // 1. Fetch incomplete tasks, folders, profile
       const [tasksRes, foldersRes, profRes] = await Promise.all([
@@ -674,10 +677,16 @@ export async function POST(req: NextRequest) {
     const basePrompt =
       PERSONA_PROMPTS[persona ?? DEFAULT_PERSONA] ?? PERSONA_PROMPTS[DEFAULT_PERSONA];
 
-    // ---- Assemble Live User Context from Database ----
+    // ---- Assemble Live User Context from Database & Enforce Auth ----
     let liveContextPrompt = '';
     let authenticatedUser: any = null;
     let supabaseClient: any = null;
+
+    const expectedInternalSecret = process.env.CRON_SECRET || process.env.TELEGRAM_BOT_TOKEN;
+    const incomingInternalSecret = req.headers.get('x-internal-secret');
+    const isInternalWebhookCall = Boolean(
+      expectedInternalSecret && incomingInternalSecret === expectedInternalSecret
+    );
 
     try {
       supabaseClient = await createServerClient();
@@ -685,6 +694,10 @@ export async function POST(req: NextRequest) {
         data: { user },
       } = await supabaseClient.auth.getUser();
       authenticatedUser = user;
+
+      if (!authenticatedUser && !isInternalWebhookCall) {
+        return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+      }
 
       if (userContext) {
         liveContextPrompt = formatContextPrompt(userContext, userName);
@@ -699,6 +712,9 @@ export async function POST(req: NextRequest) {
         liveContextPrompt = formatContextPrompt(platformData, resolvedName);
       }
     } catch (err) {
+      if (!isInternalWebhookCall) {
+        return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+      }
       console.warn('Could not load user platform context from cookies:', err);
       if (userContext) {
         liveContextPrompt = formatContextPrompt(userContext, userName);

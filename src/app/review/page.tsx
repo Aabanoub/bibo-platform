@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase';
 import { generateWeeklyReportPdf } from '@/lib/pdf-report';
+import { toLocalDateStr, getLocalDayOffsetStr } from '@/lib/date-utils';
 import {
   Sparkles,
   TrendingUp,
@@ -178,7 +179,7 @@ export default function WeeklyReviewPage() {
       const sevenDaysAgo = new Date();
       sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
       const sevenDaysAgoStr = sevenDaysAgo.toISOString();
-      const sevenDaysAgoDate = sevenDaysAgo.toISOString().split('T')[0];
+      const sevenDaysAgoDate = getLocalDayOffsetStr(-7);
 
       // 1. Transactions past 7 days
       const { data: transactions } = await supabase
@@ -207,7 +208,9 @@ export default function WeeklyReviewPage() {
         .eq('user_id', user.id);
 
       const recentTasks = (allTasks || []).filter(
-        (t: any) => t.created_at >= sevenDaysAgoStr || t.status === 'done'
+        (t: any) =>
+          t.created_at >= sevenDaysAgoStr ||
+          (t.status === 'done' && (t.updated_at || t.created_at) >= sevenDaysAgoStr)
       );
       const completedTasks = recentTasks.filter((t: any) => t.status === 'done').length;
       const totalTasks = recentTasks.length;
@@ -307,8 +310,8 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
 
     generateWeeklyReportPdf({
       userName,
-      startDate: sevenDaysAgo.toISOString().split('T')[0],
-      endDate: today.toISOString().split('T')[0],
+      startDate: getLocalDayOffsetStr(-7, today),
+      endDate: toLocalDateStr(today),
       stats,
       transactions: weeklyTransactions.map((t) => ({
         date: t.date,

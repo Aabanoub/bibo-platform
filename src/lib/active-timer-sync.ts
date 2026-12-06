@@ -38,7 +38,20 @@ export function computeAdjustedTimerState(
   }
 
   // Timer was running: compute seconds elapsed since started_at timestamp
-  const startedAtMs = new Date(saved.started_at).getTime();
+  const startedAtMs = saved.started_at ? new Date(saved.started_at).getTime() : NaN;
+  if (!Number.isFinite(startedAtMs)) {
+    const safeLeft = Math.max(0, saved.seconds_left);
+    return {
+      sessionId: saved.session_id,
+      sessionType: saved.session_type || 'task',
+      title: saved.title,
+      durationMinutes: saved.duration_minutes || Math.round(saved.total_seconds / 60),
+      totalSeconds: saved.total_seconds,
+      secondsLeft: safeLeft,
+      isRunning: false,
+      isFinished: safeLeft <= 0,
+    };
+  }
   const nowMs = Date.now();
   const elapsedSec = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
   const adjustedLeft = Math.max(0, saved.seconds_left - elapsedSec);

@@ -19,6 +19,7 @@ import {
   ChecklistItem,
   formatCurrency,
 } from '@/lib/salary-distribution';
+import { toLocalDateStr } from '@/lib/date-utils';
 
 interface PaydayChecklistCardProps {
   cycle: SalaryCycle;
@@ -148,7 +149,7 @@ export default function PaydayChecklistCard({
       // 1. Credit "My Money" allocation to user balance (transactions)
       if (myMoneyAllocatedAmount > 0) {
         const description = `${cycle.cycle_label || 'Salary Distribution'} - My Money`;
-        const txDate = cycle.cycle_date || new Date().toISOString().split('T')[0];
+        const txDate = cycle.cycle_date || toLocalDateStr();
 
         // Idempotency: avoid duplicate transactions if already credited
         const { data: existingTx, error: checkErr } = await supabase

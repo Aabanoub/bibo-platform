@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getDateStrInTimeZone } from '@/lib/date-utils';
 
 export interface UserPlatformData {
   totalIncome: number;
@@ -42,7 +43,7 @@ export async function fetchUserPlatformData(
   supabase: SupabaseClient,
   userId: string
 ): Promise<UserPlatformData> {
-  const today = new Date().toISOString().split('T')[0];
+  const today = getDateStrInTimeZone('Africa/Cairo');
 
   try {
     const [txRes, tasksRes, habitsRes, habitLogsRes, notesRes, foldersRes] = await Promise.all([

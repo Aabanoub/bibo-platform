@@ -11,6 +11,7 @@ import type {
 import {
   timeToMinutes,
   minutesToTime,
+  getDefaultDurationForDifficulty,
   generateDeterministicDailyPlan,
   SchedulingPreferences,
   DEFAULT_PREFERENCES,
@@ -32,11 +33,26 @@ export function adaptWhenSessionOverruns(
   sessions: DailyScheduleItem[],
   overrunningSessionId: string,
   actualMinutesSpent: number,
-  windowEndTimeStr: string = '18:00'
+  windowEndTimeStr: string = '18:00',
+  windowStartTimeStr?: string
 ): RescheduleResult {
-  const windowEndMin = timeToMinutes(windowEndTimeStr);
-  const sorted = [...sessions].sort(
-    (a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time)
+  const cloned = sessions.map((s) => ({ ...s }));
+  const rawEndMin = timeToMinutes(windowEndTimeStr);
+  const inferredStartMin = windowStartTimeStr
+    ? timeToMinutes(windowStartTimeStr)
+    : cloned.length > 0 && rawEndMin < timeToMinutes(cloned[0].start_time)
+    ? timeToMinutes(cloned[0].start_time)
+    : 480; // 08:00 default
+
+  const isOvernight = rawEndMin <= inferredStartMin;
+  const windowEndMin = isOvernight ? rawEndMin + 1440 : rawEndMin;
+  const toLinearMin = (timeStr: string): number => {
+    const m = timeToMinutes(timeStr);
+    return isOvernight && m < inferredStartMin ? m + 1440 : m;
+  };
+
+  const sorted = cloned.sort(
+    (a, b) => toLinearMin(a.start_time) - toLinearMin(b.start_time)
   );
 
   const targetIdx = sorted.findIndex((s) => s.id === overrunningSessionId);
@@ -63,7 +79,7 @@ export function adaptWhenSessionOverruns(
   }
 
   // Update target session
-  const targetStartMin = timeToMinutes(targetSession.start_time);
+  const targetStartMin = toLinearMin(targetSession.start_time);
   const newTargetEndMin = targetStartMin + actualMinutesSpent;
   targetSession.duration_minutes = actualMinutesSpent;
   targetSession.actual_duration_minutes = actualMinutesSpent;
@@ -85,11 +101,11 @@ export function adaptWhenSessionOverruns(
     // If session is locked, we cannot change its start time!
     if (s.is_locked) {
       validSessions.push(s);
-      cursor = Math.max(cursor, timeToMinutes(s.end_time));
+      cursor = Math.max(cursor, toLinearMin(s.end_time));
       continue;
     }
 
-    const currentStart = timeToMinutes(s.start_time);
+    const currentStart = toLinearMin(s.start_time);
     if (currentStart < cursor) {
       // Shift session forward
       const newStart = cursor;
@@ -106,7 +122,7 @@ export function adaptWhenSessionOverruns(
       cursor = newEnd;
       shiftedCount++;
     } else {
-      cursor = Math.max(cursor, timeToMinutes(s.end_time));
+      cursor = Math.max(cursor, toLinearMin(s.end_time));
     }
 
     validSessions.push(s);
@@ -152,11 +168,27 @@ export function recoverUnfinishedTasks(
   const folderMap = new Map(folders.map((f) => [f.id, f]));
   const sequentiallySorted = sortTasksByLessonSequence(unfinishedTasks, folderMap);
 
+  const effectiveDailyLimit = Math.max(30, dailyStudyLimitMinutes);
+  const dayLoadMinutes = new Array<number>(availableDays.length).fill(0);
   let dayIdx = 0;
+
   for (const task of sequentiallySorted) {
-    const targetDay = availableDays[dayIdx % availableDays.length];
+    const taskDur =
+      task.estimated_duration && task.estimated_duration > 0
+        ? task.estimated_duration
+        : getDefaultDurationForDifficulty(task.difficulty);
+
+    while (
+      dayIdx < availableDays.length - 1 &&
+      dayLoadMinutes[dayIdx] > 0 &&
+      dayLoadMinutes[dayIdx] + taskDur > effectiveDailyLimit
+    ) {
+      dayIdx++;
+    }
+
+    const targetDay = availableDays[dayIdx];
     scheduleMap.get(targetDay)?.push(task);
-    dayIdx++;
+    dayLoadMinutes[dayIdx] += taskDur;
   }
 
   const explanation = `Recovered and balanced ${unfinishedTasks.length} task${unfinishedTasks.length === 1 ? '' : 's'} across ${availableDays.length} upcoming days without overloading any single day.`;

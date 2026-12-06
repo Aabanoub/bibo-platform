@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef } from 'react';
+import { toLocalDateStr } from '@/lib/date-utils';
 import { Camera, Upload, X, Check, Loader2, Sparkles, DollarSign } from 'lucide-react';
 
 interface ReceiptData {
@@ -27,7 +28,7 @@ function parseCleanAmount(val: any): number {
 }
 
 function parseCleanDate(rawDate?: string): { finalDate: string; originalReceiptDate?: string } {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = toLocalDateStr();
   if (!rawDate || typeof rawDate !== 'string') {
     return { finalDate: todayStr };
   }
@@ -40,12 +41,12 @@ function parseCleanDate(rawDate?: string): { finalDate: string; originalReceiptD
   } else if (/^\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{4}$/.test(trimmed)) {
     const d = new Date(trimmed);
     if (!isNaN(d.getTime())) {
-      candidate = d.toISOString().split('T')[0];
+      candidate = toLocalDateStr(d);
     }
   } else {
     const d = new Date(trimmed);
     if (!isNaN(d.getTime())) {
-      candidate = d.toISOString().split('T')[0];
+      candidate = toLocalDateStr(d);
     }
   }
 
@@ -163,7 +164,7 @@ export default function ReceiptScannerModal({
         type: 'expense',
         category: scannedData.category || 'Other',
         description: `${scannedData.vendor} - ${scannedData.description}`,
-        date: scannedData.date || new Date().toISOString().split('T')[0],
+        date: scannedData.date || toLocalDateStr(),
       });
       onClose();
     } catch (err: any) {
@@ -322,7 +323,7 @@ export default function ReceiptScannerModal({
                         type="button"
                         onClick={() => {
                           const isUsingOriginal = scannedData.date === scannedData.originalReceiptDate;
-                          const today = new Date().toISOString().split('T')[0];
+                          const today = toLocalDateStr();
                           setScannedData({
                             ...scannedData,
                             date: isUsingOriginal ? today : scannedData.originalReceiptDate!,

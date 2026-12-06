@@ -195,22 +195,29 @@ export function computeOccurrenceKey(
   }
 
   if (frequency === 'weekly') {
-    // ISO week number calculation
+    // ISO week number calculation (ISO week-year matches Thursday's UTC year)
     const d = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
     const dayNum = d.getUTCDay() || 7;
     d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    const isoYear = d.getUTCFullYear();
+    const yearStart = new Date(Date.UTC(isoYear, 0, 1));
     const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-    return `weekly:${year}-W${String(weekNo).padStart(2, '0')}`;
+    return `weekly:${isoYear}-W${String(weekNo).padStart(2, '0')}`;
   }
 
   if (frequency === 'biweekly') {
-    // If anchor_date provided, calculate biweekly cycle offset
-    const anchor = scheduleConfig.anchor_date ? new Date(scheduleConfig.anchor_date) : new Date(Date.UTC(Number(year), 0, 1));
+    // Key stably by 14-day cycle start date so year-end transitions never split a cycle
+    const anchorStr = scheduleConfig.anchor_date?.slice(0, 10);
+    const anchorMatch = anchorStr?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const anchor = anchorMatch
+      ? new Date(Date.UTC(Number(anchorMatch[1]), Number(anchorMatch[2]) - 1, Number(anchorMatch[3])))
+      : new Date(Date.UTC(Number(year), 0, 1));
     const current = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
     const diffDays = Math.floor((current.getTime() - anchor.getTime()) / (1000 * 60 * 60 * 24));
-    const cycleIndex = Math.floor(diffDays / 14);
-    return `biweekly:${year}-B${cycleIndex}`;
+    const cycleIndex = Math.max(0, Math.floor(diffDays / 14));
+    const cycleStart = new Date(anchor.getTime() + cycleIndex * 14 * 86400000);
+    const cycleStartStr = cycleStart.toISOString().slice(0, 10);
+    return `biweekly:${cycleStartStr}`;
   }
 
   // Custom / on-demand
@@ -223,7 +230,7 @@ export function computeOccurrenceKey(
 export function generateCycleLabel(
   frequency: SalaryFrequency,
   occurrenceKey: string,
-  cycleDate: string = new Date().toISOString().split('T')[0]
+  cycleDate: string = new Intl.DateTimeFormat('en-CA').format(new Date())
 ): string {
   const [year, month, day] = cycleDate.split('-');
   const dateObj = new Date(Number(year), Number(month) - 1, Number(day));
@@ -284,21 +291,36 @@ export function isPaydayDue(
   }
 
   if (plan.frequency === 'weekly') {
-    // Check day of week
+    // Align payday check with ISO Monday-Sunday week (Sun 0 -> ISO day 7)
     const targetWeekday = plan.schedule_config.day_of_week ?? 5; // default Friday (5)
-    // Local weekday in target timezone
-    const weekdayFormatter = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'narrow' });
+    const targetIsoWeekday = targetWeekday === 0 ? 7 : targetWeekday;
     const localDate = new Date(Date.UTC(year, month - 1, currentDay));
-    const currentWeekday = localDate.getUTCDay();
+    const rawWeekday = localDate.getUTCDay();
+    const currentIsoWeekday = rawWeekday === 0 ? 7 : rawWeekday;
 
-    const isDue = currentWeekday >= targetWeekday;
+    const isDue = currentIsoWeekday >= targetIsoWeekday;
     const expectedDateStr = `${year}-${String(month).padStart(2, '0')}-${String(currentDay).padStart(2, '0')}`;
     return { isDue, occurrenceKey, expectedDateStr };
   }
 
   if (plan.frequency === 'biweekly') {
-    const expectedDateStr = `${year}-${String(month).padStart(2, '0')}-${String(currentDay).padStart(2, '0')}`;
-    return { isDue: true, occurrenceKey, expectedDateStr };
+    const anchorStr = plan.schedule_config.anchor_date?.slice(0, 10);
+    const anchorMatch = anchorStr?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const anchor = anchorMatch
+      ? new Date(Date.UTC(Number(anchorMatch[1]), Number(anchorMatch[2]) - 1, Number(anchorMatch[3])))
+      : new Date(Date.UTC(year, 0, 1));
+    const current = new Date(Date.UTC(year, month - 1, currentDay));
+    const diffDays = Math.floor((current.getTime() - anchor.getTime()) / 86400000);
+    if (diffDays < 0) {
+      return { isDue: false, occurrenceKey, expectedDateStr: anchor.toISOString().slice(0, 10) };
+    }
+    const cycleIndex = Math.floor(diffDays / 14);
+    const cycleStart = new Date(anchor.getTime() + cycleIndex * 14 * 86400000);
+    return {
+      isDue: true,
+      occurrenceKey,
+      expectedDateStr: cycleStart.toISOString().slice(0, 10),
+    };
   }
 
   return { isDue: false, occurrenceKey, expectedDateStr: '' };

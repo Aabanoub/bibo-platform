@@ -23,6 +23,8 @@ class LockScreenWidgetManager {
   private currentSessionType = '';
   private totalSeconds = 0;
   private config: LockScreenWidgetConfig | null = null;
+  private lastNotificationUpdateAt = 0;
+  private lastNotificationRunningState: boolean | null = null;
 
   /**
    * Initializes silent background carrier audio to keep MediaSession alive on phone lock screen
@@ -53,6 +55,8 @@ class LockScreenWidgetManager {
     this.currentSessionType = config.sessionType;
     this.totalSeconds = config.totalSeconds;
     this.isWidgetActive = true;
+    this.lastNotificationUpdateAt = 0;
+    this.lastNotificationRunningState = null;
 
     this.initSilentAudio();
 
@@ -160,7 +164,17 @@ class LockScreenWidgetManager {
       const registration = await navigator.serviceWorker.ready;
       if (!registration) return;
 
-      // Only update notification every 10 seconds or on pause/play to avoid spamming system resources
+      // Only update notification every 10 seconds or when play/pause state toggles
+      const now = Date.now();
+      if (
+        this.lastNotificationRunningState === isRunning &&
+        now - this.lastNotificationUpdateAt < 10000
+      ) {
+        return;
+      }
+      this.lastNotificationUpdateAt = now;
+      this.lastNotificationRunningState = isRunning;
+
       const isBreak = this.currentSessionType === 'break';
       const statusPrefix = isRunning ? '⏱️' : '⏸️';
 

@@ -35,6 +35,7 @@ import {
   SalaryCycle,
   isPaydayDue,
 } from '@/lib/salary-distribution';
+import { toLocalDateStr } from '@/lib/date-utils';
 
 // ---------------------------------------------------------------------------
 // Constants & Categories
@@ -94,7 +95,7 @@ export default function FinancePage() {
   const [formType, setFormType] = useState<TransactionType>('expense');
   const [formCategory, setFormCategory] = useState<string>('Food');
   const [formDesc, setFormDesc] = useState('');
-  const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0]);
+  const [formDate, setFormDate] = useState(toLocalDateStr());
   const [submitting, setSubmitting] = useState(false);
   const [deletingInModal, setDeletingInModal] = useState(false);
 
@@ -314,7 +315,7 @@ export default function FinancePage() {
     setFormType('expense');
     setFormCategory('Food');
     setFormDesc('');
-    setFormDate(new Date().toISOString().split('T')[0]);
+    setFormDate(toLocalDateStr());
     setError(null);
     setModalOpen(true);
   };
@@ -326,7 +327,7 @@ export default function FinancePage() {
     setFormType(t.type);
     setFormCategory(t.category || 'Other');
     setFormDesc(t.description || '');
-    setFormDate(t.date ? t.date.slice(0, 10) : new Date().toISOString().split('T')[0]);
+    setFormDate(t.date ? t.date.slice(0, 10) : toLocalDateStr());
     setError(null);
     setModalOpen(true);
   };
@@ -342,13 +343,6 @@ export default function FinancePage() {
     const current = parseFloat(formAmount) || 0;
     const next = Math.round((current + val) * 100) / 100;
     setFormAmount(next.toString());
-  };
-
-  const toLocalDateStr = (dt: Date) => {
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const day = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
   };
 
   const setQuickDate = (preset: 'today' | 'yesterday') => {
@@ -525,7 +519,7 @@ export default function FinancePage() {
     const safeDate =
       data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)
         ? data.date
-        : new Date().toISOString().split('T')[0];
+        : toLocalDateStr();
 
     const { data: newRow, error: insertErr } = await supabase
       .from('transactions')
@@ -627,7 +621,7 @@ export default function FinancePage() {
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${currentMonth}-${String(d).padStart(2, '0')}`;
       const dayTotal = monthlyTransactions
-        .filter((t) => t.type === 'expense' && t.date === dateStr)
+        .filter((t) => t.type === 'expense' && t.date?.slice(0, 10) === dateStr)
         .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
       spending.push({ day: d, amount: dayTotal });
     }

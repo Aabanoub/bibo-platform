@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
+import { toLocalDateStr, parseLocalDate } from '@/lib/date-utils';
 import type { Habit, HabitLog, HabitFrequency } from '@/types';
 import {
   Plus,
@@ -22,12 +23,15 @@ import {
 // ---------------------------------------------------------------------------
 
 function getDayStr(offset = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  return toLocalDateStr(d);
+}
+
+function shiftLocalDateStr(dateStr: string, offsetDays: number): string {
+  const dt = parseLocalDate(dateStr);
+  const shifted = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + offsetDays);
+  return toLocalDateStr(shifted);
 }
 
 function getWeekDays(): { date: string; label: string }[] {
@@ -46,7 +50,9 @@ function getWeekDays(): { date: string; label: string }[] {
 function computeStreak(logs: HabitLog[], frequency: HabitFrequency): number {
   if (logs.length === 0) return 0;
 
-  const uniqueDays = Array.from(new Set(logs.map((l) => l.completed_at.split('T')[0]))).sort().reverse();
+  const uniqueDays = Array.from(new Set(logs.map((l) => l.completed_at.slice(0, 10))))
+    .sort()
+    .reverse();
 
   if (frequency === 'daily') {
     let streak = 0;
@@ -54,18 +60,15 @@ function computeStreak(logs: HabitLog[], frequency: HabitFrequency): number {
     let expected = today;
 
     for (const day of uniqueDays) {
+      if (day > expected) continue;
       if (day === expected) {
         streak++;
-        const d = new Date(expected);
-        d.setDate(d.getDate() - 1);
-        expected = d.toISOString().split('T')[0];
+        expected = shiftLocalDateStr(expected, -1);
       } else if (day < expected) {
         // Allow today to be missing — start from yesterday
         if (streak === 0 && day === getDayStr(-1)) {
           streak = 1;
-          const d = new Date(day);
-          d.setDate(d.getDate() - 1);
-          expected = d.toISOString().split('T')[0];
+          expected = shiftLocalDateStr(day, -1);
         } else {
           break;
         }
@@ -74,27 +77,28 @@ function computeStreak(logs: HabitLog[], frequency: HabitFrequency): number {
     return streak;
   }
 
-  // weekly: count consecutive weeks
-  const weeks = Array.from(new Set(uniqueDays.map((d) => {
-    const dt = new Date(d);
-    const start = new Date(dt);
-    start.setDate(dt.getDate() - dt.getDay());
-    return start.toISOString().split('T')[0];
-  }))).sort().reverse();
+  // weekly: count consecutive Sunday-Saturday local weeks (allows current week to be pending)
+  const toWeekStart = (dateStr: string) => {
+    const dt = parseLocalDate(dateStr);
+    const start = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - dt.getDay());
+    return toLocalDateStr(start);
+  };
+
+  const weeks = Array.from(new Set(uniqueDays.map(toWeekStart))).sort().reverse();
+  const thisWeek = toWeekStart(getDayStr());
+  const lastWeek = shiftLocalDateStr(thisWeek, -7);
 
   let streak = 0;
-  let expected = (() => {
-    const now = new Date();
-    now.setDate(now.getDate() - now.getDay());
-    return now.toISOString().split('T')[0];
-  })();
+  let expected = thisWeek;
 
   for (const w of weeks) {
+    if (w > expected) continue;
     if (w === expected) {
       streak++;
-      const d = new Date(expected);
-      d.setDate(d.getDate() - 7);
-      expected = d.toISOString().split('T')[0];
+      expected = shiftLocalDateStr(expected, -7);
+    } else if (streak === 0 && w === lastWeek) {
+      streak = 1;
+      expected = shiftLocalDateStr(lastWeek, -7);
     } else {
       break;
     }
@@ -148,7 +152,7 @@ export default function HabitsPage() {
         supabase
           .from('habit_logs')
           .select('*')
-          .gte('completed_at', getDayStr(-30))
+          .gte('completed_at', getDayStr(-365))
           .order('completed_at', { ascending: false }),
       ]);
       if (habitsRes.error) throw habitsRes.error;
@@ -430,7 +434,10 @@ export default function HabitsPage() {
 
   const completionPct = (habit: Habit): number => {
     const last30 = habit.frequency === 'daily' ? 30 : 4;
-    const completed = habitLogs(habit.id).length;
+    const cutoff = getDayStr(-29);
+    const completed = habitLogs(habit.id).filter(
+      (l) => l.completed_at.slice(0, 10) >= cutoff
+    ).length;
     return Math.min(100, Math.round((completed / last30) * 100));
   };
 

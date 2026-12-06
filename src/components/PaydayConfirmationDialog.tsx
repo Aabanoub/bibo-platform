@@ -93,7 +93,7 @@ export default function PaydayConfirmationDialog({
 
       // 2. Compute exact allocations with Largest Remainder Method
       const checklistItems = calculateExactAllocations(numSalary, plan.allocations);
-      const cycleDateStr = now.toISOString().split('T')[0];
+      const cycleDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const cycleLabel = generateCycleLabel(plan.frequency, occurrenceKey, cycleDateStr);
 
       const payload = {
