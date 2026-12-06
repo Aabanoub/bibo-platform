@@ -48,6 +48,11 @@ export function normalizePdfText(input: string, preserveUnicodeLetters = true): 
     .replace(/\u2248/g, '~')
     // Non-breaking / narrow spaces -> standard space
     .replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ')
+    // Emoji status indicators -> clean readable ASCII badges before stripping remaining pictographs
+    .replace(/[\u2705\u2714]\uFE0F?/g, '[OK]')
+    .replace(/\u26A0\uFE0F?/g, '[WARN]')
+    .replace(/[\u274C\u2716]\uFE0F?/g, '[NO]')
+    .replace(/\uD83D\uDD25/g, '[HOT]')
     // Remove invisible variation selectors / zero-width joiners
     .replace(/[\uFE00-\uFE0F\u200D]/g, '');
 

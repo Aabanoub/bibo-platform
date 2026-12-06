@@ -60,7 +60,7 @@ interface RasterizedText {
 
 const MARGIN_X = 14;
 const BOTTOM_SAFE_MARGIN = 18;
-const PX_PER_MM = 11.5; // ~292 DPI for crisp Unicode/Arabic canvas rendering
+const PX_PER_MM = 7.5; // ~190 DPI crisp & compact Unicode/Arabic canvas rendering
 
 function cleanAsciiForHelvetica(str: string): string {
   return normalizePdfText(str, false);
@@ -393,6 +393,7 @@ export async function generateWeeklyReportPdf(data: WeeklyPdfData): Promise<void
       startY: currentY,
       margin: { top: 16, left: MARGIN_X, right: MARGIN_X, bottom: BOTTOM_SAFE_MARGIN },
       showHead: 'everyPage',
+      rowPageBreak: 'avoid',
       head: normalizedHead,
       body: normalizedBody,
       didParseCell: (hookData) => {
@@ -421,7 +422,9 @@ export async function generateWeeklyReportPdf(data: WeeklyPdfData): Promise<void
               hookData.cell.x + cellPad,
               drawY,
               Math.min(img.widthMm, hookData.cell.width - cellPad * 2),
-              img.heightMm
+              img.heightMm,
+              undefined,
+              'FAST'
             );
           }
         }
@@ -812,6 +815,21 @@ export async function generateWeeklyReportPdf(data: WeeklyPdfData): Promise<void
           styles: { fontSize: 8, cellPadding: 2.3, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [248, 250, 252] },
           columnStyles,
+          didParseCell: (cellData) => {
+            if (cellData.section === 'body') {
+              const val = String(cellData.cell.raw ?? '').trim();
+              if (val.includes('[OK]')) {
+                cellData.cell.styles.textColor = [16, 185, 129];
+                cellData.cell.styles.fontStyle = 'bold';
+              } else if (val.includes('[WARN]')) {
+                cellData.cell.styles.textColor = [217, 119, 6];
+                cellData.cell.styles.fontStyle = 'bold';
+              } else if (val.includes('[NO]')) {
+                cellData.cell.styles.textColor = [225, 29, 72];
+                cellData.cell.styles.fontStyle = 'bold';
+              }
+            }
+          },
         });
         continue;
       }
