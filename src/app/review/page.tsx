@@ -409,7 +409,7 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
                 {stats.habitLogsCount} {stats.habitLogsCount === 1 ? 'check-in' : 'check-ins'}
               </p>
               <p className="mt-1 text-xs text-zinc-500">
-                Across {stats.activeHabitsCount} active daily habits
+                Across {stats.activeHabitsCount} active daily {stats.activeHabitsCount === 1 ? 'habit' : 'habits'}
               </p>
             </div>
 
@@ -420,7 +420,7 @@ IMPORTANT: You MUST format your review with structured markdown tables and secti
                 <StickyNote size={16} className="text-amber-400" />
               </div>
               <p className="text-2xl font-bold tracking-tight text-white">
-                {stats.notesCreated} notes
+                {stats.notesCreated} {stats.notesCreated === 1 ? 'note' : 'notes'}
               </p>
               <p className="mt-1 text-xs text-zinc-500">
                 Insights and thoughts saved this week

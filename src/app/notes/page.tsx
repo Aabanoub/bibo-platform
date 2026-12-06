@@ -567,7 +567,7 @@ export default function NotesPage() {
       </aside>
 
       {/* Editor Main Pane */}
-      <main
+      <div
         className={`${
           selectedId === null ? 'hidden md:flex' : 'flex'
         } flex-1 flex-col min-w-0 bg-slate-950/40 h-full overflow-hidden`}
@@ -730,7 +730,7 @@ export default function NotesPage() {
             </div>
           </div>
         )}
-      </main>
+      </div>
 
       <DocumentScannerModal
         isOpen={scannerOpen}
