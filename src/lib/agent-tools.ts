@@ -352,7 +352,11 @@ export async function executeAgentTool(
           .eq('user_id', userId)
           .order('date', { ascending: false })
           .limit(200),
-        supabase.from('salary_distribution_plans').select('*').eq('user_id', userId).maybeSingle(),
+        supabase
+          .from('salary_distribution_plans')
+          .select('id, user_id, salary_amount, currency, frequency, schedule_config, allocations')
+          .eq('user_id', userId)
+          .maybeSingle(),
       ]);
 
       const rows = tx || [];
@@ -363,7 +367,7 @@ export async function executeAgentTool(
         if (r.type === 'income') totalIncome += amt;
         else totalExpenses += amt;
       }
-      const forecast = computeFinanceForecast(rows as any, salaryPlan || null, null);
+      const forecast = computeFinanceForecast(rows as any, (salaryPlan as any) || null, null);
       return {
         toolResult: {
           totalIncome,
@@ -745,7 +749,7 @@ export async function executeAgentTool(
 
       const { data: existingHabits } = await supabase
         .from('habits')
-        .select('*')
+        .select('id, name')
         .eq('user_id', userId)
         .ilike('name', `%${habitName}%`)
         .limit(1);
@@ -893,7 +897,10 @@ export async function executeAgentTool(
 
     if (toolName === 'smart_distribute_folder') {
       const { folder_name, folder_id, deadline } = args;
-      let folderQuery = supabase.from('task_folders').select('*').eq('user_id', userId);
+      let folderQuery = supabase
+        .from('task_folders')
+        .select('id, name, due_date')
+        .eq('user_id', userId);
       if (folder_id) folderQuery = folderQuery.eq('id', folder_id);
       else if (folder_name) folderQuery = folderQuery.ilike('name', `%${String(folder_name).trim()}%`);
 
@@ -912,7 +919,7 @@ export async function executeAgentTool(
 
       const { data: folderTasks } = await supabase
         .from('tasks')
-        .select('*')
+        .select('id, title, priority, difficulty, estimated_duration, status, due_date, created_at')
         .eq('user_id', userId)
         .eq('folder_id', targetFolder?.id || folder_id)
         .neq('status', 'done')
@@ -949,9 +956,20 @@ export async function executeAgentTool(
     if (toolName === 'generate_daily_plan') {
       const targetDate = args?.date || getDateStrInTimeZone('Africa/Cairo');
       const [tasksRes, foldersRes, profRes] = await Promise.all([
-        supabase.from('tasks').select('*').eq('user_id', userId).neq('status', 'done'),
-        supabase.from('task_folders').select('*').eq('user_id', userId),
-        supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+        supabase
+          .from('tasks')
+          .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, created_at, updated_at')
+          .eq('user_id', userId)
+          .neq('status', 'done'),
+        supabase
+          .from('task_folders')
+          .select('id, user_id, name, due_date, color, icon, is_archived')
+          .eq('user_id', userId),
+        supabase
+          .from('profiles')
+          .select('id, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes')
+          .eq('id', userId)
+          .maybeSingle(),
       ]);
 
       const prof = profRes.data || {};

@@ -156,7 +156,7 @@ export async function loadActiveTimerFromDb(
     // 1. Check active_study_timers table
     const { data: tableData, error: tableErr } = await supabase
       .from('active_study_timers')
-      .select('*')
+      .select('session_id, session_type, title, duration_minutes, total_seconds, total_duration_seconds, seconds_left, is_running, started_at, updated_at')
       .eq('user_id', userId)
       .maybeSingle();
 

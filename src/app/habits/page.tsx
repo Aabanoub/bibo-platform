@@ -148,10 +148,13 @@ export default function HabitsPage() {
     try {
       setError(null);
       const [habitsRes, logsRes] = await Promise.all([
-        supabase.from('habits').select('*').order('created_at', { ascending: true }),
+        supabase
+          .from('habits')
+          .select('id, user_id, name, description, frequency, icon, color, created_at')
+          .order('created_at', { ascending: true }),
         supabase
           .from('habit_logs')
-          .select('*')
+          .select('id, habit_id, user_id, completed_at, notes')
           .gte('completed_at', getDayStr(-365))
           .order('completed_at', { ascending: false }),
       ]);
@@ -365,7 +368,7 @@ export default function HabitsPage() {
           if (err.code === '23505' || err.message?.includes('habit_logs_habit_id_completed_at_key')) {
             const { data: fetchedLog } = await supabase
               .from('habit_logs')
-              .select('*')
+              .select('id, habit_id, user_id, completed_at, notes')
               .eq('habit_id', habit.id)
               .eq('completed_at', date)
               .maybeSingle();

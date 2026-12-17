@@ -293,7 +293,7 @@ export default function ChatPage() {
 
         const { data, error } = await supabase
           .from('chat_messages')
-          .select('*')
+          .select('id, user_id, role, content, persona, created_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: true });
 

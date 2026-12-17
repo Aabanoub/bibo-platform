@@ -193,7 +193,7 @@ export default function NotesPage() {
       setError(null);
       const { data, error: err } = await supabase
         .from('notes')
-        .select('*')
+        .select('id, user_id, title, content, tags, is_pinned, created_at, updated_at')
         .order('is_pinned', { ascending: false })
         .order('updated_at', { ascending: false });
 

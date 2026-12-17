@@ -440,12 +440,12 @@ export default function TasksPage() {
       const [tasksRes, foldersRes] = await Promise.all([
         supabase
           .from('tasks')
-          .select('*')
+          .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
         supabase
           .from('task_folders')
-          .select('*')
+          .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
       ]);
@@ -480,17 +480,21 @@ export default function TasksPage() {
       if (!user) return;
 
       const [profRes, scheduleRes, allScheduleRes] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+        supabase
+          .from('profiles')
+          .select('id, full_name, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes')
+          .eq('id', user.id)
+          .maybeSingle(),
         supabase
           .from('daily_schedule_items')
-          .select('*')
+          .select('id, user_id, task_id, date, start_time, end_time, duration_minutes, session_type, title, difficulty, is_completed, is_locked, actual_duration_minutes, sort_order, notes, created_at, updated_at')
           .eq('user_id', user.id)
           .eq('date', date)
           .order('sort_order', { ascending: true })
           .order('start_time', { ascending: true }),
         supabase
           .from('daily_schedule_items')
-          .select('*')
+          .select('id, user_id, task_id, date, start_time, end_time, duration_minutes, session_type, title, difficulty, is_completed, is_locked, actual_duration_minutes, sort_order, notes, created_at, updated_at')
           .eq('user_id', user.id)
           .order('date', { ascending: true })
           .order('sort_order', { ascending: true })

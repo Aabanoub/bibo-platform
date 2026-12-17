@@ -343,7 +343,7 @@ export async function createInAppNotification(
   if (eventId) {
     const { data: existing } = await supabase
       .from('notifications')
-      .select('*')
+      .select('id, user_id, title, message, type, is_read, action_url, event_id, created_at')
       .eq('user_id', userId)
       .eq('event_id', eventId)
       .maybeSingle();

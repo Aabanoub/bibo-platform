@@ -113,7 +113,7 @@ export async function fetchUserPlatformData(
           .limit(80),
         supabase
           .from('salary_distribution_plans')
-          .select('*')
+          .select('id, user_id, salary_amount, currency, frequency, schedule_config, allocations')
           .eq('user_id', userId)
           .maybeSingle(),
         supabase
@@ -177,7 +177,7 @@ export async function fetchUserPlatformData(
 
     const netBalance = totalIncome - totalExpenses;
     const calibration = computeDurationCalibration((scheduleRes?.data || []) as any);
-    const financeForecast = computeFinanceForecast(rawTx as any, salaryPlanRes?.data || null, null);
+    const financeForecast = computeFinanceForecast(rawTx as any, (salaryPlanRes?.data as any) || null, null);
 
     return {
       totalIncome,

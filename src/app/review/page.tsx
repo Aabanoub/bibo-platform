@@ -236,41 +236,41 @@ export default function WeeklyReviewPage() {
       ] = await Promise.all([
         supabase
           .from('transactions')
-          .select('*')
+          .select('id, amount, type, category, description, date')
           .eq('user_id', user.id)
           .gte('date', windowInfo.startDateStr)
           .lte('date', windowInfo.endDateStr)
           .order('date', { ascending: false }),
         supabase
           .from('tasks')
-          .select('*')
+          .select('id, title, priority, status, due_date, completed_at, created_at, updated_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
-        supabase.from('habits').select('*').eq('user_id', user.id),
+        supabase.from('habits').select('id, name, frequency').eq('user_id', user.id),
         supabase
           .from('habit_logs')
-          .select('*')
+          .select('id, habit_id, completed_at')
           .eq('user_id', user.id)
           .gte('completed_at', windowInfo.startDateStr)
           .lte('completed_at', windowInfo.endDateStr),
         supabase
           .from('habit_logs')
-          .select('*')
+          .select('id, habit_id, completed_at')
           .eq('user_id', user.id)
           .gte('completed_at', thirtyDaysAgoDate),
         supabase
           .from('daily_schedule_items')
-          .select('*')
+          .select('id, date, start_time, end_time, duration_minutes, actual_duration_minutes, session_type, difficulty, is_completed')
           .eq('user_id', user.id)
           .gte('date', thirtyDaysAgoDate),
         supabase
           .from('transactions')
-          .select('*')
+          .select('id, amount, type, category, date')
           .eq('user_id', user.id)
           .gte('date', thirtyDaysAgoDate),
         supabase
           .from('notes')
-          .select('*')
+          .select('id, created_at')
           .eq('user_id', user.id)
           .gte('created_at', windowInfo.weekStartIso),
       ]);

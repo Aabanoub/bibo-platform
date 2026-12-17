@@ -170,7 +170,7 @@ export default function CountdownWidget() {
       try {
         const { data: dbEvents, error } = await supabase
           .from('countdown_events')
-          .select('*')
+          .select('id, user_id, title, description, target_date, category, emoji, color, is_pinned, reminder_intervals, triggered_reminders, created_at, updated_at')
           .eq('user_id', user.id)
           .order('target_date', { ascending: true });
 

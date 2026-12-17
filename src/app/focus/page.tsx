@@ -176,7 +176,9 @@ export default function FocusPage() {
   const [tempLongBreakMins, setTempLongBreakMins] = useState(15);
 
   // Tasks integration
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasks, setTasks] = useState<
+    Pick<Task, 'id' | 'title' | 'priority' | 'difficulty' | 'estimated_duration' | 'status'>[]
+  >([]);
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
 
   // Load custom durations from localStorage
@@ -219,7 +221,7 @@ export default function FocusPage() {
 
     const { data } = await supabase
       .from('tasks')
-      .select('*')
+      .select('id, title, priority, difficulty, estimated_duration, status')
       .eq('user_id', user.id)
       .neq('status', 'done')
       .order('priority', { ascending: false });

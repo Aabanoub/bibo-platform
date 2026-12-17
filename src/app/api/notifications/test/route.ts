@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
 
     const { data: subscriptions, error: subError } = await supabase
       .from('push_subscriptions')
-      .select('*')
+      .select('id, subscription')
       .eq('user_id', userId);
 
     if (subError) {

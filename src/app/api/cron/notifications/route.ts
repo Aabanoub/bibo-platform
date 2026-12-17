@@ -65,7 +65,7 @@ async function processDueNotifications(req: NextRequest) {
   try {
     let query = supabase
       .from('scheduled_notifications')
-      .select('*')
+      .select('id, user_id, idempotency_key, title, message, category, action_url, scheduled_for, status, retry_count')
       .eq('status', 'pending')
       .lte('scheduled_for', nowISO)
       .order('scheduled_for', { ascending: true })
@@ -118,7 +118,7 @@ async function processDueNotifications(req: NextRequest) {
       // Check user preferences
       const { data: pref } = await supabase
         .from('notification_preferences')
-        .select('*')
+        .select('in_app_enabled, push_enabled, task_reminders, countdown_reminders, finance_alerts, salary_reminders, habit_reminders, ai_notifications')
         .eq('user_id', item.user_id)
         .maybeSingle();
 
@@ -177,7 +177,7 @@ async function processDueNotifications(req: NextRequest) {
       if (pushAllowed && vapidReady) {
         const { data: subscriptions } = await supabase
           .from('push_subscriptions')
-          .select('*')
+          .select('id, subscription')
           .eq('user_id', item.user_id);
 
         if (subscriptions && subscriptions.length > 0) {

@@ -201,7 +201,7 @@ export async function PUT(req: NextRequest) {
     // Check user preferences before sending push
     const { data: pref } = await supabase
       .from('notification_preferences')
-      .select('*')
+      .select('push_enabled, task_reminders, countdown_reminders, finance_alerts, salary_reminders, habit_reminders, ai_notifications')
       .eq('user_id', userId)
       .maybeSingle();
 
@@ -237,7 +237,7 @@ export async function PUT(req: NextRequest) {
     // Fetch all active push subscriptions for the user
     const { data: subscriptions, error: fetchErr } = await supabase
       .from('push_subscriptions')
-      .select('*')
+      .select('id, subscription')
       .eq('user_id', userId);
 
     if (fetchErr) {

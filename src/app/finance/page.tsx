@@ -141,7 +141,7 @@ export default function FinancePage() {
 
       const { data: plan } = await supabase
         .from('salary_distribution_plans')
-        .select('*')
+        .select('id, user_id, salary_amount, currency, frequency, schedule_config, timezone, is_active, allocations, created_at, updated_at')
         .eq('user_id', user.id)
         .maybeSingle();
 
@@ -153,7 +153,7 @@ export default function FinancePage() {
 
       const { data: cycle } = await supabase
         .from('salary_distribution_cycles')
-        .select('*')
+        .select('id, user_id, plan_id, source_transaction_id, occurrence_key, cycle_date, cycle_label, salary_amount, status, checklist, created_at, completed_at')
         .eq('user_id', user.id)
         .eq('status', 'in_progress')
         .maybeSingle();
@@ -183,7 +183,7 @@ export default function FinancePage() {
 
       const { data, error: err } = await supabase
         .from('transactions')
-        .select('*')
+        .select('id, user_id, amount, type, category, description, receipt_url, date, created_at')
         .eq('user_id', user.id)
         .order('date', { ascending: false })
         .order('created_at', { ascending: false });
