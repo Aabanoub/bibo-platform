@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Image from 'next/image';
 import { useTheme, type ThemeId } from '@/context/ThemeContext';
 import { createClient } from '@/lib/supabase';
 
@@ -320,9 +321,12 @@ export default function AppSplashLoader() {
             <div className="absolute inset-0 z-20 pointer-events-none bg-gradient-to-r from-transparent via-white/20 to-transparent animate-evolve-shimmer" />
 
             {/* Official EVOLVE Logo Asset (Letter E, Bibo monogram, upward arrow, orbital swoosh) */}
-            <img
-              src="/logo.png"
+            <Image
+              src="/logo-lg.webp"
               alt="EVOLVE"
+              width={144}
+              height={144}
+              priority
               className="w-full h-full object-cover select-none"
               draggable={false}
             />

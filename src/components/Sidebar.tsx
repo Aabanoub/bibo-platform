@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -113,7 +114,7 @@ export default function Sidebar() {
             }`}
           >
             <div className="relative flex h-8 w-8 items-center justify-center rounded-xl overflow-hidden shadow-md shadow-purple-500/20 border border-purple-500/30 bg-[#0f172a]">
-              <img src="/logo.png" alt="Evolve" className="w-full h-full object-cover" />
+              <Image src="/logo-sm.webp" alt="Evolve" width={32} height={32} priority className="w-full h-full object-cover" />
             </div>
             <span
               className={`text-lg font-extrabold tracking-wider bg-clip-text text-transparent bg-gradient-to-r transition-all ${
@@ -134,7 +135,7 @@ export default function Sidebar() {
         )}
         {collapsed && (
           <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-xl overflow-hidden shadow-md shadow-purple-500/20 border border-purple-500/30 bg-[#0f172a]">
-            <img src="/logo.png" alt="Evolve" className="w-full h-full object-cover" />
+            <Image src="/logo-sm.webp" alt="Evolve" width={32} height={32} priority className="w-full h-full object-cover" />
           </div>
         )}
         <button
@@ -316,7 +317,7 @@ export default function Sidebar() {
           </button>
           <Link href="/" className="flex items-center gap-2">
             <div className="relative flex h-7 w-7 items-center justify-center rounded-lg overflow-hidden shadow-sm shadow-purple-500/20 border border-purple-500/30 bg-[#0f172a]">
-              <img src="/logo.png" alt="Evolve" className="w-full h-full object-cover" />
+              <Image src="/logo-sm.webp" alt="Evolve" width={28} height={28} priority className="w-full h-full object-cover" />
             </div>
             <span
               className={`font-extrabold text-sm tracking-wide bg-clip-text text-transparent bg-gradient-to-r transition-all ${

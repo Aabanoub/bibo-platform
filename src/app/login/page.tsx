@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, FormEvent } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   Mail,
@@ -294,7 +295,7 @@ export default function LoginPage() {
         {/* Logo & Title */}
         <div className="mb-6 text-center">
           <div className="relative mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl overflow-hidden shadow-xl shadow-purple-500/25 border border-purple-500/30 bg-[#0f172a] animate-evolve-float">
-            <img src="/logo.png" alt="Evolve" className="w-full h-full object-cover" />
+            <Image src="/logo-sm.webp" alt="Evolve" width={64} height={64} priority className="w-full h-full object-cover" />
           </div>
           <h1 className="text-2xl font-black tracking-wider text-white">
             Welcome to{' '}

@@ -4,6 +4,9 @@ import { getStaticSecurityHeaders } from './src/lib/security-headers.mjs';
 const nextConfig = {
   compress: true,
   swcMinify: true,
+  images: {
+    formats: ['image/avif', 'image/webp'],
+  },
   experimental: {
     optimizePackageImports: ['lucide-react'],
     serverActions: {
@@ -17,7 +20,7 @@ const nextConfig = {
         headers: getStaticSecurityHeaders(),
       },
       {
-        source: '/:all*(svg|jpg|png|webp|ico|woff2)',
+        source: '/:all*(svg|jpg|png|webp|avif|ico|woff2)',
         headers: [
           {
             key: 'Cache-Control',
