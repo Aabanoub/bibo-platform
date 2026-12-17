@@ -40,6 +40,7 @@ export default function NotesPage() {
   const [newTag, setNewTag] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTag, setFilterTag] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(40);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isCreatingNote, setIsCreatingNote] = useState(false);
@@ -183,7 +184,8 @@ export default function NotesPage() {
         .from('notes')
         .select('id, user_id, title, content, tags, is_pinned, created_at, updated_at')
         .order('is_pinned', { ascending: false })
-        .order('updated_at', { ascending: false });
+        .order('updated_at', { ascending: false })
+        .limit(500);
 
       if (err) throw err;
       setNotes((data as Note[]) ?? []);
@@ -483,6 +485,10 @@ export default function NotesPage() {
     });
   }, [notes, debouncedSearchQuery, filterTag]);
 
+  useEffect(() => {
+    setVisibleCount(40);
+  }, [debouncedSearchQuery, filterTag]);
+
   const selectedNote = notes.find((n) => n.id === selectedId);
 
   // ---- render -------------------------------------------------------------
@@ -643,7 +649,8 @@ export default function NotesPage() {
               )}
             </div>
           ) : (
-            filtered.map((note) => (
+            <>
+              {filtered.slice(0, visibleCount).map((note) => (
               <div
                 key={note.id}
                 onClick={() => selectNote(note)}
@@ -715,7 +722,19 @@ export default function NotesPage() {
                   </p>
                 )}
               </div>
-            ))
+            ))}
+              {filtered.length > visibleCount && (
+                <div className="p-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => prev + 40)}
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-300 transition"
+                  >
+                    Show more notes ({filtered.length - visibleCount} remaining)
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </aside>

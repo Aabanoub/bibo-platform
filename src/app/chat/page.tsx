@@ -270,16 +270,23 @@ export default function ChatPage() {
   const [streamingReply, setStreamingReply] = useState<string>('');
   const [persona, setPersona] = useState<Persona>('executive-assistant');
   const [initialLoading, setInitialLoading] = useState(true);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const suppressAutoScrollRef = useRef(false);
 
   // Auto-scroll on new messages / loading change
   useEffect(() => {
+    if (suppressAutoScrollRef.current) {
+      suppressAutoScrollRef.current = false;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  // Load chat history on mount
+  // Load recent chat history on mount (paginated)
   useEffect(() => {
     async function loadHistory() {
       try {
@@ -291,16 +298,20 @@ export default function ChatPage() {
           return;
         }
 
+        const PAGE_SIZE = 60;
         const { data, error } = await supabase
           .from('chat_messages')
           .select('id, user_id, role, content, persona, created_at')
           .eq('user_id', user.id)
-          .order('created_at', { ascending: true });
+          .order('created_at', { ascending: false })
+          .limit(PAGE_SIZE + 1);
 
         if (error) {
           console.error('Failed to load chat history:', error);
         } else if (data) {
-          setMessages(data as ChatMessage[]);
+          const rows = data as ChatMessage[];
+          setHasOlderMessages(rows.length > PAGE_SIZE);
+          setMessages(rows.slice(0, PAGE_SIZE).reverse());
         }
       } catch (err) {
         console.error('Error loading chat history:', err);
@@ -314,6 +325,41 @@ export default function ChatPage() {
   }, []);
 
   // ------ helpers ------
+
+  const loadOlderMessages = useCallback(async () => {
+    if (loadingOlder || !hasOlderMessages || messages.length === 0) return;
+    setLoadingOlder(true);
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const PAGE_SIZE = 60;
+      const oldestCreatedAt = messages[0]?.created_at;
+      if (!oldestCreatedAt) return;
+
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('id, user_id, role, content, persona, created_at')
+        .eq('user_id', user.id)
+        .lt('created_at', oldestCreatedAt)
+        .order('created_at', { ascending: false })
+        .limit(PAGE_SIZE + 1);
+
+      if (!error && data) {
+        const rows = data as ChatMessage[];
+        setHasOlderMessages(rows.length > PAGE_SIZE);
+        const olderBatch = rows.slice(0, PAGE_SIZE).reverse();
+        if (olderBatch.length > 0) {
+          suppressAutoScrollRef.current = true;
+          setMessages((prev) => [...olderBatch, ...prev]);
+        }
+      }
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [loadingOlder, hasOlderMessages, messages, supabase]);
 
   const saveMessage = useCallback(
     async (role: 'user' | 'assistant', content: string) => {
@@ -535,7 +581,20 @@ export default function ChatPage() {
               </div>
             </div>
           ) : (
-            messages.map((msg) => {
+            <>
+              {hasOlderMessages && (
+                <div className="flex justify-center pb-2">
+                  <button
+                    type="button"
+                    onClick={loadOlderMessages}
+                    disabled={loadingOlder}
+                    className="rounded-full border border-zinc-800 bg-zinc-900/80 px-3.5 py-1 text-[11px] font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50 transition"
+                  >
+                    {loadingOlder ? 'Loading earlier messages...' : 'Load earlier messages'}
+                  </button>
+                </div>
+              )}
+              {messages.map((msg) => {
               const isUser = msg.role === 'user';
               return (
                 <div
@@ -591,7 +650,8 @@ export default function ChatPage() {
                   </div>
                 </div>
               );
-            })
+            })}
+            </>
           )}
 
           {loading && streamingReply && (

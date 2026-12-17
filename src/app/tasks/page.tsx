@@ -479,6 +479,9 @@ export default function TasksPage() {
     const targetDate = date || plannerDateRef.current;
     try {
       const uid = currentUser.id;
+      const lookback = new Date();
+      lookback.setDate(lookback.getDate() - 90);
+      const scheduleLookbackStr = `${lookback.getFullYear()}-${String(lookback.getMonth() + 1).padStart(2, '0')}-${String(lookback.getDate()).padStart(2, '0')}`;
 
       const [profRes, allScheduleRes] = await Promise.all([
         supabase
@@ -490,6 +493,7 @@ export default function TasksPage() {
           .from('daily_schedule_items')
           .select('id, user_id, task_id, date, start_time, end_time, duration_minutes, session_type, title, difficulty, is_completed, is_locked, actual_duration_minutes, sort_order, notes, created_at, updated_at')
           .eq('user_id', uid)
+          .gte('date', scheduleLookbackStr)
           .order('date', { ascending: true })
           .order('sort_order', { ascending: true })
           .order('start_time', { ascending: true }),

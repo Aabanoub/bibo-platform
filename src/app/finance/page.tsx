@@ -109,6 +109,7 @@ export default function FinancePage() {
   const [filterDateTo, setFilterDateTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearchQuery = useDebounce(searchQuery, 200);
+  const [visibleCount, setVisibleCount] = useState(40);
 
   // Receipt Scanner Modal
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -567,6 +568,10 @@ export default function FinancePage() {
       return true;
     });
   }, [transactions, debouncedSearchQuery, filterType, filterCategory, filterDateFrom, filterDateTo]);
+
+  useEffect(() => {
+    setVisibleCount(40);
+  }, [debouncedSearchQuery, filterType, filterCategory, filterDateFrom, filterDateTo]);
 
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1070,7 +1075,7 @@ export default function FinancePage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-800/80">
-              {filtered.map((t) => {
+              {filtered.slice(0, visibleCount).map((t) => {
                 const isIncome = t.type === 'income';
                 return (
                   <div
@@ -1145,6 +1150,17 @@ export default function FinancePage() {
                   </div>
                 );
               })}
+              {filtered.length > visibleCount && (
+                <div className="p-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => prev + 40)}
+                    className="px-4 py-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-300 transition"
+                  >
+                    Show more ({filtered.length - visibleCount} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
