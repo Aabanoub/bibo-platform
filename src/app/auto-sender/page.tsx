@@ -42,9 +42,9 @@ export default function AutoSenderPage() {
   const [agentPlatform, setAgentPlatform] = useState<string>('');
 
   const [message, setMessage] = useState('');
-  const [count, setCount] = useState(10);
-  const [delayBetween, setDelayBetween] = useState(0.5);
-  const [countdown, setCountdown] = useState(5);
+  const [count, setCount] = useState('10');
+  const [delayBetween, setDelayBetween] = useState('0.5');
+  const [countdown, setCountdown] = useState('5');
 
   const [isRunning, setIsRunning] = useState(false);
   const [statusText, setStatusText] = useState('Ready');
@@ -158,15 +158,27 @@ export default function AutoSenderPage() {
       return;
     }
 
+    const safeCount = Math.max(1, Math.min(1000, Math.round(Number(count) || 10)));
+    const rawDelay = Number(delayBetween);
+    const safeDelay = Math.max(
+      0.001,
+      Math.min(60, Number.isFinite(rawDelay) && rawDelay > 0 ? rawDelay : 0.5)
+    );
+    const safeCountdown = Math.max(1, Math.min(60, Math.round(Number(countdown) || 5)));
+
+    setCount(String(safeCount));
+    setDelayBetween(String(safeDelay));
+    setCountdown(String(safeCountdown));
+
     try {
       const res = await fetch(`${AGENT_BASE_URL}/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message,
-          count,
-          delay_between: delayBetween,
-          countdown,
+          count: safeCount,
+          delay_between: safeDelay,
+          countdown: safeCountdown,
         }),
       });
 
@@ -178,7 +190,7 @@ export default function AutoSenderPage() {
 
       setIsRunning(true);
       setProgress(0);
-      setTotal(count);
+      setTotal(safeCount);
       setStatusText('Preparing...');
       startPolling();
     } catch {
@@ -350,8 +362,12 @@ export default function AutoSenderPage() {
                 type="number"
                 min={1}
                 max={1000}
+                step={1}
                 value={count}
-                onChange={(e) => setCount(Math.max(1, Math.min(1000, Number(e.target.value) || 1)))}
+                onChange={(e) => setCount(e.target.value)}
+                onBlur={() =>
+                  setCount(String(Math.max(1, Math.min(1000, Math.round(Number(count) || 10)))))
+                }
                 disabled={isRunning}
                 className="input"
               />
@@ -366,9 +382,15 @@ export default function AutoSenderPage() {
                 type="number"
                 min={0.001}
                 max={60}
-                step={0.01}
+                step="any"
                 value={delayBetween}
-                onChange={(e) => setDelayBetween(Math.max(0.001, Number(e.target.value) || 0.5))}
+                onChange={(e) => setDelayBetween(e.target.value)}
+                onBlur={() => {
+                  const n = Number(delayBetween);
+                  setDelayBetween(
+                    String(Math.max(0.001, Math.min(60, Number.isFinite(n) && n > 0 ? n : 0.5)))
+                  );
+                }}
                 disabled={isRunning}
                 className="input"
               />
@@ -383,8 +405,12 @@ export default function AutoSenderPage() {
                 type="number"
                 min={1}
                 max={60}
+                step={1}
                 value={countdown}
-                onChange={(e) => setCountdown(Math.max(1, Math.min(60, Number(e.target.value) || 5)))}
+                onChange={(e) => setCountdown(e.target.value)}
+                onBlur={() =>
+                  setCountdown(String(Math.max(1, Math.min(60, Math.round(Number(countdown) || 5)))))
+                }
                 disabled={isRunning}
                 className="input"
               />
