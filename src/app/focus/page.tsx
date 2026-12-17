@@ -29,6 +29,10 @@ import {
   RotateCcw as ResetIcon,
 } from 'lucide-react';
 
+// ---------------------------------------------------------------------------
+// Types & Default Pomodoro Durations
+// ---------------------------------------------------------------------------
+
 type Mode = 'focus' | 'shortBreak' | 'longBreak';
 
 interface Durations {
@@ -46,11 +50,20 @@ const DEFAULT_DURATIONS: Durations = {
 // ---------------------------------------------------------------------------
 // Web Audio API Synthesizer (Chime & Ambient Noise Generator)
 // ---------------------------------------------------------------------------
+
+/**
+ * Synthesizes session chimes and continuous procedural ambient noise (pink-noise
+ * rain or white noise) using the browser Web Audio API without external audio files.
+ */
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseNode: AudioNode | null = null;
   private gainNode: GainNode | null = null;
 
+  /**
+   * Lazily initializes the `AudioContext` and resumes it if browser autoplay
+   * policies left it suspended.
+   */
   private initCtx() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -63,7 +76,10 @@ class SoundEngine {
     }
   }
 
-  // Play pleasant completion chime
+  /**
+   * Plays a gentle sine-wave harmonic chime (`C5` -> `G5`) with an exponential
+   * gain decay envelope.
+   */
   playChime() {
     try {
       this.initCtx();
@@ -92,7 +108,10 @@ class SoundEngine {
     }
   }
 
-  // Generate continuous calming pink/rain noise
+  /**
+   * Generates a 2-second looping audio buffer of Paul Kellet's pink-noise
+   * approximation (`'rain'`) or flat `'white'` noise at low ambient gain.
+   */
   startAmbient(type: 'rain' | 'white' = 'rain') {
     try {
       this.initCtx();
@@ -139,6 +158,9 @@ class SoundEngine {
     }
   }
 
+  /**
+   * Stops and disconnects any active ambient noise buffer and gain node.
+   */
   stopAmbient() {
     try {
       if (this.noiseNode) {
@@ -156,6 +178,14 @@ class SoundEngine {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Focus Mode Page
+// ---------------------------------------------------------------------------
+
+/**
+ * Pomodoro deep-work timer page featuring customizable focus/break durations,
+ * procedural rain ambient audio, fullscreen mode, and live-synced active tasks.
+ */
 export default function FocusPage() {
   const supabase = createClient();
   const soundEngineRef = useRef<SoundEngine | null>(null);
@@ -212,7 +242,14 @@ export default function FocusPage() {
     };
   }, []);
 
-  // Load active tasks
+  // -------------------------------------------------------------------------
+  // Task Loading & Realtime Synchronization
+  // -------------------------------------------------------------------------
+
+  /**
+   * Loads all unfinished tasks (`status !== 'done'`) ordered by priority and
+   * defaults `selectedTaskId` to the highest-priority task if none is chosen.
+   */
   const loadTasks = useCallback(async () => {
     const {
       data: { user },
@@ -242,6 +279,10 @@ export default function FocusPage() {
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
+    /**
+     * Subscribes to `postgres_changes` on the user's `tasks` table so tasks
+     * added or completed in other tabs stay synchronized in the selector.
+     */
     async function setupRealtime() {
       const {
         data: { user },
@@ -267,6 +308,9 @@ export default function FocusPage() {
 
   // Tab visibility re-sync
   useEffect(() => {
+    /**
+     * Reloads active tasks when the user switches back to this browser tab.
+     */
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         loadTasks();
@@ -311,6 +355,15 @@ export default function FocusPage() {
     }
   }, [soundEnabled, isRunning, mode]);
 
+  // -------------------------------------------------------------------------
+  // Timer Controls, Duration Settings & Task Completion
+  // -------------------------------------------------------------------------
+
+  /**
+   * Stops the active timer, plays the appropriate completion alarm, increments
+   * `completedSessions` after focus blocks, and transitions to the next mode
+   * (every 4th focus session schedules a `longBreak`).
+   */
   const handleSessionComplete = () => {
     setIsRunning(false);
 
@@ -327,26 +380,44 @@ export default function FocusPage() {
     }
   };
 
+  /**
+   * Pauses the timer and switches directly to the chosen Pomodoro `Mode`,
+   * resetting `timeLeft` to that mode's configured duration.
+   */
   const switchMode = (newMode: Mode) => {
     setMode(newMode);
     setIsRunning(false);
     setTimeLeft(durations[newMode]);
   };
 
+  /**
+   * Toggles the countdown timer between running and paused states.
+   */
   const toggleTimer = () => {
     setIsRunning((prev) => !prev);
   };
 
+  /**
+   * Pauses the countdown and resets `timeLeft` to the active mode's duration.
+   */
   const resetTimer = () => {
     setIsRunning(false);
     setTimeLeft(durations[mode]);
   };
 
+  /**
+   * Resets the current timer and immediately advances through
+   * `handleSessionComplete` to the next Pomodoro phase.
+   */
   const skipTimer = () => {
     resetTimer();
     handleSessionComplete();
   };
 
+  /**
+   * Syncs temporary modal inputs with current durations (in minutes) and opens
+   * the duration customization modal.
+   */
   const openSettings = () => {
     setTempFocusMins(Math.round(durations.focus / 60));
     setTempShortBreakMins(Math.round(durations.shortBreak / 60));
@@ -354,6 +425,10 @@ export default function FocusPage() {
     setSettingsOpen(true);
   };
 
+  /**
+   * Clamps custom minute inputs, saves the updated `Durations` to state and
+   * `localStorage`, updates `timeLeft` if paused, and closes the modal.
+   */
   const saveSettings = () => {
     const focusSec = Math.max(1, Math.min(180, Number(tempFocusMins) || 25)) * 60;
     const shortSec = Math.max(1, Math.min(60, Number(tempShortBreakMins) || 5)) * 60;
@@ -376,12 +451,19 @@ export default function FocusPage() {
     setSettingsOpen(false);
   };
 
+  /**
+   * Resets the settings modal inputs back to standard 25/5/15 Pomodoro lengths.
+   */
   const resetToDefaultDurations = () => {
     setTempFocusMins(25);
     setTempShortBreakMins(5);
     setTempLongBreakMins(15);
   };
 
+  /**
+   * Marks the currently selected task as `'done'` in Supabase and removes it
+   * from the local active task dropdown.
+   */
   const markTaskDone = async () => {
     if (!selectedTaskId) return;
 
@@ -394,6 +476,9 @@ export default function FocusPage() {
     setSelectedTaskId(tasks.find((t) => t.id !== selectedTaskId)?.id || '');
   };
 
+  /**
+   * Toggles document-level browser fullscreen mode and updates `isFullscreen`.
+   */
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});

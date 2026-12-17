@@ -16,6 +16,20 @@ interface VoiceNoteResult {
   }[];
 }
 
+/**
+ * Handles `POST /api/ai/voice-note` to turn a spoken transcript into structured Markdown notes and tasks.
+ *
+ * Authenticates the user, validates the incoming `transcript` (truncated to 6,000 chars),
+ * prompts the AI for a title, up to 6 tags, formatted Markdown content, and up to 8 sanitized
+ * actionable tasks (clamping duration between 15 and 120 minutes).
+ *
+ * Side effects:
+ * - Verifies the user session via Supabase Auth.
+ * - Calls `generateStructuredJson` (AI LLM).
+ *
+ * @param req - Next.js request with JSON body `{ transcript: string }`.
+ * @returns JSON `{ title, tags, markdown_content, extracted_tasks }`, or a `400`/`401`/`500` error payload.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

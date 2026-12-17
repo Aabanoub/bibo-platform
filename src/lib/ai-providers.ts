@@ -46,11 +46,29 @@ export interface AgentToolLoopResult {
 // ---------------------------------------------------------------------------
 const modelCooldownUntil = new Map<string, number>();
 
+/**
+ * Checks whether a specific `(provider, model)` pair is temporarily cooled down
+ * due to a recent rate-limit (`429`) or transient server failure.
+ *
+ * @param provider - AI provider identifier.
+ * @param model - Model name within that provider.
+ * @param now - Current epoch timestamp in milliseconds (defaults to `Date.now()`).
+ * @returns True if the model is still within its cooldown window.
+ */
 export function isModelOnCooldown(provider: ProviderId, model: string, now = Date.now()): boolean {
   const until = modelCooldownUntil.get(`${provider}:${model}`) ?? 0;
   return now < until;
 }
 
+/**
+ * Places a `(provider, model)` pair on temporary cooldown in the warm lambda cache
+ * so subsequent requests skip straight to healthy fallback models/providers.
+ *
+ * @param provider - AI provider identifier.
+ * @param model - Model name to temporarily bypass.
+ * @param durationMs - Cooldown duration in milliseconds (defaults to 60,000 ms).
+ * @param now - Current epoch timestamp in milliseconds (defaults to `Date.now()`).
+ */
 export function markModelCooldown(
   provider: ProviderId,
   model: string,
@@ -60,10 +78,18 @@ export function markModelCooldown(
   modelCooldownUntil.set(`${provider}:${model}`, now + durationMs);
 }
 
+/**
+ * Clears all active model cooldown entries (intended for unit test isolation).
+ */
 export function clearCooldownsForTest(): void {
   modelCooldownUntil.clear();
 }
 
+/**
+ * Resolves the Google Gemini API key from any of the supported environment variable aliases.
+ *
+ * @returns Gemini API key string if configured, otherwise `undefined`.
+ */
 export function getGeminiApiKey(): string | undefined {
   return (
     process.env.GEMINI_API_KEY ||
@@ -72,6 +98,11 @@ export function getGeminiApiKey(): string | undefined {
   );
 }
 
+/**
+ * Reads API keys for all four supported zero-cost AI providers from environment variables.
+ *
+ * @returns Object mapping each `ProviderId` to its configured API key (or `undefined`).
+ */
 export function getProviderKeys() {
   return {
     groq: process.env.GROQ_API_KEY,
@@ -81,6 +112,12 @@ export function getProviderKeys() {
   };
 }
 
+/**
+ * Returns the prioritized fallback chain of AI providers tailored to a routing strategy.
+ *
+ * @param strategy - Routing preference: `'speed'`, `'reasoning'`, or `'long-context'`.
+ * @returns Ordered array of `ProviderId`s to try from first to last.
+ */
 export function getProviderOrder(strategy: RouteStrategy = 'speed'): ProviderId[] {
   if (strategy === 'long-context') {
     return ['gemini', 'groq', 'openrouter', 'cerebras'];
@@ -91,6 +128,13 @@ export function getProviderOrder(strategy: RouteStrategy = 'speed'): ProviderId[
   return ['groq', 'cerebras', 'gemini', 'openrouter'];
 }
 
+/**
+ * Lists the ordered fallback models to try for a given AI provider,
+ * deduplicating any optional `GEMINI_MODEL` environment override.
+ *
+ * @param provider - Target AI provider identifier.
+ * @returns Array of model identifiers in descending preference order.
+ */
 export function getCandidateModels(provider: ProviderId): string[] {
   if (provider === 'groq') {
     return ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'];
@@ -125,6 +169,14 @@ const OPENAI_COMPAT_URLS: Record<'groq' | 'cerebras' | 'openrouter', string> = {
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
 };
 
+/**
+ * Builds HTTP headers for OpenAI-compatible chat completion providers,
+ * adding required OpenRouter attribution headers when targeting OpenRouter.
+ *
+ * @param provider - OpenAI-compatible provider (`'groq' | 'cerebras' | 'openrouter'`).
+ * @param apiKey - Bearer API key for the selected provider.
+ * @returns Key-value map of HTTP request headers.
+ */
 function buildOpenAiHeaders(provider: 'groq' | 'cerebras' | 'openrouter', apiKey: string) {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${apiKey}`,
@@ -137,6 +189,12 @@ function buildOpenAiHeaders(provider: 'groq' | 'cerebras' | 'openrouter', apiKey
   return headers;
 }
 
+/**
+ * Maps a JSON Schema primitive type string to the `@google/genai` `Type` enum.
+ *
+ * @param t - JSON Schema property type.
+ * @returns Corresponding Gemini `Type` enum member.
+ */
 function toGeminiType(t: AgentJsonSchemaProperty['type']): Type {
   switch (t) {
     case 'number':
@@ -154,6 +212,13 @@ function toGeminiType(t: AgentJsonSchemaProperty['type']): Type {
   }
 }
 
+/**
+ * Recursively converts a generic `AgentJsonSchemaProperty` definition (including nested
+ * array items and object properties) into a `@google/genai` `Schema`.
+ *
+ * @param prop - Tool parameter property schema in JSON Schema format.
+ * @returns Equivalent Gemini `Schema` object.
+ */
 export function convertPropertyToGeminiSchema(prop: AgentJsonSchemaProperty): Schema {
   const schema: Schema = {
     type: toGeminiType(prop.type),
@@ -165,31 +230,73 @@ export function convertPropertyToGeminiSchema(prop: AgentJsonSchemaProperty): Sc
   }
   if (prop.type === 'object' && prop.properties) {
     schema.properties = Object.fromEntries(
-      Object.entries(prop.properties).map(([k, v]) => [k, convertPropertyToGeminiSchema(v)])
+      Object.entries(prop.properties).map(
+        /**
+         * Recursively converts an object property's schema entry to Gemini format.
+         * @param entry - `[propertyName, propertySchema]` pair.
+         * @returns `[propertyName, convertedGeminiSchema]` pair.
+         */
+        ([k, v]) => [k, convertPropertyToGeminiSchema(v)]
+      )
     );
     if (prop.required?.length) schema.required = prop.required;
   }
   return schema;
 }
 
+/**
+ * Converts provider-agnostic `AgentToolSpec` definitions into Gemini `FunctionDeclaration[]`
+ * so the same tool registry works across both OpenAI-compatible and Gemini SDK endpoints.
+ *
+ * @param tools - List of agent tool specifications.
+ * @returns Array of Gemini `FunctionDeclaration` objects.
+ */
 export function convertToolsToGeminiDeclarations(tools: AgentToolSpec[]): FunctionDeclaration[] {
-  return tools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    parameters: {
-      type: Type.OBJECT,
-      properties: Object.fromEntries(
-        Object.entries(t.parameters.properties).map(([k, v]) => [k, convertPropertyToGeminiSchema(v)])
-      ),
-      ...(t.parameters.required?.length ? { required: t.parameters.required } : {}),
-    },
-  }));
+  return tools.map(
+    /**
+     * Transforms a single `AgentToolSpec` into a Gemini `FunctionDeclaration`.
+     * @param t - Provider-agnostic tool specification.
+     * @returns Gemini function declaration with converted parameter schema.
+     */
+    (t) => ({
+      name: t.name,
+      description: t.description,
+      parameters: {
+        type: Type.OBJECT,
+        properties: Object.fromEntries(
+          Object.entries(t.parameters.properties).map(
+            /**
+             * Converts a top-level tool parameter property into a Gemini `Schema`.
+             * @param entry - `[paramName, paramSchema]` tuple.
+             * @returns `[paramName, geminiSchema]` tuple.
+             */
+            ([k, v]) => [k, convertPropertyToGeminiSchema(v)]
+          )
+        ),
+        ...(t.parameters.required?.length ? { required: t.parameters.required } : {}),
+      },
+    })
+  );
 }
 
+/**
+ * Determines whether an HTTP status code warrants cooling down the failing model
+ * (rate limits, payment/quota caps, or upstream gateway unavailability).
+ *
+ * @param status - HTTP response status code.
+ * @returns True for `429`, `502`, `503`, or `402`.
+ */
 function shouldCooldownStatus(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 402;
 }
 
+/**
+ * Inspects a thrown error message for rate-limit, quota exhaustion, or temporary
+ * overload indicators that should trigger a model cooldown.
+ *
+ * @param err - Caught error or rejection value.
+ * @returns True if the error indicates transient quota/rate-limit pressure.
+ */
 function isCooldownError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
   return (
@@ -204,6 +311,16 @@ function isCooldownError(err: unknown): boolean {
 // ---------------------------------------------------------------------------
 // 1. Structured JSON Generator ($0 4-Provider Chain)
 // ---------------------------------------------------------------------------
+
+/**
+ * Generates and parses a strictly JSON-formatted response by cascading across configured
+ * providers and candidate models until one returns valid JSON.
+ *
+ * @param systemPrompt - System instructions guiding schema and tone.
+ * @param userPrompt - User prompt payload.
+ * @param options - Optional temperature, max token limit, and routing strategy.
+ * @returns Promise resolving to the parsed JSON object typed as `T`.
+ */
 export async function generateStructuredJson<T = any>(
   systemPrompt: string,
   userPrompt: string,
@@ -218,6 +335,7 @@ export async function generateStructuredJson<T = any>(
 
   let lastErr: unknown = null;
 
+  // Walk providers in strategy order, then candidate models within each provider, skipping cooled-down models
   for (const provider of getProviderOrder(strategy)) {
     const apiKey = keys[provider];
     if (!apiKey) continue;
@@ -238,12 +356,25 @@ export async function generateStructuredJson<T = any>(
                 temperature,
               },
             }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`Timeout on Gemini model ${model}`)), 15_000)
+            new Promise<never>(
+              /**
+               * Rejects the race if Gemini does not respond within 15 seconds so fallback can proceed.
+               * @param _ - Unused resolve callback.
+               * @param reject - Promise rejection callback.
+               */
+              (_, reject) =>
+                setTimeout(
+                  /**
+                   * Fires the timeout rejection for a stalled Gemini JSON call.
+                   */
+                  () => reject(new Error(`Timeout on Gemini model ${model}`)),
+                  15_000
+                )
             ),
           ]);
           const text = response.text?.trim();
           if (text) {
+            // Strip optional markdown code fences in case a model wraps JSON despite responseMimeType
             const cleaned = text.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
             return JSON.parse(cleaned) as T;
           }
@@ -288,6 +419,16 @@ export async function generateStructuredJson<T = any>(
 // ---------------------------------------------------------------------------
 // 2. Plain Text Generator (shared by daily-summary, lib/ai.ts, etc.)
 // ---------------------------------------------------------------------------
+
+/**
+ * Generates a plain-text completion across the 4-provider fallback chain,
+ * returning both the generated text and the winning `(provider, model)` metadata.
+ *
+ * @param systemPrompt - System prompt instructions (can be empty).
+ * @param userPrompt - User prompt content.
+ * @param options - Optional temperature, max tokens, and routing strategy.
+ * @returns Promise resolving to `{ text, provider, model }`.
+ */
 export async function generatePlainText(
   systemPrompt: string,
   userPrompt: string,
@@ -321,8 +462,20 @@ export async function generatePlainText(
                 temperature,
               },
             }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`Timeout on Gemini ${model}`)), 15_000)
+            new Promise<never>(
+              /**
+               * Rejects the race if Gemini plain-text generation exceeds 15 seconds.
+               * @param _ - Unused resolve callback.
+               * @param reject - Promise rejection callback.
+               */
+              (_, reject) =>
+                setTimeout(
+                  /**
+                   * Fires the timeout error for a stalled Gemini text call.
+                   */
+                  () => reject(new Error(`Timeout on Gemini ${model}`)),
+                  15_000
+                )
             ),
           ]);
           const text = response.text?.trim();
@@ -362,6 +515,20 @@ export async function generatePlainText(
 // ---------------------------------------------------------------------------
 // 3. Multi-Step Native Tool Calling ReAct Loop ($0 across 4 Providers)
 // ---------------------------------------------------------------------------
+/**
+ * Runs a multi-step ReAct tool-calling loop against OpenAI-compatible providers
+ * (Groq, Cerebras, or OpenRouter), supporting both streaming SSE deltas and standard JSON responses.
+ *
+ * @param provider - OpenAI-compatible provider ID.
+ * @param apiKey - Provider API key.
+ * @param model - Model identifier to invoke.
+ * @param systemPrompt - System instructions for the agent.
+ * @param messages - Prior conversation turns (`user` and `assistant`).
+ * @param tools - Available tool specifications.
+ * @param executeTool - Callback that runs a requested tool and returns its output payload.
+ * @param options - Loop configuration (`maxSteps`, `temperature`, optional `onStatus` and `onDelta` callbacks).
+ * @returns Promise resolving to `{ reply, provider, model, toolSteps }`, or `null` if the model failed or returned empty content.
+ */
 async function runOpenAiCompatToolLoop(
   provider: 'groq' | 'cerebras' | 'openrouter',
   apiKey: string,
@@ -377,28 +544,48 @@ async function runOpenAiCompatToolLoop(
     onDelta?: (delta: string) => void;
   }
 ): Promise<AgentToolLoopResult | null> {
-  const openAiTools = tools.map((t) => ({
-    type: 'function' as const,
-    function: {
-      name: t.name,
-      description: t.description,
-      parameters: t.parameters,
-    },
-  }));
+  const openAiTools = tools.map(
+    /**
+     * Converts an internal `AgentToolSpec` into the OpenAI `tools` function-calling schema.
+     * @param t - Internal tool spec.
+     * @returns OpenAI-formatted tool descriptor.
+     */
+    (t) => ({
+      type: 'function' as const,
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      },
+    })
+  );
 
   const convMessages: any[] = [
     { role: 'system', content: systemPrompt },
-    ...messages.map((m) => ({
-      role: m.role === 'assistant' ? 'assistant' : 'user',
-      content: m.content,
-    })),
+    ...messages.map(
+      /**
+       * Normalizes conversation history turns to OpenAI `user` / `assistant` roles.
+       * @param m - Chat turn message.
+       * @returns OpenAI message object.
+       */
+      (m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: m.content,
+      })
+    ),
   ];
 
   let toolSteps = 0;
 
   for (let step = 0; step < options.maxSteps; step++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18_000);
+    const timer = setTimeout(
+      /**
+       * Aborts stalled OpenAI-compatible HTTP requests after 18 seconds so the fallback chain can continue.
+       */
+      () => controller.abort(),
+      18_000
+    );
 
     const shouldStream = Boolean(options.onDelta);
     let res: Response;
@@ -434,6 +621,7 @@ async function runOpenAiCompatToolLoop(
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let sseBuffer = '';
+      // Accumulate chunked tool-call deltas keyed by their stream index
       const toolCallMap = new Map<
         number,
         { id: string; type: 'function'; function: { name: string; arguments: string } }
@@ -483,8 +671,23 @@ async function runOpenAiCompatToolLoop(
       }
 
       toolCalls = Array.from(toolCallMap.entries())
-        .sort((a, b) => a[0] - b[0])
-        .map(([, v]) => v);
+        .sort(
+          /**
+           * Reassembles streamed tool calls in ascending index order.
+           * @param a - First `[index, toolCall]` entry.
+           * @param b - Second `[index, toolCall]` entry.
+           * @returns Index difference.
+           */
+          (a, b) => a[0] - b[0]
+        )
+        .map(
+          /**
+           * Extracts the assembled tool-call object from its `[index, toolCall]` tuple.
+           * @param entry - Sorted map entry.
+           * @returns Complete tool-call descriptor.
+           */
+          ([, v]) => v
+        );
     } else {
       const data = await res.json();
       const msg = data.choices?.[0]?.message;
@@ -536,6 +739,20 @@ async function runOpenAiCompatToolLoop(
   return null;
 }
 
+/**
+ * Runs a multi-step ReAct tool-calling loop using the `@google/genai` SDK,
+ * merging consecutive same-role messages (required by Gemini's turn alternation rules)
+ * and supporting both streaming (`generateContentStream`) and unary (`generateContent`) modes.
+ *
+ * @param apiKey - Google Gemini API key.
+ * @param model - Gemini model ID.
+ * @param systemPrompt - System instruction text.
+ * @param messages - Prior user/assistant messages.
+ * @param tools - Tool specifications converted to Gemini `FunctionDeclaration`s.
+ * @param executeTool - Callback that executes a tool call and returns its result.
+ * @param options - Loop configuration (`maxSteps`, `temperature`, optional `onStatus` and `onDelta` callbacks).
+ * @returns Promise resolving to `{ reply, provider: 'gemini', model, toolSteps }`, or `null` if empty/exhausted.
+ */
 async function runGeminiToolLoop(
   apiKey: string,
   model: string,
@@ -553,6 +770,7 @@ async function runGeminiToolLoop(
   const ai = new GoogleGenAI({ apiKey });
   const functionDeclarations = convertToolsToGeminiDeclarations(tools);
 
+  // Merge adjacent turns with the same role because Gemini requires strict user/model alternation
   const contents: Content[] = [];
   for (const m of messages) {
     const role = m.role === 'assistant' ? 'model' : 'user';
@@ -582,8 +800,20 @@ async function runGeminiToolLoop(
             temperature: options.temperature,
           },
         }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout on Gemini ${model}`)), 16_000)
+        new Promise<never>(
+          /**
+           * Rejects the stream setup if Gemini fails to open a response within 16 seconds.
+           * @param _ - Unused resolve callback.
+           * @param reject - Promise rejection callback.
+           */
+          (_, reject) =>
+            setTimeout(
+              /**
+               * Fires the timeout error for a stalled Gemini streaming tool loop.
+               */
+              () => reject(new Error(`Timeout on Gemini ${model}`)),
+              16_000
+            )
         ),
       ]);
 
@@ -602,7 +832,17 @@ async function runGeminiToolLoop(
       }
       calls = collectedCalls.length > 0 ? collectedCalls : undefined;
       if (calls && modelContent) {
-        modelContent = { role: 'model', parts: calls.map((c) => ({ functionCall: c })) };
+        modelContent = {
+          role: 'model',
+          parts: calls.map(
+            /**
+             * Wraps a Gemini function call object into a `Part` for conversation replay.
+             * @param c - Gemini function call descriptor.
+             * @returns `Part` containing `functionCall`.
+             */
+            (c) => ({ functionCall: c })
+          ),
+        };
       }
     } else {
       const response = await Promise.race([
@@ -615,8 +855,20 @@ async function runGeminiToolLoop(
             temperature: options.temperature,
           },
         }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout on Gemini ${model}`)), 16_000)
+        new Promise<never>(
+          /**
+           * Rejects unary Gemini tool-loop generation if it stalls past 16 seconds.
+           * @param _ - Unused resolve callback.
+           * @param reject - Promise rejection callback.
+           */
+          (_, reject) =>
+            setTimeout(
+              /**
+               * Fires the timeout error for a stalled unary Gemini tool call.
+               */
+              () => reject(new Error(`Timeout on Gemini ${model}`)),
+              16_000
+            )
         ),
       ]);
       calls = response.functionCalls;
@@ -633,7 +885,14 @@ async function runGeminiToolLoop(
     } else {
       contents.push({
         role: 'model',
-        parts: calls.map((c) => ({ functionCall: c })),
+        parts: calls.map(
+          /**
+           * Wraps each raw Gemini function call into a `functionCall` part when candidate content is missing.
+           * @param c - Gemini function call object.
+           * @returns `Part` containing `functionCall`.
+           */
+          (c) => ({ functionCall: c })
+        ),
       });
     }
 
@@ -662,6 +921,17 @@ async function runGeminiToolLoop(
   return null;
 }
 
+/**
+ * Orchestrates multi-step tool-calling agent execution across all configured AI providers
+ * and candidate models, automatically falling back on errors, empty responses, or rate limits.
+ *
+ * @param systemPrompt - Agent system prompt.
+ * @param messages - Conversation history turns.
+ * @param tools - Tool definitions exposed to the model.
+ * @param executeTool - Host tool executor function.
+ * @param options - Optional routing strategy, step cap, temperature, and progress callbacks.
+ * @returns Promise resolving to the first successful `AgentToolLoopResult`, or `null` if all providers fail.
+ */
 export async function runAgentWithTools(
   systemPrompt: string,
   messages: ChatTurnMessage[],
@@ -725,6 +995,14 @@ export async function runAgentWithTools(
 // ---------------------------------------------------------------------------
 // 4. Free Live Web Search (Gemini Google Search Grounding + DuckDuckGo fallback)
 // ---------------------------------------------------------------------------
+
+/**
+ * Performs a zero-cost live web search using Gemini Google Search grounding first,
+ * falling back to the DuckDuckGo Instant Answer JSON API if Gemini is unavailable or fails.
+ *
+ * @param query - Search query string.
+ * @returns Promise resolving to a factual summary, up to 5 source links, and the engine used.
+ */
 export async function freeWebSearch(query: string): Promise<{
   summary: string;
   sources: { title: string; url: string }[];
@@ -752,19 +1030,45 @@ export async function freeWebSearch(query: string): Promise<{
               temperature: 0.2,
             },
           }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Web search timeout')), 12_000)
+          new Promise<never>(
+            /**
+             * Rejects the search race if Gemini grounding takes longer than 12 seconds.
+             * @param _ - Unused resolve callback.
+             * @param reject - Promise rejection callback.
+             */
+            (_, reject) =>
+              setTimeout(
+                /**
+                 * Fires the timeout error for a stalled Gemini web search request.
+                 */
+                () => reject(new Error('Web search timeout')),
+                12_000
+              )
           ),
         ]);
 
         const text = res.text?.trim();
         const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
         const sources = chunks
-          .map((c: any) => ({
-            title: c.web?.title || 'Source',
-            url: c.web?.uri || '',
-          }))
-          .filter((s: any) => s.url)
+          .map(
+            /**
+             * Extracts `{ title, url }` metadata from a Gemini grounding chunk.
+             * @param c - Raw grounding chunk object.
+             * @returns Normalized source descriptor.
+             */
+            (c: any) => ({
+              title: c.web?.title || 'Source',
+              url: c.web?.uri || '',
+            })
+          )
+          .filter(
+            /**
+             * Filters out grounding chunks that lack a valid source URL.
+             * @param s - Normalized source descriptor.
+             * @returns True if `s.url` is non-empty.
+             */
+            (s: any) => s.url
+          )
           .slice(0, 5);
 
         if (text) {
@@ -786,7 +1090,14 @@ export async function freeWebSearch(query: string): Promise<{
       const abstract = ddg.AbstractText || ddg.Answer || '';
       const related = Array.isArray(ddg.RelatedTopics)
         ? ddg.RelatedTopics.slice(0, 4)
-            .map((r: any) => r?.Text || r?.Topics?.[0]?.Text)
+            .map(
+              /**
+               * Extracts the descriptive text from a DuckDuckGo related topic or nested topic group.
+               * @param r - Raw DuckDuckGo `RelatedTopics` entry.
+               * @returns Topic summary text or `undefined`.
+               */
+              (r: any) => r?.Text || r?.Topics?.[0]?.Text
+            )
             .filter(Boolean)
             .join('\n- ')
         : '';
@@ -812,6 +1123,15 @@ export async function freeWebSearch(query: string): Promise<{
 // ---------------------------------------------------------------------------
 // 5. Normalized 768-dim Embeddings (pgvector Second Brain RAG)
 // ---------------------------------------------------------------------------
+
+/**
+ * Generates an L2-normalized 768-dimensional embedding vector for a note or search query
+ * using `gemini-embedding-001` so pgvector cosine similarity queries stay accurate.
+ *
+ * @param text - Input text to embed (truncated to 8,000 characters).
+ * @param taskType - Gemini embedding task hint (`'RETRIEVAL_DOCUMENT'` or `'RETRIEVAL_QUERY'`).
+ * @returns Promise resolving to a unit-length 768-element number array, or `null` on error/missing key.
+ */
 export async function generateTextEmbedding768(
   text: string,
   taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' = 'RETRIEVAL_DOCUMENT'
@@ -842,12 +1162,20 @@ export async function generateTextEmbedding768(
     const values = data?.embedding?.values;
     if (!Array.isArray(values) || values.length !== 768) return null;
 
+    // L2-normalize the vector (||v|| = 1) because Matryoshka/truncated 768-d embeddings are not unit-length by default
     let normSq = 0;
     for (const v of values) normSq += v * v;
     const norm = Math.sqrt(normSq);
     if (!Number.isFinite(norm) || norm === 0) return null;
 
-    return values.map((v: number) => Number((v / norm).toFixed(6)));
+    return values.map(
+      /**
+       * Divides a single embedding component by the L2 norm and rounds to 6 decimal places.
+       * @param v - Raw embedding dimension value.
+       * @returns Normalized coordinate value.
+       */
+      (v: number) => Number((v / norm).toFixed(6))
+    );
   } catch {
     return null;
   }

@@ -9,6 +9,11 @@ interface VoiceRecorderButtonProps {
   className?: string;
 }
 
+/**
+ * Reusable microphone button that records browser audio via MediaRecorder,
+ * tracks elapsed seconds, uploads the recording to `/api/ai/transcribe`, and
+ * emits the transcribed text via `onTranscribed`.
+ */
 export default function VoiceRecorderButton({
   onTranscribed,
   disabled = false,
@@ -31,6 +36,10 @@ export default function VoiceRecorderButton({
     };
   }, []);
 
+  /**
+   * Requests microphone access, records audio chunks every 250ms, and sends
+   * the captured audio blob to the transcription API when recording stops.
+   */
   const startRecording = async () => {
     if (disabled || isRecording || isTranscribing) return;
 
@@ -115,12 +124,18 @@ export default function VoiceRecorderButton({
     }
   };
 
+  /**
+   * Stops the active MediaRecorder instance, triggering upload and transcription.
+   */
   const stopRecording = () => {
     if (mediaRecorderRef.current && isRecording) {
       mediaRecorderRef.current.stop();
     }
   };
 
+  /**
+   * Formats an integer number of seconds as `M:SS` for the live recording timer.
+   */
   const formatSeconds = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;

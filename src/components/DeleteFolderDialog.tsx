@@ -14,6 +14,11 @@ interface DeleteFolderDialogProps {
   onConfirm: (mode: DeleteFolderMode) => Promise<void>;
 }
 
+/**
+ * Confirmation modal for deleting or clearing a task folder.
+ * When the folder contains tasks, lets the user choose between keeping tasks,
+ * clearing only the tasks inside, or permanently deleting both folder and tasks.
+ */
 export default function DeleteFolderDialog({
   isOpen,
   folder,
@@ -28,11 +33,16 @@ export default function DeleteFolderDialog({
     setMode('keep_tasks');
   }, [isOpen, folder?.id]);
 
+  // Guard: skip rendering when dialog is closed or no folder is targeted
   if (!isOpen || !folder) return null;
 
   const isClearTasksOnly = taskCount > 0 && mode === 'clear_tasks_only';
   const taskLabel = taskCount === 1 ? 'task' : 'tasks';
 
+  /**
+   * Invokes the parent confirmation handler with the chosen deletion mode
+   * and closes the dialog once complete.
+   */
   const handleConfirm = async () => {
     if (loading) return;
     setLoading(true);

@@ -28,6 +28,11 @@ const QUICK_PROMPTS = [
   'Check my financial balance, burn rate, and today’s habits',
 ];
 
+/**
+ * Global quick-command palette (Ctrl/Cmd+K) for issuing multi-step AI requests.
+ * Supports text or voice input, streams executive-assistant replies and tool
+ * execution badges, and links to the full AI chat workspace.
+ */
 export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiCommandModalProps) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -46,6 +51,9 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
 
   useEffect(() => {
     if (!isOpen) return;
+    /**
+     * Closes the command modal when the user presses the Escape key.
+     */
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -53,8 +61,13 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  // Guard: hide modal when closed
   if (!isOpen) return null;
 
+  /**
+   * Streams an AI executive-assistant response for either a clicked quick prompt
+   * or the current input box text, recording executed tool actions and model metadata.
+   */
   const runCommand = async (promptText?: string) => {
     const query = (promptText ?? input).trim();
     if (!query || loading) return;

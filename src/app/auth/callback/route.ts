@@ -37,9 +37,11 @@ export async function GET(request: NextRequest) {
 
     const supabase = createServerClient(url, anonKey, {
       cookies: {
+        /** Reads cookies from the incoming OAuth/magic-link callback request. */
         getAll() {
           return request.cookies.getAll();
         },
+        /** Attaches newly exchanged session cookies onto the redirect response. */
         setAll(cookiesToSet: { name: string; value: string; options?: any }[]) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)

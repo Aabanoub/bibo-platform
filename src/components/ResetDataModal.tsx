@@ -19,6 +19,12 @@ interface ResetDataModalProps {
   onSuccess?: () => void;
 }
 
+/**
+ * Password-protected confirmation modal for wiping all user platform data.
+ * Verifies the user's password via `/api/user/reset`, clears cached `bibo_*`
+ * localStorage keys (preserving theme preference), closes active notifications,
+ * and triggers a fresh reload or callback.
+ */
 export default function ResetDataModal({
   isOpen,
   onClose,
@@ -30,8 +36,13 @@ export default function ResetDataModal({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
+  // Guard: skip rendering modal when closed
   if (!isOpen) return null;
 
+  /**
+   * Submits the password to `/api/user/reset`, purges client-side cached keys
+   * and open service-worker notifications, and reloads or invokes `onSuccess`.
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password.trim() || loading) return;
@@ -97,6 +108,10 @@ export default function ResetDataModal({
     }
   };
 
+  /**
+   * Resets password, error, and success states before closing the modal unless
+   * a wipe request is currently in flight.
+   */
   const handleClose = () => {
     if (loading) return;
     setPassword('');

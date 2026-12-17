@@ -30,6 +30,10 @@ interface LessonDraft {
   estimated_duration: number;
 }
 
+/**
+ * Modal for converting a pasted course outline or uploaded syllabus photo into
+ * a structured folder and evenly distributed lesson tasks before an exam date.
+ */
 export default function SyllabusImportModal({
   isOpen,
   onClose,
@@ -47,8 +51,13 @@ export default function SyllabusImportModal({
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<SmartDistributionPlan<LessonDraft> | null>(null);
 
+  // Guard: do not render modal when closed
   if (!isOpen) return null;
 
+  /**
+   * Sends pasted syllabus outline text and target deadline to `/api/ai/syllabus`
+   * to generate a sequenced study distribution plan preview.
+   */
   const analyzeText = async () => {
     if (!rawText.trim() || analyzing) return;
     setAnalyzing(true);
@@ -74,6 +83,10 @@ export default function SyllabusImportModal({
     }
   };
 
+  /**
+   * Sends an uploaded syllabus photo to Vision AI, normalizes detected lessons,
+   * and computes a balanced study schedule up to the resolved exam deadline.
+   */
   const analyzeImage = async (file: File) => {
     if (!file || analyzing) return;
     setAnalyzing(true);
@@ -118,6 +131,10 @@ export default function SyllabusImportModal({
     }
   };
 
+  /**
+   * Creates the target subject folder and bulk-inserts all planned lesson tasks
+   * into Supabase, then passes the created records back via `onImported`.
+   */
   const handleSaveRoadmap = async () => {
     if (!plan || plan.schedule.length === 0 || saving) return;
     setSaving(true);

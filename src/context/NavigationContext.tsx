@@ -94,6 +94,7 @@ const NavigationContext = createContext<NavigationContextType>({
   clearAllNotifications: async () => {},
 });
 
+/** Maps a raw Supabase `User` object into the lightweight `AuthUserSummary` kept in shared context. */
 function toUserSummary(u: any): AuthUserSummary {
   return {
     id: u.id,
@@ -103,6 +104,11 @@ function toUserSummary(u: any): AuthUserSummary {
   };
 }
 
+/**
+ * Global Navigation & Notification Context Provider.
+ * Centralizes mobile bottom nav slot customization, deep-study lockdown state,
+ * current auth user summary, and a single shared Supabase Realtime notifications channel.
+ */
 export function NavigationProvider({ children }: { children: React.ReactNode }) {
   const [slots, setSlots] = useState<[string, string, string, string]>(DEFAULT_NAV_SLOTS);
   const [isStudyLockdownActive, setStudyLockdownActive] = useState<boolean>(false);
@@ -114,6 +120,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   const [supabase] = useState(() => createClient());
 
   useEffect(() => {
+    /** Syncs `isStudyLockdownActive` whenever the active study guard broadcasts custom events. */
     const handleLockdownEvent = (e: Event) => {
       const customEvent = e as CustomEvent<{ active: boolean }>;
       if (typeof customEvent.detail?.active === 'boolean') {
@@ -127,6 +134,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     };
   }, []);
 
+  /** Fetches the latest 30 notifications for `userId` and updates unread badge state. */
   const loadNotificationsForUser = useCallback(
     async (userId: string) => {
       setNotificationsLoading(true);
@@ -150,6 +158,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     [supabase]
   );
 
+  /** Re-fetches notifications on demand (triggered when the user opens the notification bell). */
   const refreshNotifications = useCallback(async () => {
     if (!currentUser?.id) return;
     await loadNotificationsForUser(currentUser.id);
@@ -176,6 +185,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     let active = true;
     let channel: any = null;
 
+    /** Subscribes a single Postgres Realtime channel for notifications belonging to `userId`. */
     const subscribeNotifications = (userId: string) => {
       if (channel) {
         supabase.removeChannel(channel);
@@ -225,6 +235,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         .subscribe();
     };
 
+    /** Performs one-time mount authentication, loads custom nav slots + notifications, and attaches Realtime. */
     async function initSessionAndShell() {
       try {
         const {
@@ -299,6 +310,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     };
   }, [supabase, loadNotificationsForUser]);
 
+  /** Marks a single notification row as read and decrements the unread badge count. */
   const markNotificationRead = useCallback(
     async (notificationId: string) => {
       const { error } = await supabase
@@ -317,6 +329,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     [supabase]
   );
 
+  /** Marks every unread notification belonging to the current user as read. */
   const markAllNotificationsRead = useCallback(async () => {
     if (!currentUser?.id) return;
     const { error } = await supabase
@@ -331,6 +344,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     }
   }, [supabase, currentUser?.id]);
 
+  /** Permanently deletes a notification row by ID and syncs local state. */
   const deleteNotificationById = useCallback(
     async (notificationId: string) => {
       const { error } = await supabase.from('notifications').delete().eq('id', notificationId);
@@ -345,6 +359,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     [supabase]
   );
 
+  /** Clears all notifications for the current user in Supabase and resets badge state. */
   const clearAllNotifications = useCallback(async () => {
     if (!currentUser?.id || notifications.length === 0) return;
     const { error } = await supabase
@@ -357,6 +372,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     }
   }, [supabase, currentUser?.id, notifications.length]);
 
+  /** Assigns a navigation tool ID to one of the 4 customizable mobile bottom bar slots and persists to DB. */
   const updateSlot = async (slotIndex: 0 | 1 | 2 | 3, itemId: string) => {
     if (!NAV_OPTIONS_MAP[itemId]) return;
     const updated: [string, string, string, string] = [...slots];
@@ -384,6 +400,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     }
   };
 
+  /** Restores all 4 mobile bottom bar slots back to `DEFAULT_NAV_SLOTS`. */
   const resetSlots = async () => {
     setSlots(DEFAULT_NAV_SLOTS);
     try {
@@ -432,6 +449,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
+/** Hook to consume shared navigation slots, auth user summary, study lockdown status, and notifications. */
 export function useNavigation() {
   return useContext(NavigationContext);
 }

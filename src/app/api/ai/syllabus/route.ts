@@ -18,6 +18,20 @@ interface ExtractedSyllabus {
   }[];
 }
 
+/**
+ * Handles `POST /api/ai/syllabus` to convert raw syllabus text into a scheduled study plan.
+ *
+ * Authenticates the user, sends the syllabus text (truncated to 8,000 chars) to the AI
+ * to extract an ordered list of up to 25 lessons with difficulty/priority/duration, and
+ * distributes those lessons across dates up to the target deadline (`Africa/Cairo` timezone).
+ *
+ * Side effects:
+ * - Checks user authentication via Supabase Auth.
+ * - Calls `generateStructuredJson` (AI LLM) to parse the syllabus structure.
+ *
+ * @param req - Next.js request with `{ rawText: string, folderName?: string, deadline?: string }`.
+ * @returns JSON containing `folder_name`, `color`, `deadline`, and the computed `distribution`, or an error status.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

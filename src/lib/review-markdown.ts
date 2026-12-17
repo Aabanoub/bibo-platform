@@ -17,14 +17,24 @@ export type MarkdownBlock =
 export const ARABIC_CHAR_REGEX =
   /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
+/**
+ * Checks whether a string contains any Arabic script characters (standard, extended, or presentation forms).
+ *
+ * @param input - Text string to inspect.
+ * @returns True if at least one Arabic character is present, otherwise false.
+ */
 export function hasArabicText(input: string): boolean {
   return Boolean(input) && ARABIC_CHAR_REGEX.test(input);
 }
 
 /**
- * Normalizes smart punctuation/typographic symbols into ASCII-safe equivalents
+ * Normalizes smart punctuation and typographic symbols into ASCII-safe equivalents
  * and removes emojis/surrogates that standard Helvetica PDF fonts cannot render,
- * while strictly PRESERVING Arabic, Latin, numbers, and punctuation!
+ * while strictly preserving Arabic, Latin, numbers, and standard punctuation when requested.
+ *
+ * @param input - Raw text string to sanitize for PDF or UI rendering.
+ * @param preserveUnicodeLetters - When true (default), retains Arabic and Latin-extended letters; when false, strips to printable ASCII.
+ * @returns Normalized and trimmed string safe for PDF rendering.
  */
 export function normalizePdfText(input: string, preserveUnicodeLetters = true): string {
   if (!input) return '';
@@ -76,7 +86,11 @@ export function normalizePdfText(input: string, preserveUnicodeLetters = true): 
 }
 
 /**
- * Strips inline markdown syntax (**bold**, *italic*, `code`, [label](url)) cleanly.
+ * Strips inline Markdown formatting (`**bold**`, `*italic*`, `` `code` ``, `[label](url)`, `~~strike~~`)
+ * down to plain readable text.
+ *
+ * @param text - Markdown-formatted inline text.
+ * @returns Plain text string with inline Markdown markers removed.
  */
 export function stripInlineMarkdown(text: string): string {
   if (!text) return '';
@@ -92,7 +106,11 @@ export function stripInlineMarkdown(text: string): string {
 }
 
 /**
- * Tokenizes inline markdown (**bold**, *italic*, `code`) for rich UI rendering.
+ * Tokenizes inline Markdown (`**bold**`, `*italic*`, `` `code` ``) into a sequence
+ * of typed segments for rich UI rendering.
+ *
+ * @param text - Line or span of Markdown text.
+ * @returns Ordered array of `InlineToken` objects covering the entire input string.
  */
 export function tokenizeInlineMarkdown(text: string): InlineToken[] {
   if (!text) return [];
@@ -125,25 +143,55 @@ export function tokenizeInlineMarkdown(text: string): InlineToken[] {
   return tokens;
 }
 
+/**
+ * Splits a single Markdown pipe-delimited table row into trimmed cell strings,
+ * stripping optional leading and trailing pipe characters.
+ *
+ * @param rowLine - Raw table row line (e.g. `| Col A | Col B |`).
+ * @returns Array of trimmed cell text values.
+ */
 function splitTableRow(rowLine: string): string[] {
   let trimmed = rowLine.trim();
   if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
   if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
-  return trimmed.split('|').map((c) => c.trim());
+  return trimmed.split('|').map(
+    /**
+     * Trims whitespace around an individual Markdown table cell.
+     * @param c - Raw cell substring.
+     * @returns Trimmed cell string.
+     */
+    (c) => c.trim()
+  );
 }
 
+/**
+ * Determines whether a line of text looks like a pipe-delimited Markdown table row.
+ *
+ * @param line - Raw line from the Markdown document.
+ * @returns True if the line starts with `|` and contains multiple pipe-separated cells.
+ */
 function isMarkdownTableRow(line: string): boolean {
   const t = line.trim();
   return t.startsWith('|') && t.includes('|', 1) && (t.endsWith('|') || t.split('|').length >= 3);
 }
 
+/**
+ * Determines whether a line is a Markdown table header separator (e.g. `| :--- | :---: | --- |`).
+ *
+ * @param line - Raw line from the Markdown document.
+ * @returns True if the line matches the dashed pipe divider syntax.
+ */
 function isMarkdownDividerRow(line: string): boolean {
   const t = line.trim();
   return /^\|?(\s*:?-{2,}:?\s*\|)+\s*$/.test(t);
 }
 
 /**
- * Parses AI Weekly Review markdown into structured headings, tables, lists, rules, and paragraphs.
+ * Parses AI Weekly Review Markdown into structured block nodes (headings, tables, bullet lists,
+ * ordered lists, horizontal rules, and paragraphs) for both UI rendering and PDF export.
+ *
+ * @param markdown - Raw Markdown document string.
+ * @returns Ordered array of parsed `MarkdownBlock` objects.
  */
 export function parseReviewMarkdown(markdown: string): MarkdownBlock[] {
   if (!markdown) return [];
@@ -179,7 +227,14 @@ export function parseReviewMarkdown(markdown: string): MarkdownBlock[] {
         const headers = splitTableRow(tableLines[0]);
         const rows = tableLines
           .slice(2)
-          .filter((l) => !isMarkdownDividerRow(l))
+          .filter(
+            /**
+             * Excludes stray divider rows inside the table body.
+             * @param l - Candidate table row string.
+             * @returns True if the line is a data row rather than a divider row.
+             */
+            (l) => !isMarkdownDividerRow(l)
+          )
           .map(splitTableRow);
         blocks.push({ type: 'table', headers, rows });
         continue;
@@ -190,7 +245,14 @@ export function parseReviewMarkdown(markdown: string): MarkdownBlock[] {
         const headers = splitTableRow(tableLines[0]);
         const rows = tableLines
           .slice(1)
-          .filter((l) => !isMarkdownDividerRow(l))
+          .filter(
+            /**
+             * Excludes divider rows when parsing a headerless/dividerless fallback table.
+             * @param l - Candidate table row string.
+             * @returns True if the line is not a divider row.
+             */
+            (l) => !isMarkdownDividerRow(l)
+          )
           .map(splitTableRow);
         if (rows.length > 0) {
           blocks.push({ type: 'table', headers, rows });
@@ -198,7 +260,13 @@ export function parseReviewMarkdown(markdown: string): MarkdownBlock[] {
         }
       }
 
-      tableLines.forEach((l) => blocks.push({ type: 'paragraph', text: l }));
+      tableLines.forEach(
+        /**
+         * Falls back to emitting unparseable pipe lines as plain paragraphs so no text is lost.
+         * @param l - Single pipe-delimited line.
+         */
+        (l) => blocks.push({ type: 'paragraph', text: l })
+      );
       continue;
     }
 

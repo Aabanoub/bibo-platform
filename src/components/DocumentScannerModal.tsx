@@ -21,6 +21,11 @@ interface DocumentScannerModalProps {
   }) => Promise<void>;
 }
 
+/**
+ * Modal for scanning documents, handwritten notes, or whiteboards via Vision AI.
+ * Uploads an image, extracts editable markdown notes and action items, and saves
+ * the result as a new note.
+ */
 export default function DocumentScannerModal({
   isOpen,
   onClose,
@@ -35,8 +40,13 @@ export default function DocumentScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Guard: do not render modal when closed
   if (!isOpen) return null;
 
+  /**
+   * Reads the selected image file into a data URL preview and clears any prior
+   * scan output or error state.
+   */
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -52,6 +62,10 @@ export default function DocumentScannerModal({
     reader.readAsDataURL(file);
   };
 
+  /**
+   * Sends the uploaded document image to the Vision AI endpoint and populates
+   * the editable title, summary, tags, markdown content, and action items.
+   */
   const scanDocument = async () => {
     if (!imageFile) return;
 
@@ -92,6 +106,10 @@ export default function DocumentScannerModal({
     }
   };
 
+  /**
+   * Appends any extracted action items as markdown checkboxes and persists the
+   * scanned note via `onSaveNote`.
+   */
   const handleSave = async () => {
     if (!extractedDoc) return;
     setIsSaving(true);
@@ -114,6 +132,9 @@ export default function DocumentScannerModal({
     }
   };
 
+  /**
+   * Clears the uploaded image preview, file selection, extracted content, and error state.
+   */
   const reset = () => {
     setImagePreview(null);
     setImageFile(null);

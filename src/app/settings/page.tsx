@@ -41,10 +41,26 @@ import {
 } from '@/lib/notifications';
 import type { NotificationPreference } from '@/types';
 
+// ---------------------------------------------------------------------------
+// Main Component
+// ---------------------------------------------------------------------------
+
+/**
+ * SettingsPage
+ *
+ * Collapsible account and application preferences dashboard covering profile
+ * details, gender/theme visual style, Tasks workspace layout (`ai_folders` vs
+ * `classic`), mobile bottom navigation bar slot customization, push/in-app
+ * notification preferences and device diagnostics, and full account data reset.
+ */
 export default function SettingsPage() {
   const supabase = createClient();
   const { gender, setGender, theme, setTheme, isGirly, activeThemeConfig } = useTheme();
   const { slots, updateSlot, resetSlots } = useNavigation();
+
+  // -------------------------------------------------------------------------
+  // Section Accordion & Tasks Layout Preferences
+  // -------------------------------------------------------------------------
 
   // Accordion open/close state for settings sections (all collapsed by default)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -66,6 +82,13 @@ export default function SettingsPage() {
     }
   }, []);
 
+  /**
+   * Switches the Tasks page layout between `'ai_folders'` and `'classic'`,
+   * stores the choice in `localStorage`, broadcasts a custom window event for
+   * live sync, and persists it to Supabase user metadata when signed in.
+   *
+   * @param mode - Selected Tasks workspace layout mode.
+   */
   const handleSetTasksViewMode = async (mode: 'ai_folders' | 'classic') => {
     setTasksViewMode(mode);
     if (typeof window !== 'undefined') {
@@ -83,14 +106,26 @@ export default function SettingsPage() {
     }
   };
 
+  /**
+   * Toggles the expanded/collapsed state of a collapsible settings card.
+   *
+   * @param section - Key identifying the accordion section (`profile`, `theme`, etc.).
+   */
   const toggleSection = (section: string) => {
     setOpenSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
+  /**
+   * Signs the current user out of Supabase Auth and redirects to `/login`.
+   */
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     window.location.href = '/login';
   };
+
+  // -------------------------------------------------------------------------
+  // Profile & Notification Diagnostics State
+  // -------------------------------------------------------------------------
 
   const [user, setUser] = useState<{
     id: string;
@@ -111,7 +146,11 @@ export default function SettingsPage() {
   const [serverVapid, setServerVapid] = useState<{ isConfigured: boolean; publicKey?: string } | null>(null);
   const [requestingPerm, setRequestingPerm] = useState(false);
 
-  // Refresh live device & server diagnostics
+  /**
+   * Queries live browser notification capabilities (permission, service worker,
+   * push subscription) and fetches server VAPID configuration status from
+   * `/api/notifications`.
+   */
   const refreshDiagnostics = async () => {
     try {
       const diag = await inspectNotificationCapabilities();
@@ -128,6 +167,10 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
+    /**
+     * Loads the authenticated user's profile details, saved notification
+     * preferences, and current device notification diagnostics on mount.
+     */
     async function loadUser() {
       const {
         data: { user: authUser },
@@ -163,6 +206,16 @@ export default function SettingsPage() {
     loadUser();
   }, [supabase]);
 
+  // -------------------------------------------------------------------------
+  // Notification & Profile Update Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Optimistically toggles a boolean notification channel or category
+   * preference and persists the update to Supabase.
+   *
+   * @param key - Field name on `NotificationPreference` to invert.
+   */
   const handleTogglePref = async (key: keyof NotificationPreference) => {
     if (!user?.id || !notifPrefs || savingPref) return;
     const currentVal = Boolean(notifPrefs[key]);
@@ -179,6 +232,11 @@ export default function SettingsPage() {
     }
   };
 
+  /**
+   * Prompts the browser for push notification permission, refreshes device
+   * diagnostics, and enables `push_enabled` and `browser_enabled` preferences
+   * if a subscription is obtained.
+   */
   const handleRequestPermission = async () => {
     setRequestingPerm(true);
     try {
@@ -193,6 +251,12 @@ export default function SettingsPage() {
     }
   };
 
+  /**
+   * Saves the user's updated display name to both Supabase Auth user metadata
+   * and the `profiles` table, showing a brief confirmation checkmark.
+   *
+   * @param e - Form submission event.
+   */
   const handleUpdateName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !fullName.trim() || savingName) return;

@@ -267,6 +267,15 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
 ];
 
+/**
+ * Ensures the user has a row in the `profiles` table before executing write tools
+ * that depend on profile existence or foreign-key constraints.
+ *
+ * @param supabase - Authenticated Supabase client.
+ * @param userId - Authenticated user ID.
+ * @param userName - Display name fallback for the profile row.
+ * @returns Promise that resolves once the profile upsert completes.
+ */
 async function ensureProfile(supabase: any, userId: string, userName: string) {
   await supabase.from('profiles').upsert(
     {
@@ -279,8 +288,15 @@ async function ensureProfile(supabase: any, userId: string, userName: string) {
 }
 
 /**
- * Executes any read tool or write action cleanly against Supabase (authenticated owner scope)
- * and returns `{ toolResult, executedAction }`.
+ * Executes any read tool or autonomous write action against Supabase (scoped to the authenticated owner)
+ * and invalidates the user's cached context whenever a write tool runs.
+ *
+ * @param supabase - Authenticated Supabase client.
+ * @param userId - Owner user ID.
+ * @param userName - User's display name for profile initialization.
+ * @param toolName - Name of the agent tool to invoke (from `AGENT_TOOLS`).
+ * @param args - Parsed JSON arguments supplied by the LLM.
+ * @returns Promise resolving to `{ toolResult, executedAction }`.
  */
 export async function executeAgentTool(
   supabase: any,
@@ -296,6 +312,17 @@ export async function executeAgentTool(
   return result;
 }
 
+/**
+ * Internal dispatcher that validates arguments, queries/mutates Supabase tables,
+ * and formats structured `{ toolResult, executedAction }` payloads for each supported tool.
+ *
+ * @param supabase - Authenticated Supabase client.
+ * @param userId - Owner user ID.
+ * @param userName - User's display name.
+ * @param toolName - Registered tool name.
+ * @param args - Tool arguments object.
+ * @returns Promise resolving to `{ toolResult, executedAction }`, catching exceptions cleanly.
+ */
 async function executeAgentToolInternal(
   supabase: any,
   userId: string,
@@ -311,12 +338,19 @@ async function executeAgentToolInternal(
       return {
         toolResult: {
           count: matches.length,
-          matches: matches.map((m) => ({
-            title: m.title,
-            source: m.source,
-            similarity: Number(m.similarity.toFixed(2)),
-            content: m.content.slice(0, 800),
-          })),
+          matches: matches.map(
+            /**
+             * Formats a RAG note match into a compact summary slice for the LLM context window.
+             * @param m - Retrieved note match with similarity score and source.
+             * @returns Truncated note summary object.
+             */
+            (m) => ({
+              title: m.title,
+              source: m.source,
+              similarity: Number(m.similarity.toFixed(2)),
+              content: m.content.slice(0, 800),
+            })
+          ),
         },
       };
     }
@@ -336,31 +370,59 @@ async function executeAgentToolInternal(
       ]);
 
       const folderMap = new Map<string, string>(
-        (folders || []).map((f: any) => [f.id, f.name])
+        (folders || []).map(
+          /**
+           * Maps a folder record into a `[id, name]` tuple for resolving task folder labels.
+           * @param f - Raw folder row.
+           * @returns Key-value pair `[f.id, f.name]`.
+           */
+          (f: any) => [f.id, f.name]
+        )
       );
 
-      const filtered = (tasks || []).filter((t: any) => {
-        if (statusFilter !== 'all' && t.status !== statusFilter) return false;
-        if (folderFilter) {
-          const fname = (t.folder_id ? folderMap.get(t.folder_id) || '' : '').toLowerCase();
-          if (!fname.includes(folderFilter)) return false;
+      const filtered = (tasks || []).filter(
+        /**
+         * Filters tasks by requested status and optional case-insensitive folder name substring.
+         * @param t - Candidate task row.
+         * @returns True if the task satisfies both filters.
+         */
+        (t: any) => {
+          if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+          if (folderFilter) {
+            const fname = (t.folder_id ? folderMap.get(t.folder_id) || '' : '').toLowerCase();
+            if (!fname.includes(folderFilter)) return false;
+          }
+          return true;
         }
-        return true;
-      });
+      );
 
       return {
         toolResult: {
-          folders: (folders || []).map((f: any) => ({
-            name: f.name,
-            due_date: f.due_date ? String(f.due_date).slice(0, 10) : null,
-          })),
-          tasks: filtered.slice(0, 30).map((t: any) => ({
-            title: t.title,
-            priority: t.priority,
-            status: t.status,
-            due_date: t.due_date ? String(t.due_date).slice(0, 10) : null,
-            folder: t.folder_id ? folderMap.get(t.folder_id) || null : null,
-          })),
+          folders: (folders || []).map(
+            /**
+             * Shapes a folder row into `{ name, due_date }` for the tool output.
+             * @param f - Folder row.
+             * @returns Formatted folder summary.
+             */
+            (f: any) => ({
+              name: f.name,
+              due_date: f.due_date ? String(f.due_date).slice(0, 10) : null,
+            })
+          ),
+          tasks: filtered.slice(0, 30).map(
+            /**
+             * Shapes a task row into a concise summary with resolved folder name.
+             * @param t - Filtered task row.
+             * @returns Formatted task summary object.
+             */
+            (t: any) => ({
+              title: t.title,
+              priority: t.priority,
+              status: t.status,
+              due_date: t.due_date ? String(t.due_date).slice(0, 10) : null,
+              folder: t.folder_id ? folderMap.get(t.folder_id) || null : null,
+            })
+          ),
         },
       };
     }
@@ -702,7 +764,13 @@ async function executeAgentToolInternal(
       }
 
       if (data?.id) {
-        await embedAndSaveNote(supabase, userId, { id: data.id, title, content, tags }).catch(() => false);
+        await embedAndSaveNote(supabase, userId, { id: data.id, title, content, tags }).catch(
+          /**
+           * Swallows embedding failures so note creation still succeeds if the embedding service is offline.
+           * @returns `false` indicating background embedding did not complete.
+           */
+          () => false
+        );
       }
 
       const ok: ActionExecuted = {
@@ -755,7 +823,13 @@ async function executeAgentToolInternal(
         title: note.title,
         content: updatedContent,
         tags: note.tags || [],
-      }).catch(() => false);
+      }).catch(
+        /**
+         * Swallows re-embedding errors so appending to a note succeeds even without pgvector/Gemini availability.
+         * @returns `false` indicating re-indexing did not complete.
+         */
+        () => false
+      );
 
       const ok: ActionExecuted = {
         type: 'update_note',
@@ -872,23 +946,37 @@ async function executeAgentToolInternal(
       const deadlineDate =
         deadline || getDateStrInTimeZone('Africa/Cairo', new Date(Date.now() + 7 * 86400000));
       const plan = calculateSmartDistribution(
-        rawTasks.map((t: any) => ({
-          title: t.title?.trim() || 'Lesson',
-          priority: ['urgent', 'high', 'medium', 'low'].includes(t.priority) ? t.priority : 'medium',
-          description: t.description || null,
-        })),
+        rawTasks.map(
+          /**
+           * Normalizes raw AI-supplied task objects with safe default title and priority before distribution.
+           * @param t - Raw task input from tool arguments.
+           * @returns Normalized task input ready for `calculateSmartDistribution`.
+           */
+          (t: any) => ({
+            title: t.title?.trim() || 'Lesson',
+            priority: ['urgent', 'high', 'medium', 'low'].includes(t.priority) ? t.priority : 'medium',
+            description: t.description || null,
+          })
+        ),
         deadlineDate
       );
 
-      const tasksToInsert = plan.schedule.map((item) => ({
-        user_id: userId,
-        folder_id: folderId,
-        title: item.task.title,
-        priority: item.task.priority || 'medium',
-        status: 'todo',
-        due_date: new Date(item.suggestedDueDate).toISOString(),
-        description: item.task.description || null,
-      }));
+      const tasksToInsert = plan.schedule.map(
+        /**
+         * Converts a scheduled distribution item into a `tasks` table insert payload.
+         * @param item - Distributed task entry with its assigned `suggestedDueDate`.
+         * @returns Database insert record for `public.tasks`.
+         */
+        (item) => ({
+          user_id: userId,
+          folder_id: folderId,
+          title: item.task.title,
+          priority: item.task.priority || 'medium',
+          status: 'todo',
+          due_date: new Date(item.suggestedDueDate).toISOString(),
+          description: item.task.description || null,
+        })
+      );
 
       const { data: insertedTasks, error: insertErr } = await supabase
         .from('tasks')
@@ -958,15 +1046,22 @@ async function executeAgentToolInternal(
 
       const plan = calculateSmartDistribution(folderTasks, targetDeadline);
       const nowIso = new Date().toISOString();
+      // Batch all due-date updates concurrently to avoid N+1 sequential DB round trips
       await Promise.all(
-        plan.schedule.map((item) =>
-          supabase
-            .from('tasks')
-            .update({
-              due_date: new Date(item.suggestedDueDate).toISOString(),
-              updated_at: nowIso,
-            })
-            .eq('id', item.task.id)
+        plan.schedule.map(
+          /**
+           * Persists the newly balanced due date for a single folder task.
+           * @param item - Scheduled item pairing a task with its `suggestedDueDate`.
+           * @returns Supabase update promise for that task row.
+           */
+          (item) =>
+            supabase
+              .from('tasks')
+              .update({
+                due_date: new Date(item.suggestedDueDate).toISOString(),
+                updated_at: nowIso,
+              })
+              .eq('id', item.task.id)
         )
       );
 
@@ -1020,27 +1115,44 @@ async function executeAgentToolInternal(
         .eq('date', targetDate);
 
       if (plan.sessions.length > 0) {
-        const payload = plan.sessions.map((item, idx) => ({
-          user_id: userId,
-          date: targetDate,
-          task_id: item.task_id || null,
-          session_type: item.session_type,
-          start_time: item.start_time,
-          end_time: item.end_time,
-          duration_minutes: item.duration_minutes,
-          title: item.title,
-          difficulty: item.difficulty || 'medium',
-          is_locked: false,
-          is_completed: false,
-          sort_order: idx,
-        }));
+        const payload = plan.sessions.map(
+          /**
+           * Maps a generated `DailyScheduleItem` into a `daily_schedule_items` row payload.
+           * @param item - Planned task or break block.
+           * @param idx - Zero-based display order index.
+           * @returns Row payload for batch insertion into `daily_schedule_items`.
+           */
+          (item, idx) => ({
+            user_id: userId,
+            date: targetDate,
+            task_id: item.task_id || null,
+            session_type: item.session_type,
+            start_time: item.start_time,
+            end_time: item.end_time,
+            duration_minutes: item.duration_minutes,
+            title: item.title,
+            difficulty: item.difficulty || 'medium',
+            is_locked: false,
+            is_completed: false,
+            sort_order: idx,
+          })
+        );
         await supabase.from('daily_schedule_items').insert(payload);
       }
 
       const ok: ActionExecuted = {
         type: 'generate_daily_plan',
         success: true,
-        message: `Daily plan generated for ${targetDate}: ${plan.sessions.filter((i) => i.session_type !== 'break').length} study sessions scheduled.`,
+        message: `Daily plan generated for ${targetDate}: ${
+          plan.sessions.filter(
+            /**
+             * Counts study sessions while excluding restorative break blocks from the summary total.
+             * @param i - Scheduled session item.
+             * @returns True if the item is not a `'break'`.
+             */
+            (i) => i.session_type !== 'break'
+          ).length
+        } study sessions scheduled.`,
         data: plan.overview,
       };
       return { toolResult: ok, executedAction: ok };

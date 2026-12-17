@@ -24,6 +24,11 @@ interface RecallQuizModalProps {
   onCreateFollowUpTask?: (title: string) => Promise<void>;
 }
 
+/**
+ * Active-recall quiz modal triggered for completed study topics.
+ * Generates 3 AI recall questions grounded in user notes, supports voice or typed
+ * answers, grades mastery, and offers a one-click follow-up review task.
+ */
 export default function RecallQuizModal({
   isOpen,
   taskTitle,
@@ -76,8 +81,13 @@ export default function RecallQuizModal({
     };
   }, [isOpen, taskTitle]);
 
+  // Guard: do not render modal when closed
   if (!isOpen) return null;
 
+  /**
+   * Submits the user's recall answers to the AI grading endpoint and stores
+   * the resulting mastery score, strengths, gaps, and follow-up suggestion.
+   */
   const handleGrade = async (e: React.FormEvent) => {
     e.preventDefault();
     if (grading || questions.length === 0) return;

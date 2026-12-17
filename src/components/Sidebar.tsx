@@ -51,6 +51,11 @@ const navItems: NavItem[] = [
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
 ];
 
+/**
+ * Primary application navigation shell providing a collapsible desktop sidebar,
+ * mobile top header and slide-over drawer, notification bell, Ctrl/Cmd+K quick
+ * AI command trigger, and study-lockdown navigation disabling.
+ */
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
@@ -64,6 +69,9 @@ export default function Sidebar() {
 
   // Global Cmd/Ctrl + K shortcut & custom trigger for Quick AI Omni-Bar
   useEffect(() => {
+    /**
+     * Toggles the global AI command palette on Cmd/Ctrl+K unless study lockdown is active.
+     */
     const handleKey = (e: KeyboardEvent) => {
       if (isStudyLockdownActive) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -71,6 +79,9 @@ export default function Sidebar() {
         setAiCommandOpen((prev) => !prev);
       }
     };
+    /**
+     * Opens the global AI command palette when triggered via custom window event.
+     */
     const handleOpenEvent = () => {
       if (!isStudyLockdownActive) setAiCommandOpen(true);
     };
@@ -89,6 +100,9 @@ export default function Sidebar() {
     }
   }, [isStudyLockdownActive]);
 
+  /**
+   * Signs the current user out of Supabase and redirects to the login page.
+   */
   async function handleSignOut() {
     await supabase.auth.signOut();
     window.location.href = '/login';
@@ -99,6 +113,7 @@ export default function Sidebar() {
     setMobileOpen(false);
   }, [pathname]);
 
+  // Guard: hide sidebar and mobile chrome on authentication or maintenance routes
   const isAuthOrMaintenance = pathname === '/login' || pathname === '/maintenance';
   if (isAuthOrMaintenance) return null;
 

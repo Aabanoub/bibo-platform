@@ -32,6 +32,10 @@ import {
   ChevronDown,
 } from 'lucide-react';
 
+// ---------------------------------------------------------------------------
+// Types & Preset Assets
+// ---------------------------------------------------------------------------
+
 type QRType = 'url' | 'text' | 'wifi' | 'vcard' | 'email' | 'phone' | 'whatsapp' | 'crypto';
 
 interface ColorPreset {
@@ -79,6 +83,21 @@ const PRESET_LOGOS: PresetLogo[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Canvas Geometry Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Draws a rounded rectangle path on a 2D canvas context, falling back to manual
+ * quadratic curves when `ctx.roundRect` is unavailable in older browsers.
+ *
+ * @param ctx - Target 2D canvas rendering context.
+ * @param x - Top-left X coordinate in pixels.
+ * @param y - Top-left Y coordinate in pixels.
+ * @param width - Rectangle width in pixels.
+ * @param height - Rectangle height in pixels.
+ * @param radius - Corner radius in pixels.
+ */
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -115,9 +134,25 @@ const COLOR_PRESETS: ColorPreset[] = [
   { name: 'Ruby Crimson', fg: '#e11d48', bg: '#ffffff' },
 ];
 
+// ---------------------------------------------------------------------------
+// Main Component
+// ---------------------------------------------------------------------------
+
+/**
+ * QrGeneratorPage
+ *
+ * Interactive QR Code Studio supporting 8 payload types (URL, text, Wi-Fi,
+ * vCard, email, phone, WhatsApp, crypto), custom color themes, optional
+ * center brand logos with automatic High (`H`) error correction, PNG/SVG
+ * downloads, clipboard image copying, and one-click saving to Notes.
+ */
 export default function QrGeneratorPage() {
   const supabase = createClient();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // -------------------------------------------------------------------------
+  // Content Payload & Styling State
+  // -------------------------------------------------------------------------
 
   // QR Content Type
   const [activeType, setActiveType] = useState<QRType>('url');
@@ -181,6 +216,17 @@ export default function QrGeneratorPage() {
   const [logoBorderColor, setLogoBorderColor] = useState<string>('#e4e4e7');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // -------------------------------------------------------------------------
+  // Center Logo Upload & Drag-and-Drop Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Reads a user-selected image file via `FileReader`, sets it as the center
+   * QR badge logo, forces High (`H`) error correction for reliable scanning,
+   * and expands the logo customization panel.
+   *
+   * @param e - File input change event.
+   */
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -200,6 +246,12 @@ export default function QrGeneratorPage() {
     reader.readAsDataURL(file);
   };
 
+  /**
+   * Handles drag-and-drop image uploads onto the logo dropzone, converting the
+   * dropped image into a data URL and enforcing High (`H`) error correction.
+   *
+   * @param e - Drag-and-drop event from the upload container.
+   */
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
@@ -217,6 +269,10 @@ export default function QrGeneratorPage() {
     }
   };
 
+  /**
+   * Clears the embedded center logo and resets the hidden `<input type="file">`
+   * value so the same file can be re-selected later.
+   */
   const removeLogo = () => {
     setLogoImage(null);
     if (fileInputRef.current) {
@@ -427,7 +483,14 @@ export default function QrGeneratorPage() {
     logoBorderColor,
   ]);
 
-  // Download PNG
+  // -------------------------------------------------------------------------
+  // Export, Clipboard & Save-to-Notes Actions
+  // -------------------------------------------------------------------------
+
+  /**
+   * Exports the rendered QR `<canvas>` (including any embedded center logo) as
+   * a timestamped `.png` download.
+   */
   const downloadPng = () => {
     if (!canvasRef.current) return;
     const link = document.createElement('a');
@@ -436,7 +499,11 @@ export default function QrGeneratorPage() {
     link.click();
   };
 
-  // Download SVG
+  /**
+   * Generates a crisp vector SVG of the current QR payload, injects the center
+   * badge `<circle>`/`<rect>` and clipped `<image>` if a logo is active, and
+   * triggers a `.svg` file download.
+   */
   const downloadSvg = async () => {
     try {
       const effectiveErrorLevel = logoImage ? 'H' : errorLevel;
@@ -512,7 +579,10 @@ export default function QrGeneratorPage() {
     }
   };
 
-  // Copy Image to Clipboard
+  /**
+   * Copies the rendered QR `<canvas>` as a PNG image to the clipboard, falling
+   * back to copying the raw encoded text payload if image clipboard write fails.
+   */
   const copyImage = async () => {
     if (!canvasRef.current) return;
     try {
@@ -536,7 +606,10 @@ export default function QrGeneratorPage() {
     }
   };
 
-  // Save QR Code link/info to user's Notes
+  /**
+   * Saves the active QR type and encoded payload into the user's Supabase
+   * `notes` table (ensuring their profile row exists first).
+   */
   const saveToNotes = async () => {
     setSavingNote(true);
     try {

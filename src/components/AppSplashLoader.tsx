@@ -93,6 +93,11 @@ const THEME_SPLASH_MAP: Record<ThemeId, ThemeSplashConfig> = {
   },
 };
 
+/**
+ * Full-screen animated startup splash loader for EVOLVE.
+ * Plays a 4-stage reveal sequence themed to the user's active palette, checks
+ * Supabase session readiness, and dismisses once per browser session.
+ */
 export default function AppSplashLoader() {
   const { theme } = useTheme();
 
@@ -122,6 +127,7 @@ export default function AppSplashLoader() {
   useEffect(() => {
     // Only display the animated intro on fresh application launch / browser session
     // Internal client-side route navigation will not re-trigger it
+    // Skip splash if the user has already seen it during this browser session
     if (typeof window !== 'undefined') {
       const alreadyShown = sessionStorage.getItem('evolve_intro_shown');
       if (alreadyShown === 'true') {
@@ -135,6 +141,7 @@ export default function AppSplashLoader() {
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // Respect OS reduced-motion preference by bypassing timed animations
     if (reducedMotion) {
       setStage(3);
       setVisible(false);
@@ -147,6 +154,10 @@ export default function AppSplashLoader() {
       };
     }
 
+    /**
+     * Fades out the splash overlay, marks it as shown in sessionStorage,
+     * and unmounts the component after the transition finishes.
+     */
     const finishSplash = () => {
       if (!isSubscribed) return;
       setVisible(false);

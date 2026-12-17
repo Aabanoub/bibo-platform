@@ -33,6 +33,11 @@ interface PaydayConfirmationDialogProps {
   onResumeActiveCycle: () => void;
 }
 
+/**
+ * Confirmation modal shown when a scheduled payday arrives or salary income is logged.
+ * Allows adjusting the payout amount, resolving an already-running distribution
+ * cycle, or initializing a new checklist cycle in Supabase.
+ */
 export default function PaydayConfirmationDialog({
   isOpen,
   onClose,
@@ -53,12 +58,16 @@ export default function PaydayConfirmationDialog({
   const defaultAmount = detectedAmount || Number(plan.salary_amount) || 80000;
   const [cycleSalary, setCycleSalary] = useState<number | ''>(defaultAmount);
 
+  // Guard: skip rendering modal when closed
   if (!isOpen) return null;
 
   const hasUnfinishedCycle = Boolean(activeCycle && activeCycle.status === 'in_progress');
   const numSalary = Number(cycleSalary) || defaultAmount;
 
-  // Handler to start a fresh cycle
+  /**
+   * Optionally archives any unfinished cycle, computes exact envelope allocations
+   * for the confirmed payout, inserts the new cycle in Supabase, and notifies the parent.
+   */
   const handleStartFreshCycle = async (shouldArchivePrevious: boolean = false) => {
     setLoading(true);
     setError(null);

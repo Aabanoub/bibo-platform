@@ -151,12 +151,17 @@ const ThemeContext = createContext<ThemeContextType>({
   activeThemeConfig: THEMES['ios-glass'],
 });
 
+/**
+ * Global Theme & Gender Styling Context Provider.
+ * Hydrates initial theme from `localStorage` (avoiding flash), syncs with Supabase user profile
+ * metadata, and applies matching `theme-*` CSS classes onto `document.documentElement`.
+ */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeId>('ios-glass');
   const [gender, setGenderState] = useState<GenderTheme>('default');
   const supabase = createClient();
 
-  // Apply CSS classes to document root
+  /** Replaces root HTML theme classes and sets `data-theme` for Tailwind/CSS overrides. */
   const applyThemeClass = (targetTheme: ThemeId, targetGender: GenderTheme) => {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
@@ -215,6 +220,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
 
     // 2. Fetch authenticated user profile preference from Supabase
+    /** Loads the authenticated user's persisted theme/gender from `profiles` or auth metadata. */
     async function syncUserTheme() {
       try {
         const {
@@ -289,7 +295,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
   }, [supabase]);
 
-  // Set Theme explicitly
+  /** Updates the active theme both locally (`localStorage` + DOM) and remotely (`auth` + `profiles`). */
   const setTheme = async (newTheme: ThemeId) => {
     if (!THEMES[newTheme]) return;
     const category = THEMES[newTheme].category;
@@ -332,7 +338,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Set Gender category (switches to default theme for that category if needed)
+  /** Switches gender category styling and updates incompatible themes cleanly. */
   const setGender = async (newGender: GenderTheme) => {
     setGenderState(newGender);
 
@@ -398,4 +404,5 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Hook to read or update the active UI theme, gender styling, and theme palette metadata. */
 export const useTheme = () => useContext(ThemeContext);

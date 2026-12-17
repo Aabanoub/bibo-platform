@@ -5,6 +5,21 @@ import { embedAndSaveNote } from '@/lib/notes-rag';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+/**
+ * Handles `POST /api/ai/embed-note` to generate and store vector embeddings for user notes.
+ *
+ * Supports two modes:
+ * - Backfill mode (`backfill: true`): queries up to 20 unindexed notes (`embedding IS NULL`)
+ *   for the signed-in user and embeds them in parallel batches of 4.
+ * - Single-note mode (`noteId`): looks up one specific note owned by the user and saves its embedding.
+ *
+ * Side effects:
+ * - Verifies the user session via Supabase Auth.
+ * - Reads from the `notes` table and calls `embedAndSaveNote` (AI embedding API + DB update).
+ *
+ * @param req - Next.js request with JSON body `{ noteId?: string, backfill?: boolean }`.
+ * @returns JSON response with embedding counts/status, or a `400`/`401`/`404`/`500` error payload.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

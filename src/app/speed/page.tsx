@@ -34,6 +34,10 @@ import {
   type SpeedLiveSnapshot,
 } from '@/lib/speed-engines';
 
+// ---------------------------------------------------------------------------
+// Types & Constants
+// ---------------------------------------------------------------------------
+
 interface SpeedHistoryEntry {
   id: string;
   timestamp: string;
@@ -57,6 +61,17 @@ interface NetworkSnapshot {
 
 const HISTORY_STORAGE_KEY = 'evolve_wifi_speed_history_v3';
 
+// ---------------------------------------------------------------------------
+// Formatting & Diagnostic Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Formats a throughput measurement in Mbps with appropriate decimal precision
+ * (1 decimal place at 100+ Mbps, 2 decimal places below 100 Mbps).
+ *
+ * @param val - Speed value in megabits per second.
+ * @returns Formatted speed string (e.g. "142.5" or "48.12").
+ */
 function formatMbps(val: number): string {
   if (!Number.isFinite(val) || val <= 0) return '0.0';
   if (val >= 100) return val.toFixed(1);
@@ -64,6 +79,13 @@ function formatMbps(val: number): string {
   return val.toFixed(2);
 }
 
+/**
+ * Chooses the next clean speedometer scale ceiling (100, 250, 500, or 1000 Mbps)
+ * based on the highest throughput observed during the test.
+ *
+ * @param mbps - Peak speed observed so far in Mbps.
+ * @returns Maximum scale value for the semicircular gauge.
+ */
 function getGaugeMax(mbps: number): number {
   if (mbps > 500) return 1000;
   if (mbps > 250) return 500;
@@ -71,6 +93,16 @@ function getGaugeMax(mbps: number): number {
   return 100;
 }
 
+/**
+ * Translates measured download, upload, ping, and jitter values into practical
+ * readiness ratings for 4K streaming, online gaming, video calls, and cloud sync.
+ *
+ * @param download - Measured download throughput in Mbps.
+ * @param upload - Measured upload throughput in Mbps.
+ * @param ping - Idle round-trip latency in milliseconds.
+ * @param jitter - Ping variance in milliseconds.
+ * @returns Readiness status labels, color tones, and descriptions per category.
+ */
 function evaluateReadiness(download: number, upload: number, ping: number, jitter: number) {
   const streaming =
     download >= 25
@@ -103,6 +135,15 @@ function evaluateReadiness(download: number, upload: number, ping: number, jitte
   return { streaming, gaming, videoCalls, cloudSync };
 }
 
+/**
+ * Computes an overall connection grade title, badge label, and Tailwind color
+ * classes from download, upload, and idle ping results.
+ *
+ * @param download - Measured download speed in Mbps.
+ * @param upload - Measured upload speed in Mbps.
+ * @param ping - Measured idle ping in milliseconds.
+ * @returns Summary badge metadata for the completed speed test card.
+ */
 function getSpeedGrade(download: number, upload: number, ping: number) {
   if (download >= 100 && upload >= 15 && ping <= 60) {
     return { title: 'Blazing Fast', badge: 'Excellent WiFi', color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' };
@@ -116,6 +157,13 @@ function getSpeedGrade(download: number, upload: number, ping: number) {
   return { title: 'Needs Attention', badge: 'Weak or Congested', color: 'text-amber-400 border-amber-500/30 bg-amber-500/10' };
 }
 
+/**
+ * Returns Tailwind border, background, and text color classes matching a
+ * bufferbloat letter grade (`A+` through `D`, or `--` when unmeasured).
+ *
+ * @param grade - Bufferbloat grade calculated during loaded latency testing.
+ * @returns Tailwind class string for the grade badge.
+ */
 function getBufferbloatBadgeStyle(grade: BufferbloatGrade): string {
   switch (grade) {
     case 'A+':
@@ -132,9 +180,24 @@ function getBufferbloatBadgeStyle(grade: BufferbloatGrade): string {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Main Component
+// ---------------------------------------------------------------------------
+
+/**
+ * WifiSpeedTestPage
+ *
+ * Interactive multi-origin network diagnostics dashboard featuring an animated
+ * SVG speedometer gauge, live download/upload throughput waveforms, idle and
+ * loaded latency (bufferbloat) grading, connection readiness cards, and
+ * persistent local test history.
+ */
 export default function WifiSpeedTestPage() {
   const { isGirly, theme } = useTheme();
 
+  // -------------------------------------------------------------------------
+  // Component State & Refs
+  // -------------------------------------------------------------------------
   const [phase, setPhase] = useState<SpeedPhase>('idle');
   const [liveMbps, setLiveMbps] = useState<number>(0);
   const [phaseProgress, setPhaseProgress] = useState<number>(0);
@@ -174,6 +237,10 @@ export default function WifiSpeedTestPage() {
       }
     } catch {}
 
+    /**
+     * Reads `navigator.onLine` and the browser Network Information API (if
+     * available) to keep the header status pill and interface card updated.
+     */
     const updateNetwork = () => {
       const nav = navigator as any;
       const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
@@ -206,6 +273,14 @@ export default function WifiSpeedTestPage() {
     };
   }, []);
 
+  // -------------------------------------------------------------------------
+  // Speed Test Execution & History Controls
+  // -------------------------------------------------------------------------
+
+  /**
+   * Aborts any active speed test request via `AbortController` and resets the
+   * live gauge back to the `idle` state.
+   */
   const stopTest = useCallback(() => {
     isRunningRef.current = false;
     abortRef.current?.abort();
@@ -215,6 +290,12 @@ export default function WifiSpeedTestPage() {
     setPhaseProgress(0);
   }, []);
 
+  /**
+   * Prepends a completed speed test record to state and persists the latest 15
+   * entries in `localStorage`.
+   *
+   * @param entry - Completed speed test metrics snapshot.
+   */
   const saveHistoryEntry = useCallback((entry: SpeedHistoryEntry) => {
     setHistory((prev) => {
       const next = [entry, ...prev].slice(0, 15);
@@ -225,6 +306,10 @@ export default function WifiSpeedTestPage() {
     });
   }, []);
 
+  /**
+   * Clears all saved speed test history entries from both React state and
+   * `localStorage`.
+   */
   const clearHistory = () => {
     setHistory([]);
     try {
@@ -232,6 +317,12 @@ export default function WifiSpeedTestPage() {
     } catch {}
   };
 
+  /**
+   * Receives streaming snapshots from `runHybridSpeedTest` and updates phase,
+   * live gauge throughput, latency metrics, server info, and sparkline curves.
+   *
+   * @param snap - Real-time progress snapshot emitted by the speed test engine.
+   */
   const handleProgress = useCallback((snap: SpeedLiveSnapshot) => {
     setPhase(snap.phase);
     setLiveMbps(snap.liveMbps);
@@ -252,6 +343,10 @@ export default function WifiSpeedTestPage() {
     }
   }, []);
 
+  /**
+   * Resets previous metrics, verifies online status, runs `runHybridSpeedTest`
+   * across ping/download/upload phases, and saves the final result to history.
+   */
   const startSpeedTest = async () => {
     if (isRunningRef.current) return;
     isRunningRef.current = true;
@@ -320,6 +415,10 @@ export default function WifiSpeedTestPage() {
     }
   };
 
+  /**
+   * Formats the current speed test metrics into a readable text report and
+   * copies it to the system clipboard.
+   */
   const handleCopyReport = async () => {
     const lines = [
       `Evolve WiFi Speed Test (${new Date().toLocaleString()})`,
@@ -336,6 +435,9 @@ export default function WifiSpeedTestPage() {
     } catch {}
   };
 
+  // -------------------------------------------------------------------------
+  // Gauge & Sparkline Geometry
+  // -------------------------------------------------------------------------
   const isRunning = phase === 'ping' || phase === 'download' || phase === 'upload';
 
   const peakSeen = Math.max(liveMbps, downloadMbps, uploadMbps);
@@ -367,6 +469,16 @@ export default function WifiSpeedTestPage() {
       ? 'from-rose-500 via-pink-400 to-amber-300'
       : 'from-blue-500 via-cyan-400 to-indigo-400';
 
+  /**
+   * Converts an array of throughput samples into an SVG path (`M ... L ...`)
+   * scaled to the live waveform chart's width, height, and peak Mbps ceiling.
+   *
+   * @param points - Ordered throughput samples in Mbps.
+   * @param width - SVG viewBox width in pixels.
+   * @param height - SVG viewBox height in pixels.
+   * @param maxVal - Upper Y-axis ceiling in Mbps.
+   * @returns SVG `d` attribute string, or an empty string if fewer than 2 points.
+   */
   const buildSparklinePath = (points: number[], width: number, height: number, maxVal: number) => {
     if (points.length < 2) return '';
     const safeMax = Math.max(10, maxVal);

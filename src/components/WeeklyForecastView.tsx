@@ -27,6 +27,11 @@ interface WeeklyForecastViewProps {
   onRebalanceWeek?: (dayDates: string[]) => Promise<string | void>;
 }
 
+/**
+ * 7-day workload forecast board displaying daily task counts, estimated hours,
+ * exam badges, workload health indicators, overload alerts with optional
+ * auto-rebalancing, and week-by-week navigation.
+ */
 export default function WeeklyForecastView({
   tasks,
   folders,
@@ -50,18 +55,30 @@ export default function WeeklyForecastView({
     return calculateWeeklyForecast(tasks, folders, windowStartDate, scheduleItems);
   }, [tasks, folders, windowStartDate, scheduleItems]);
 
+  /**
+   * Shifts the 7-day forecast window backward by one week.
+   */
   function handlePrevWeek() {
     setCurrentStartOffset((prev) => prev - 1);
   }
 
+  /**
+   * Shifts the 7-day forecast window forward by one week.
+   */
   function handleNextWeek() {
     setCurrentStartOffset((prev) => prev + 1);
   }
 
+  /**
+   * Resets the 7-day forecast window back to the current week starting today.
+   */
   function handleCurrentWeek() {
     setCurrentStartOffset(0);
   }
 
+  /**
+   * Formats a `YYYY-MM-DD` string into a short localized month/day label (e.g. "May 14").
+   */
   const formatShortDate = (isoDate: string) => {
     const parts = isoDate.split('-');
     if (parts.length < 3) return isoDate;
@@ -69,6 +86,9 @@ export default function WeeklyForecastView({
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
+  /**
+   * Returns Tailwind styling tokens and display label for a day's workload tier.
+   */
   const getWorkloadStyle = (status: 'light' | 'balanced' | 'heavy' | 'overloaded') => {
     switch (status) {
       case 'overloaded':

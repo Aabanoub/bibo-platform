@@ -22,18 +22,30 @@ import {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Returns a local `YYYY-MM-DD` date string offset by `offset` calendar days
+ * from today (`0` = today, `-1` = yesterday).
+ */
 function getDayStr(offset = 0): string {
   const now = new Date();
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
   return toLocalDateStr(d);
 }
 
+/**
+ * Shifts a local `YYYY-MM-DD` string by `offsetDays` and returns the new
+ * `YYYY-MM-DD` string without UTC timezone drift.
+ */
 function shiftLocalDateStr(dateStr: string, offsetDays: number): string {
   const dt = parseLocalDate(dateStr);
   const shifted = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + offsetDays);
   return toLocalDateStr(shifted);
 }
 
+/**
+ * Builds an ordered 7-element array covering the trailing 6 days through today,
+ * each paired with its short English weekday label (e.g. `Mon`).
+ */
 function getWeekDays(): { date: string; label: string }[] {
   const days = [];
   for (let i = -6; i <= 0; i++) {
@@ -47,6 +59,11 @@ function getWeekDays(): { date: string; label: string }[] {
   return days;
 }
 
+/**
+ * Computes the current consecutive completion streak for a habit, supporting
+ * both `'daily'` (allowing today to still be pending if yesterday was logged)
+ * and `'weekly'` (Sunday–Saturday calendar weeks) frequencies.
+ */
 function computeStreak(logs: HabitLog[], frequency: HabitFrequency): number {
   if (logs.length === 0) return 0;
 
@@ -78,6 +95,9 @@ function computeStreak(logs: HabitLog[], frequency: HabitFrequency): number {
   }
 
   // weekly: count consecutive Sunday-Saturday local weeks (allows current week to be pending)
+  /**
+   * Maps a `YYYY-MM-DD` string to the Sunday (`YYYY-MM-DD`) starting its local week.
+   */
   const toWeekStart = (dateStr: string) => {
     const dt = parseLocalDate(dateStr);
     const start = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - dt.getDay());
@@ -121,6 +141,11 @@ const EMOJI_OPTIONS = ['💪', '📚', '🧘', '🏃', '💧', '🎯', '✍️',
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * Habit tracking page supporting daily and weekly habits, optimistic log
+ * toggling with rollback/upsert conflict recovery, streak calculation, and
+ * Supabase Realtime synchronization.
+ */
 export default function HabitsPage() {
   const supabase = createClient();
 
@@ -144,6 +169,10 @@ export default function HabitsPage() {
   const [togglingKeys, setTogglingKeys] = useState<Set<string>>(new Set());
 
   // ---- fetch data ---------------------------------------------------------
+  /**
+   * Fetches all habits and the past 365 days of `habit_logs` in parallel from
+   * Supabase and updates local state.
+   */
   const fetchData = useCallback(async () => {
     try {
       setError(null);
@@ -179,6 +208,10 @@ export default function HabitsPage() {
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
+    /**
+     * Subscribes to `postgres_changes` on both `habits` and `habit_logs` for
+     * the authenticated user to keep multi-tab state synchronized.
+     */
     async function setupRealtime() {
       const {
         data: { user },
@@ -213,6 +246,10 @@ export default function HabitsPage() {
   const todayRef = useRef<string>(getDayStr());
 
   useEffect(() => {
+    /**
+     * Detects midnight date rollover by comparing `getDayStr()` to `todayRef`
+     * and refreshes habit completion data when a new day starts.
+     */
     function checkDateRollover() {
       const current = getDayStr();
       if (current !== todayRef.current) {
@@ -221,6 +258,9 @@ export default function HabitsPage() {
       }
     }
 
+    /**
+     * Re-checks rollover and refreshes habits when the tab regains visibility.
+     */
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         checkDateRollover();
@@ -242,6 +282,10 @@ export default function HabitsPage() {
   }, [fetchData]);
 
   // ---- create habit -------------------------------------------------------
+  /**
+   * Validates the form, ensures a `profiles` row exists on first habit creation,
+   * inserts the new habit into Supabase, and resets the creation form.
+   */
   const createHabit = async () => {
     if (!formName.trim() || submitting) return;
     setSubmitting(true);
@@ -296,6 +340,10 @@ export default function HabitsPage() {
   };
 
   // ---- delete habit -------------------------------------------------------
+  /**
+   * Optimistically removes a habit and its logs from state, deletes child
+   * `habit_logs` and the `habits` row in Supabase, and rolls back on error.
+   */
   const deleteHabit = async (id: string) => {
     const prevHabits = habits;
     const prevLogs = logs;
@@ -315,6 +363,11 @@ export default function HabitsPage() {
   };
 
   // ---- toggle habit -------------------------------------------------------
+  /**
+   * Optimistically toggles a habit's completion log for `rawDate`, guarding
+   * against double-clicks via `togglingKeys`, rolling back deletions on error,
+   * and using upsert + `23505` conflict recovery on insertions.
+   */
   const toggleHabit = async (habit: Habit, rawDate: string) => {
     const date = rawDate.slice(0, 10);
     const toggleKey = `${habit.id}_${date}`;
@@ -454,11 +507,21 @@ export default function HabitsPage() {
   const today = getDayStr();
   const weekDays = useMemo(() => getWeekDays(), []);
 
+  /**
+   * Returns `true` if `habitId` has a completion log matching `date` (`YYYY-MM-DD`).
+   */
   const isCompletedOn = (habitId: string, date: string): boolean =>
     logs.some((l) => l.habit_id === habitId && l.completed_at.slice(0, 10) === date.slice(0, 10));
 
+  /**
+   * Filters `logs` down to entries belonging to `habitId`.
+   */
   const habitLogs = (habitId: string) => logs.filter((l) => l.habit_id === habitId);
 
+  /**
+   * Computes a capped 0–100% completion rate over the past 30 days (`30` targets
+   * for daily habits, `4` targets for weekly habits).
+   */
   const completionPct = (habit: Habit): number => {
     const last30 = habit.frequency === 'daily' ? 30 : 4;
     const cutoff = getDayStr(-29);

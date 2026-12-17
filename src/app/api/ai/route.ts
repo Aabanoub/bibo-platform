@@ -19,6 +19,17 @@ export const maxDuration = 60;
 // ---------------------------------------------------------------------------
 // Dynamic Persona Prompts (personalized per authenticated user)
 // ---------------------------------------------------------------------------
+/**
+ * Returns the tailored system persona instructions for the AI assistant.
+ *
+ * Maps a persona key (such as `'executive-assistant'`, `'code-reviewer'`,
+ * `'creative-brainstormer'`, or `'accountability-coach'`) to its system prompt,
+ * falling back to `'executive-assistant'` when omitted or unknown.
+ *
+ * @param personaKey - Optional persona identifier selected by the client.
+ * @param userName - Display name of the current user to personalize the prompt.
+ * @returns The persona system prompt string.
+ */
 function resolvePersonaPrompt(personaKey: string | undefined, userName: string): string {
   const safeName = userName || 'the user';
   const prompts: Record<string, string> = {
@@ -46,6 +57,16 @@ You are equipped with real read, research, memory, and database action tools.
    - Always answer directly from live platform context and tool results. Never invent balances, tasks, or URLs.
 `;
 
+/**
+ * Chooses the AI model routing strategy based on the latest user message.
+ *
+ * Uses `'long-context'` for long queries or syllabus/summary/review requests,
+ * `'reasoning'` for planning, budgeting, coaching, or debugging requests,
+ * and `'speed'` for general everyday prompts.
+ *
+ * @param query - The latest user message text.
+ * @returns The selected `RouteStrategy` (`'long-context'`, `'reasoning'`, or `'speed'`).
+ */
 function chooseRouteStrategy(query: string): RouteStrategy {
   const q = query.toLowerCase();
   if (
@@ -62,6 +83,20 @@ function chooseRouteStrategy(query: string): RouteStrategy {
 
 /**
  * Fallback parser if a fallback model outputs legacy `ACTION: {...}` or `ACTIONS: [...]` text.
+ *
+ * Scans `rawReply` for a legacy `ACTION:` or `ACTIONS:` JSON block, strips that block from
+ * the visible reply text, and executes up to 6 parsed actions when a valid Supabase client
+ * and `userId` are present.
+ *
+ * Side effects:
+ * - Calls `executeAgentTool` for each parsed action, which can read/write database records.
+ * - Logs a warning if JSON parsing fails.
+ *
+ * @param rawReply - Raw text returned by the language model.
+ * @param supabase - Authenticated Supabase client (or `null` for unauthenticated calls).
+ * @param userId - Authenticated user ID (or `null` when unauthenticated).
+ * @param userName - Display name passed to tool execution.
+ * @returns Object containing the cleaned user-facing `cleanReply` and any `executed` actions.
  */
 async function parseAndExecuteLegacyTextActions(
   rawReply: string,
@@ -140,6 +175,21 @@ async function parseAndExecuteLegacyTextActions(
   return { cleanReply, executed };
 }
 
+/**
+ * Handles `POST /api/ai`, the main AI assistant endpoint supporting both SSE streaming and JSON replies.
+ *
+ * Validates provider API keys and request `messages`, authenticates via Supabase session or
+ * an internal webhook secret (`x-internal-secret`), loads live platform context, builds the
+ * system prompt, and runs the multi-step AI tool loop (`runAgentWithTools`).
+ *
+ * Side effects:
+ * - Reads user platform context from Supabase (`fetchUserPlatformData`).
+ * - Invokes external AI providers and executes agent tools (DB reads/writes, web search).
+ * - Streams Server-Sent Events when `stream: true`, otherwise returns a JSON response.
+ *
+ * @param req - Next.js request containing `messages`, optional `persona`, `userContext`, `userName`, and `stream`.
+ * @returns Either an `text/event-stream` `Response` or a `NextResponse` JSON payload.
+ */
 export async function POST(req: NextRequest) {
   try {
     const keys = getProviderKeys();
@@ -247,6 +297,20 @@ export async function POST(req: NextRequest) {
 
     // Track executed actions during ReAct tool calls
     const toolExecutedActions: ActionExecuted[] = [];
+    /**
+     * Executes a single tool requested by the AI agent during the ReAct loop.
+     *
+     * Allows `web_research` even for internal unauthenticated calls, while requiring
+     * an authenticated user session and Supabase client for all platform database tools.
+     *
+     * Side effects:
+     * - Runs `freeWebSearch` or `executeAgentTool` (which may mutate DB tables).
+     * - Appends any `executedAction` summary to `toolExecutedActions`.
+     *
+     * @param name - Tool name invoked by the model.
+     * @param args - Key-value arguments supplied for the tool call.
+     * @returns The tool result object passed back into the AI conversation.
+     */
     const runTool = async (name: string, args: Record<string, any>) => {
       if (!authenticatedUser || !supabaseClient) {
         // Unauthenticated internal call can still run web_research
@@ -272,7 +336,24 @@ export async function POST(req: NextRequest) {
     if (stream) {
       const encoder = new TextEncoder();
       const readable = new ReadableStream({
+        /**
+         * Initializes the SSE stream, runs the AI agent loop, and pushes live events to the client.
+         *
+         * Side effects:
+         * - Enqueues `status`, `delta`, `done`, or `error` SSE chunks to `controller`.
+         * - Executes any legacy text actions if the model emits fallback `ACTION:` blocks.
+         * - Always closes `controller` when finished or on error.
+         *
+         * @param controller - Web `ReadableStreamDefaultController` used to emit SSE frames.
+         */
         async start(controller) {
+          /**
+           * Serializes and enqueues a single Server-Sent Event payload onto the response stream.
+           *
+           * Silently ignores write errors if the client has already disconnected/closed the stream.
+           *
+           * @param payload - Arbitrary JSON-serializable event object (e.g. `{ type: 'delta', text }`).
+           */
           const sendEvent = (payload: Record<string, unknown>) => {
             try {
               controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
@@ -296,6 +377,11 @@ export async function POST(req: NextRequest) {
                 maxSteps: 4,
                 temperature: 0.65,
                 onStatus: (text) => sendEvent({ type: 'status', text }),
+                /**
+                 * Streams each generated text chunk to the client and tracks token count.
+                 *
+                 * @param delta - Incremental text fragment emitted by the AI provider.
+                 */
                 onDelta: (delta) => {
                   streamedTokens++;
                   sendEvent({ type: 'delta', text: delta });

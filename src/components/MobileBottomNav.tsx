@@ -6,11 +6,17 @@ import { Home, Lock } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigation, NAV_OPTIONS_MAP } from '@/context/NavigationContext';
 
+/**
+ * Mobile-only bottom navigation bar with four customizable shortcut slots and
+ * a centered elevated Home button. Respects study lockdown by disabling links
+ * and displaying a lock indicator pill.
+ */
 export default function MobileBottomNav() {
   const pathname = usePathname();
   const { isGirly, theme } = useTheme();
   const { slots, isStudyLockdownActive } = useNavigation();
 
+  // Guard: hide navigation bar on authentication and maintenance routes
   if (pathname === '/login' || pathname === '/maintenance') return null;
 
   const opt1 = NAV_OPTIONS_MAP[slots[0]] || NAV_OPTIONS_MAP.notes;

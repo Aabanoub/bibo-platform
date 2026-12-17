@@ -15,9 +15,11 @@ export async function createServerClient() {
     anonKey,
     {
       cookies: {
+        /** Reads request cookies on the Next.js server. */
         getAll() {
           return cookieStore.getAll();
         },
+        /** Persists refreshed auth cookies when called inside mutable contexts (API routes/actions). */
         setAll(cookiesToSet: { name: string; value: string; options?: any }[]) {
           try {
             cookiesToSet.forEach(({ name, value, options }) => {

@@ -13,6 +13,14 @@ const NO_CACHE_HEADERS = {
 let blockA: Uint8Array | null = null;
 let blockB: Uint8Array | null = null;
 
+/**
+ * Lazily generates and caches two 64 KB blocks of cryptographically random bytes for download speed tests.
+ *
+ * Reusing two pre-filled random blocks avoids per-chunk RNG overhead while preventing HTTP
+ * compression (gzip/brotli) from artificially inflating measured throughput.
+ *
+ * @returns A tuple `[blockA, blockB]` of 65,536-byte `Uint8Array` buffers.
+ */
 function getRandomBlocks(): [Uint8Array, Uint8Array] {
   if (!blockA || !blockB) {
     blockA = new Uint8Array(65536);
@@ -23,6 +31,16 @@ function getRandomBlocks(): [Uint8Array, Uint8Array] {
   return [blockA, blockB];
 }
 
+/**
+ * Handles `GET /api/speed` for latency (`mode=ping`) and download throughput (`mode=download`) testing.
+ *
+ * - In `ping` mode (default): returns `{ ok: true, ts }` with strict no-cache headers.
+ * - In download mode: streams `size` bytes (default 4 MB, clamped between 256 KB and 16 MB) of
+ *   incompressible pseudo-random binary chunks using a `ReadableStream`.
+ *
+ * @param request - Incoming Edge `NextRequest` with optional `mode` and `size` query parameters.
+ * @returns JSON ping response or binary `application/octet-stream` response with `NO_CACHE_HEADERS`.
+ */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get('mode') || 'ping';
@@ -43,6 +61,14 @@ export async function GET(request: NextRequest) {
   let chunkIndex = 0;
 
   const stream = new ReadableStream({
+    /**
+     * Streams the next slice of random bytes into `controller` until `totalBytes` have been sent.
+     *
+     * Alternates between cached blocks `a` and `b` and mutates the leading bytes per chunk
+     * so consecutive chunks remain unique and incompressible.
+     *
+     * @param controller - Web `ReadableStreamDefaultController` pulling chunks on demand.
+     */
     pull(controller) {
       if (sentBytes >= totalBytes) {
         controller.close();
@@ -75,6 +101,15 @@ export async function GET(request: NextRequest) {
   });
 }
 
+/**
+ * Handles `POST /api/speed` for upload speed testing by draining the incoming request body and counting bytes.
+ *
+ * Reads the request stream chunk-by-chunk (or via `arrayBuffer()` if `request.body` is null)
+ * without persisting any data, then returns the total byte count and server timestamp.
+ *
+ * @param request - Incoming Edge `NextRequest` carrying the uploaded binary payload.
+ * @returns JSON `{ ok: true, receivedBytes, ts }`, or `400` `{ ok: false, error }` if the stream aborts.
+ */
 export async function POST(request: NextRequest) {
   let receivedBytes = 0;
 

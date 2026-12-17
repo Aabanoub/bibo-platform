@@ -28,6 +28,10 @@ export default function GlobalActiveStudyGuard() {
   useEffect(() => {
     if (!isStudyLockdownActive) return;
 
+    /**
+     * Capture-phase click interceptor that blocks navigation and non-timer buttons
+     * while study lockdown is active, allowing only elements marked as timer controls.
+     */
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -58,6 +62,10 @@ export default function GlobalActiveStudyGuard() {
     let isMounted = true;
     let realtimeChannel: any = null;
 
+    /**
+     * Checks Supabase for a running study timer on mount/route change, redirects off
+     * non-task routes, and subscribes to realtime timer changes across tabs/devices.
+     */
     async function initGuard() {
       try {
         const {
@@ -130,6 +138,7 @@ export default function GlobalActiveStudyGuard() {
     };
   }, [pathname, router, supabase]);
 
+  // Guard: only block non-task routes when an active remote study timer is locked
   if (!isLockedOnOtherRoute || pathname === '/tasks') {
     return null;
   }

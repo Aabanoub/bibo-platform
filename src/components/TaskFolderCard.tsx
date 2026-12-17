@@ -18,6 +18,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+/**
+ * Computes human-readable countdown status, urgency badge styling, and
+ * formatted date/time strings for a folder's exam or due date.
+ */
 export function getFolderCountdown(dueDateStr: string | null) {
   if (!dueDateStr) return null;
   const now = new Date();
@@ -84,6 +88,11 @@ interface TaskFolderCardProps {
   onAddLesson: (folder: TaskFolder, e: React.MouseEvent) => void;
 }
 
+/**
+ * Interactive card representing a task or exam subject folder.
+ * Displays folder theme styling, exam countdown badge, lesson completion
+ * progress bar, and quick actions to edit, delete, or add a lesson.
+ */
 export default function TaskFolderCard({
   folder,
   totalTasks,

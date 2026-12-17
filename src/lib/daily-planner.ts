@@ -57,18 +57,38 @@ export interface GeneratedDailyPlan {
 // Time Utilities
 // ---------------------------------------------------------------------------
 
+/**
+ * Converts a 24-hour `HH:MM` clock string into total minutes since midnight.
+ *
+ * @param timeStr - Time string in `HH:MM` format (e.g. `'09:30'`).
+ * @returns Total minutes elapsed since `00:00`.
+ */
 export function timeToMinutes(timeStr: string): number {
   const [hours, minutes] = timeStr.split(':').map(Number);
   return (hours || 0) * 60 + (minutes || 0);
 }
 
+/**
+ * Formats a minute offset into a 24-hour `HH:MM` string, wrapping cleanly across midnight
+ * for overnight schedules (e.g., `1500` -> `'01:00'`).
+ *
+ * @param totalMinutes - Minutes since midnight (may exceed 1440 or be negative).
+ * @returns Zero-padded `HH:MM` clock string.
+ */
 export function minutesToTime(totalMinutes: number): string {
+  // Double-modulo normalizes negative values and wraps >= 1440 values into [0, 1439]
   const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
   const h = Math.floor(normalized / 60);
   const m = normalized % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+/**
+ * Returns the default study block duration in minutes for a given task difficulty tier.
+ *
+ * @param difficulty - Optional task difficulty (`'easy' | 'medium' | 'hard'`).
+ * @returns Recommended duration in minutes (`25` for easy, `60` for hard, `45` for medium/default).
+ */
 export function getDefaultDurationForDifficulty(difficulty?: TaskDifficulty | null): number {
   switch (difficulty) {
     case 'easy':
@@ -81,6 +101,12 @@ export function getDefaultDurationForDifficulty(difficulty?: TaskDifficulty | nu
   }
 }
 
+/**
+ * Formats a `Date` object as a local-calendar `YYYY-MM-DD` string.
+ *
+ * @param d - Date instance to format.
+ * @returns Local date string in `YYYY-MM-DD` format.
+ */
 function toLocalDateStr(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -97,6 +123,17 @@ interface TimeSlot {
   end: number;
 }
 
+/**
+ * Computes contiguous open time intervals between `[startMin, endMin]` by subtracting
+ * locked or completed busy sessions, normalizing post-midnight times when operating overnight.
+ *
+ * @param startMin - Start of the available scheduling window in linear minutes.
+ * @param endMin - End of the available scheduling window in linear minutes.
+ * @param busySessions - Fixed sessions (locked or already completed) that cannot be moved.
+ * @param isOvernight - True when the workday wraps past midnight (end <= start).
+ * @param rawStartMin - Unshifted workday start minute used to detect post-midnight timestamps.
+ * @returns Chronologically ordered list of available `TimeSlot` intervals.
+ */
 function findFreeSlots(
   startMin: number,
   endMin: number,
@@ -106,17 +143,39 @@ function findFreeSlots(
 ): TimeSlot[] {
   // Sort busy intervals, normalizing overnight timestamps to linear minutes from day start
   const busyIntervals: TimeSlot[] = busySessions
-    .map((s) => {
-      let bStart = timeToMinutes(s.start_time);
-      let bEnd = timeToMinutes(s.end_time);
-      if (isOvernight) {
-        if (bStart < rawStartMin) bStart += 1440;
-        if (bEnd < rawStartMin) bEnd += 1440;
+    .map(
+      /**
+       * Converts a busy session's start/end strings into linear minute coordinates.
+       * @param s - Locked or completed schedule item.
+       * @returns Linear `{ start, end }` interval in minutes.
+       */
+      (s) => {
+        let bStart = timeToMinutes(s.start_time);
+        let bEnd = timeToMinutes(s.end_time);
+        if (isOvernight) {
+          if (bStart < rawStartMin) bStart += 1440;
+          if (bEnd < rawStartMin) bEnd += 1440;
+        }
+        return { start: bStart, end: bEnd };
       }
-      return { start: bStart, end: bEnd };
-    })
-    .filter((slot) => slot.end > startMin && slot.start < endMin)
-    .sort((a, b) => a.start - b.start);
+    )
+    .filter(
+      /**
+       * Keeps only busy intervals that overlap the active `[startMin, endMin]` window.
+       * @param slot - Linear busy interval.
+       * @returns True if the interval intersects the scheduling window.
+       */
+      (slot) => slot.end > startMin && slot.start < endMin
+    )
+    .sort(
+      /**
+       * Orders busy intervals by ascending start time so gaps can be scanned in one pass.
+       * @param a - First interval.
+       * @param b - Second interval.
+       * @returns Difference in start minutes.
+       */
+      (a, b) => a.start - b.start
+    );
 
   const freeSlots: TimeSlot[] = [];
   let cursor = startMin;
@@ -140,6 +199,15 @@ function findFreeSlots(
 // Core Deterministic Scheduler
 // ---------------------------------------------------------------------------
 
+/**
+ * Generates a deterministic, time-blocked daily study and task schedule.
+ * Preserves locked/completed sessions, enforces pedagogical lesson ordering (`Lesson 1 -> Lesson N`),
+ * prioritizes urgent/imminent deadlines, inserts restorative breaks after >=50m of consecutive study,
+ * and gracefully defers tasks that exceed daily study capacity or available hours.
+ *
+ * @param input - Tasks, folders, existing sessions, target date, and scheduling preferences.
+ * @returns Generated schedule sessions, workload overview metrics, AI-style insights, and overload notice.
+ */
 export function generateDeterministicDailyPlan(input: DailyPlannerInput): GeneratedDailyPlan {
   const targetDate = input.targetDate || toLocalDateStr(new Date());
   const prefs: SchedulingPreferences = {
@@ -147,7 +215,16 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     ...input.preferences,
   };
 
-  const foldersMap = new Map(input.folders.map((f) => [f.id, f]));
+  const foldersMap = new Map(
+    input.folders.map(
+      /**
+       * Indexes each folder by ID for O(1) due-date and subject-name lookups.
+       * @param f - Task folder record.
+       * @returns Key-value tuple `[f.id, f]`.
+       */
+      (f) => [f.id, f]
+    )
+  );
   const rawExisting = input.existingSessions || [];
 
   // Deduplicate existing sessions to ensure no duplicate tasks or breaks
@@ -169,6 +246,11 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
 
   // Locked or already completed sessions for this day must NEVER be moved
   const lockedOrDoneSessions = existingSessions.filter(
+    /**
+     * Retains fixed sessions (locked or already completed) that anchor the day's timeline.
+     * @param s - Existing schedule item.
+     * @returns True if the session is locked or completed.
+     */
     (s) => s.is_locked || s.is_completed
   );
 
@@ -176,69 +258,98 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   // Must be incomplete ('todo' or 'in_progress')
   // Exclude tasks already scheduled and locked for today
   const lockedTaskIds = new Set(
-    lockedOrDoneSessions.map((s) => s.task_id).filter(Boolean)
+    lockedOrDoneSessions
+      .map(
+        /**
+         * Extracts the associated task ID from a fixed session.
+         * @param s - Locked or completed schedule item.
+         * @returns Task ID string or `null`/`undefined`.
+         */
+        (s) => s.task_id
+      )
+      .filter(Boolean)
   );
 
   const pendingTasks = input.tasks.filter(
+    /**
+     * Selects incomplete tasks that are not already pinned by a locked/completed session today.
+     * @param t - Candidate task.
+     * @returns True if the task still needs to be scheduled.
+     */
     (t) => t.status !== 'done' && !lockedTaskIds.has(t.id)
   );
 
   // Calculate Priority Score for daily scheduling
-  const scoredTasks = pendingTasks.map((task) => {
-    const folder = task.folder_id ? foldersMap.get(task.folder_id) : undefined;
-    const duration =
-      task.estimated_duration && task.estimated_duration > 0
-        ? task.estimated_duration
-        : getDefaultDurationForDifficulty(task.difficulty);
+  const scoredTasks = pendingTasks.map(
+    /**
+     * Scores a pending task by priority weight, deadline/exam proximity, and in-progress momentum.
+     * @param task - Pending task to evaluate.
+     * @returns Enriched task wrapper with folder, resolved duration, difficulty, and numeric `urgencyScore`.
+     */
+    (task) => {
+      const folder = task.folder_id ? foldersMap.get(task.folder_id) : undefined;
+      const duration =
+        task.estimated_duration && task.estimated_duration > 0
+          ? task.estimated_duration
+          : getDefaultDurationForDifficulty(task.difficulty);
 
-    const difficulty = task.difficulty || 'medium';
+      const difficulty = task.difficulty || 'medium';
 
-    let urgencyScore = 0;
+      let urgencyScore = 0;
 
-    // 1. Base Priority
-    const priorityWeight: Record<TaskPriority, number> = {
-      urgent: 2000,
-      high: 1200,
-      medium: 500,
-      low: 100,
-    };
-    urgencyScore += priorityWeight[task.priority] || 500;
+      // 1. Base Priority
+      const priorityWeight: Record<TaskPriority, number> = {
+        urgent: 2000,
+        high: 1200,
+        medium: 500,
+        low: 100,
+      };
+      urgencyScore += priorityWeight[task.priority] || 500;
 
-    // 2. Deadlines / Exam proximity
-    const effectiveDueDate = task.due_date ? task.due_date.slice(0, 10) : folder?.due_date?.slice(0, 10);
-    if (effectiveDueDate) {
-      const todayMidnight = new Date(targetDate).getTime();
-      const [y, m, d] = effectiveDueDate.split('-').map(Number);
-      const dueMidnight = new Date(y, m - 1, d).getTime();
-      const diffDays = Math.round((dueMidnight - todayMidnight) / (1000 * 60 * 60 * 24));
+      // 2. Deadlines / Exam proximity
+      const effectiveDueDate = task.due_date ? task.due_date.slice(0, 10) : folder?.due_date?.slice(0, 10);
+      if (effectiveDueDate) {
+        const todayMidnight = new Date(targetDate).getTime();
+        const [y, m, d] = effectiveDueDate.split('-').map(Number);
+        const dueMidnight = new Date(y, m - 1, d).getTime();
+        const diffDays = Math.round((dueMidnight - todayMidnight) / (1000 * 60 * 60 * 24));
 
-      if (diffDays < 0) {
-        urgencyScore += 6000; // Overdue
-      } else if (diffDays === 0) {
-        urgencyScore += 4500; // Due today
-      } else if (diffDays === 1) {
-        urgencyScore += 2500; // Due tomorrow
-      } else if (diffDays <= 3) {
-        urgencyScore += 1200; // Imminent exam/deadline
+        if (diffDays < 0) {
+          urgencyScore += 6000; // Overdue
+        } else if (diffDays === 0) {
+          urgencyScore += 4500; // Due today
+        } else if (diffDays === 1) {
+          urgencyScore += 2500; // Due tomorrow
+        } else if (diffDays <= 3) {
+          urgencyScore += 1200; // Imminent exam/deadline
+        }
       }
-    }
 
-    // 3. Status bonus
-    if (task.status === 'in_progress') {
-      urgencyScore += 400;
-    }
+      // 3. Status bonus
+      if (task.status === 'in_progress') {
+        urgencyScore += 400;
+      }
 
-    return {
-      task,
-      folder,
-      duration,
-      difficulty,
-      urgencyScore,
-    };
-  });
+      return {
+        task,
+        folder,
+        duration,
+        difficulty,
+        urgencyScore,
+      };
+    }
+  );
 
   // Sort candidate tasks: Highest urgency first
-  scoredTasks.sort((a, b) => b.urgencyScore - a.urgencyScore);
+  scoredTasks.sort(
+    /**
+     * Orders scored tasks by descending urgency score.
+     * @param a - First scored task.
+     * @param b - Second scored task.
+     * @returns Positive if `b` is more urgent than `a`.
+     */
+    (a, b) => b.urgencyScore - a.urgencyScore
+  );
 
   // Compute available time window
   const rawStartMin = timeToMinutes(prefs.startTime);
@@ -277,6 +388,12 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   const deferredTasks: { task: Task; reason: string }[] = [];
 
   let accumulatedStudyMinutes = lockedOrDoneSessions.reduce(
+    /**
+     * Sums planned study minutes already committed to locked or completed task sessions.
+     * @param sum - Running total of minutes.
+     * @param s - Fixed session item.
+     * @returns Updated study minutes total.
+     */
     (sum, s) => sum + (s.session_type === 'task' ? s.duration_minutes : 0),
     0
   );
@@ -292,35 +409,52 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   // CRITICAL RULE: Within the same subject or series, earlier lessons MUST be
   // scheduled before later lessons (Lesson 1 -> 2 -> ... -> N).
   // A student cannot study Lesson 5 before Lesson 2, even if Lesson 5 is labeled "hard".
-  const enrichedScoredTasks = scoredTasks.map((item) => ({
-    ...item,
-    lessonInfo: extractLessonSequence(item.task.title, item.folder?.name),
-  }));
+  const enrichedScoredTasks = scoredTasks.map(
+    /**
+     * Attaches extracted series/lesson-number metadata to each scored task for pedagogical sorting.
+     * @param item - Scored task object.
+     * @returns Task wrapper augmented with `lessonInfo`.
+     */
+    (item) => ({
+      ...item,
+      lessonInfo: extractLessonSequence(item.task.title, item.folder?.name),
+    })
+  );
 
-  enrichedScoredTasks.sort((a, b) => {
-    // 1. Same subject/series pedagogical ordering
-    if (a.lessonInfo.seriesKey === b.lessonInfo.seriesKey) {
-      if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber !== null) {
-        if (a.lessonInfo.sequenceNumber !== b.lessonInfo.sequenceNumber) {
-          return a.lessonInfo.sequenceNumber - b.lessonInfo.sequenceNumber;
+  enrichedScoredTasks.sort(
+    /**
+     * Compares two enriched tasks, enforcing lesson sequence order within the same subject series
+     * before falling back to urgency deltas (>300 pts) and task difficulty weight.
+     *
+     * @param a - First candidate task.
+     * @param b - Second candidate task.
+     * @returns Sort comparator result (`<0` places `a` first, `>0` places `b` first).
+     */
+    (a, b) => {
+      // 1. Same subject/series pedagogical ordering
+      if (a.lessonInfo.seriesKey === b.lessonInfo.seriesKey) {
+        if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber !== null) {
+          if (a.lessonInfo.sequenceNumber !== b.lessonInfo.sequenceNumber) {
+            return a.lessonInfo.sequenceNumber - b.lessonInfo.sequenceNumber;
+          }
+        } else if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber === null) {
+          return -1;
+        } else if (a.lessonInfo.sequenceNumber === null && b.lessonInfo.sequenceNumber !== null) {
+          return 1;
         }
-      } else if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber === null) {
-        return -1;
-      } else if (a.lessonInfo.sequenceNumber === null && b.lessonInfo.sequenceNumber !== null) {
-        return 1;
       }
-    }
 
-    // 2. Between different subjects or non-series tasks:
-    // Significant urgency / imminent deadline differences take precedence
-    if (Math.abs(b.urgencyScore - a.urgencyScore) > 300) {
-      return b.urgencyScore - a.urgencyScore;
-    }
+      // 2. Between different subjects or non-series tasks:
+      // Significant urgency / imminent deadline differences take precedence
+      if (Math.abs(b.urgencyScore - a.urgencyScore) > 300) {
+        return b.urgencyScore - a.urgencyScore;
+      }
 
-    // 3. Secondary preference: Hard difficulty placed earlier in the day
-    const diffWeight: Record<string, number> = { hard: 3, medium: 2, easy: 1 };
-    return (diffWeight[b.difficulty] || 2) - (diffWeight[a.difficulty] || 2);
-  });
+      // 3. Secondary preference: Hard difficulty placed earlier in the day
+      const diffWeight: Record<string, number> = { hard: 3, medium: 2, easy: 1 };
+      return (diffWeight[b.difficulty] || 2) - (diffWeight[a.difficulty] || 2);
+    }
+  );
 
   const orderedQueue = enrichedScoredTasks;
 
@@ -420,12 +554,35 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   // Combine locked/done sessions with newly scheduled sessions with strict deduplication
   const combinedSessions: DailyScheduleItem[] = [...lockedOrDoneSessions];
   const combinedTaskIds = new Set(
-    lockedOrDoneSessions.map((s) => s.task_id).filter(Boolean)
+    lockedOrDoneSessions
+      .map(
+        /**
+         * Collects task IDs from fixed sessions to prevent duplicate task blocks.
+         * @param s - Locked or completed schedule item.
+         * @returns Task ID or `null`/`undefined`.
+         */
+        (s) => s.task_id
+      )
+      .filter(Boolean)
   );
   const combinedBreakSlots = new Set(
     lockedOrDoneSessions
-      .filter((s) => s.session_type === 'break')
-      .map((s) => `${s.start_time}-${s.end_time}`)
+      .filter(
+        /**
+         * Selects fixed break sessions so newly inserted breaks do not overlap them.
+         * @param s - Locked or completed schedule item.
+         * @returns True if `session_type === 'break'`.
+         */
+        (s) => s.session_type === 'break'
+      )
+      .map(
+        /**
+         * Builds a unique `start_time-end_time` key for an existing break slot.
+         * @param s - Break schedule item.
+         * @returns Slot key string.
+         */
+        (s) => `${s.start_time}-${s.end_time}`
+      )
   );
 
   for (const s of newScheduledSessions) {
@@ -444,21 +601,57 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   }
 
   // Sort sessions strictly by relative time from window start
-  combinedSessions.sort((a, b) => {
-    const relA = (timeToMinutes(a.start_time) - rawStartMin + 1440) % 1440;
-    const relB = (timeToMinutes(b.start_time) - rawStartMin + 1440) % 1440;
-    if (relA !== relB) return relA - relB;
-    return (a.sort_order ?? 0) - (b.sort_order ?? 0);
-  });
-  const allSessions = combinedSessions.map((s, idx) => ({ ...s, sort_order: idx }));
+  combinedSessions.sort(
+    /**
+     * Sorts combined sessions chronologically relative to `rawStartMin` (supporting overnight wrap),
+     * breaking ties by `sort_order`.
+     *
+     * @param a - First schedule item.
+     * @param b - Second schedule item.
+     * @returns Negative if `a` comes first, positive if `b` comes first.
+     */
+    (a, b) => {
+      const relA = (timeToMinutes(a.start_time) - rawStartMin + 1440) % 1440;
+      const relB = (timeToMinutes(b.start_time) - rawStartMin + 1440) % 1440;
+      if (relA !== relB) return relA - relB;
+      return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+    }
+  );
+  const allSessions = combinedSessions.map(
+    /**
+     * Re-indexes `sort_order` sequentially after final chronological sorting.
+     * @param s - Schedule item.
+     * @param idx - Zero-based sorted position.
+     * @returns Cloned session with updated `sort_order`.
+     */
+    (s, idx) => ({ ...s, sort_order: idx })
+  );
 
   // Compute workload overview
-  const totalTasks = allSessions.filter((s) => s.session_type === 'task').length;
+  const totalTasks = allSessions.filter(
+    /**
+     * Counts scheduled study-task blocks (excluding break blocks).
+     * @param s - Final schedule item.
+     * @returns True if `session_type === 'task'`.
+     */
+    (s) => s.session_type === 'task'
+  ).length;
   const completedTasks = allSessions.filter(
+    /**
+     * Counts completed study-task blocks for progress percentage calculation.
+     * @param s - Final schedule item.
+     * @returns True if the item is a completed task block.
+     */
     (s) => s.session_type === 'task' && s.is_completed
   ).length;
   const remainingTasks = totalTasks - completedTasks;
   const totalPlannedMinutes = allSessions.reduce(
+    /**
+     * Accumulates total planned study minutes across task sessions (excluding breaks).
+     * @param sum - Running minute sum.
+     * @param s - Final schedule item.
+     * @returns Updated minute sum.
+     */
     (sum, s) => sum + (s.session_type === 'task' ? s.duration_minutes : 0),
     0
   );
@@ -480,17 +673,38 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     : undefined;
 
   const insights: string[] = [];
-  const hardTasksCount = scoredTasks.filter((t) => t.difficulty === 'hard').length;
+  const hardTasksCount = scoredTasks.filter(
+    /**
+     * Counts pending tasks marked `'hard'` to report high-focus allocation insights.
+     * @param t - Scored task wrapper.
+     * @returns True if `t.difficulty === 'hard'`.
+     */
+    (t) => t.difficulty === 'hard'
+  ).length;
   if (hardTasksCount > 0) {
     insights.push(`Allocated ${hardTasksCount} demanding task${hardTasksCount === 1 ? '' : 's'} to high-focus morning slots.`);
   }
   const sequentialLessonsCount = enrichedScoredTasks.filter(
+    /**
+     * Counts tasks belonging to a numbered lesson sequence.
+     * @param t - Enriched scored task wrapper.
+     * @returns True if `sequenceNumber` is non-null.
+     */
     (t) => t.lessonInfo.sequenceNumber !== null
   ).length;
   if (sequentialLessonsCount > 1) {
     insights.push('Preserved natural pedagogical progression: earlier lessons are scheduled before later lessons.');
   }
-  if (allSessions.some((s) => s.session_type === 'break')) {
+  if (
+    allSessions.some(
+      /**
+       * Checks whether at least one restorative break was included in the day's plan.
+       * @param s - Final schedule item.
+       * @returns True if `session_type === 'break'`.
+       */
+      (s) => s.session_type === 'break'
+    )
+  ) {
     insights.push('Scheduled mindful breaks between long sessions to sustain cognitive stamina.');
   }
   if (deferredTasks.length > 0) {

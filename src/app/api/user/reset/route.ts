@@ -5,6 +5,22 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
+/**
+ * Handles `POST /api/user/reset` to completely wipe all platform data for the signed-in user.
+ *
+ * Requires the user's current account password and verifies it via `signInWithPassword` before
+ * deleting data. First attempts an atomic wipe via the `reset_user_data` PostgreSQL RPC;
+ * if unavailable, falls back to clearing all user-owned tables in dependency order and
+ * resetting the `profiles` row and Supabase Auth user metadata to factory defaults while
+ * preserving the user's email and password.
+ *
+ * Side effects:
+ * - Verifies credentials with Supabase Auth and updates user metadata (`auth.updateUser`).
+ * - Executes the `reset_user_data` RPC or deletes rows across 15+ user tables and resets `profiles`.
+ *
+ * @param req - Next.js request with JSON body `{ password: string }`.
+ * @returns JSON `{ success: true, message }` on success, or a `400`/`401`/`403`/`500` error response.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

@@ -44,7 +44,15 @@ export interface DeviceDiagnostics {
 
 // ── VAPID helper ────────────────────────────────────────────────────────────
 
+/**
+ * Converts a URL-safe Base64 string (used by VAPID Web Push public keys) into a raw `Uint8Array`
+ * suitable for `PushManager.subscribe({ applicationServerKey })`.
+ *
+ * @param base64String - URL-safe Base64-encoded VAPID public key.
+ * @returns Byte array representation of the decoded key.
+ */
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  // Pad to a multiple of 4 and swap URL-safe characters (-, _) back to standard Base64 (+, /)
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = atob(base64);
@@ -58,7 +66,10 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 // ── Device Diagnostics ──────────────────────────────────────────────────────
 
 /**
- * Perform a non-invasive capability inspection of the user's current device environment.
+ * Performs a non-invasive inspection of the user's browser environment to report
+ * Notification API, Service Worker, PushManager, PWA standalone, and VAPID key readiness.
+ *
+ * @returns Promise resolving to a `DeviceDiagnostics` snapshot (safe to call during SSR).
  */
 export async function inspectNotificationCapabilities(): Promise<DeviceDiagnostics> {
   if (typeof window === 'undefined') {
@@ -131,9 +142,12 @@ export async function inspectNotificationCapabilities(): Promise<DeviceDiagnosti
 // ── Authoritative Request Permission & Push Subscription ────────────────────
 
 /**
- * Prompts user for browser notification permission, registers /sw.js,
- * subscribes via VAPID public key, and persists the subscription authoritatively
- * through /api/notifications with database-level uniqueness.
+ * Prompts the user for browser notification permission, registers `/sw.js`,
+ * subscribes via the VAPID public key, and persists the push subscription authoritatively
+ * through `/api/notifications` with database-level uniqueness.
+ *
+ * @param explicitUserId - Optional authenticated user ID (falls back to reading from Supabase auth).
+ * @returns Promise resolving to the active `PushSubscription`, or `null` if denied/unsupported/failed.
  */
 export async function requestNotificationPermission(
   explicitUserId?: string
@@ -227,7 +241,13 @@ export async function requestNotificationPermission(
       });
 
       if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
+        const errData = await response.json().catch(
+          /**
+           * Gracefully falls back to an empty object if the error response body is not valid JSON.
+           * @returns Empty error payload object.
+           */
+          () => ({})
+        );
         console.error('Failed to register subscription on server:', errData);
       }
     }
@@ -241,6 +261,13 @@ export async function requestNotificationPermission(
 
 // ── Unsubscribe push notifications ──────────────────────────────────────────
 
+/**
+ * Unsubscribes the browser's active Web Push subscription and removes its endpoint
+ * from the server when `userId` is provided.
+ *
+ * @param userId - Optional owner user ID used to delete the stored subscription record on the backend.
+ * @returns Promise resolving to `true` if unsubscribed successfully, or `false` if unavailable/failed.
+ */
 export async function unsubscribePushNotifications(userId?: string): Promise<boolean> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return false;
 
@@ -272,8 +299,15 @@ export async function unsubscribePushNotifications(userId?: string): Promise<boo
 // ── Native Browser Notification (Mobile-safe via SW) ────────────────────────
 
 /**
- * Display a native browser notification safely through the active Service Worker.
- * Guaranteed mobile compatibility (avoids broken `new Notification()` constructor on Android).
+ * Displays a native browser notification safely through the active Service Worker,
+ * falling back to `new Notification()` on desktop browsers without an active SW.
+ * Using the Service Worker guarantees mobile compatibility (especially on Android).
+ *
+ * @param title - Notification heading text.
+ * @param body - Notification body message.
+ * @param tag - Deduplication/replacement tag (defaults to `'evolve-local'`).
+ * @param actionUrl - Deep-link route opened when the notification is clicked (defaults to `'/'`).
+ * @returns Promise that resolves once the notification is shown or gracefully skipped.
  */
 export async function sendLocalNotification(
   title: string,
@@ -326,8 +360,16 @@ export async function sendLocalNotification(
 // ── In-App Notification Creation (Idempotent) ───────────────────────────────
 
 /**
- * Persist an in-app notification row in the `notifications` table.
- * If `eventId` is provided, deduplicates against existing records.
+ * Persists an in-app notification row in the `notifications` table.
+ * If `eventId` is provided, deduplicates against existing records for idempotency.
+ *
+ * @param userId - Recipient user ID.
+ * @param title - Notification title.
+ * @param message - Notification body copy.
+ * @param type - Visual severity/category (`'info' | 'success' | 'warning' | 'error' | 'ai' | 'reminder'`).
+ * @param actionUrl - Optional in-app navigation path when clicked.
+ * @param eventId - Optional unique event key to prevent duplicate notifications.
+ * @returns Promise resolving to the persisted `InAppNotification` row, or `null` on insert failure.
  */
 export async function createInAppNotification(
   userId: string,
@@ -378,8 +420,11 @@ export async function createInAppNotification(
 // ── Background Scheduling System ────────────────────────────────────────────
 
 /**
- * Schedules a background notification in `scheduled_notifications`.
- * The free server-side cron runner dispatches this at `scheduledFor` even when the app is closed.
+ * Schedules a future background push notification in `scheduled_notifications` using
+ * an idempotency key so the server-side cron runner dispatches it at `scheduledFor` even when the app is closed.
+ *
+ * @param params - Notification content, category, target timestamp, user ID, and idempotency key.
+ * @returns Promise resolving to `true` if upserted successfully, otherwise `false`.
  */
 export async function scheduleBackgroundNotification(
   params: ScheduleNotificationParams
@@ -423,6 +468,13 @@ export async function scheduleBackgroundNotification(
 // Persisted in Supabase Auth user_metadata + localStorage fallback so no extra
 // database migration table is required and /settings never logs 404s.
 
+/**
+ * Builds the default `NotificationPreference` configuration for a user,
+ * auto-detecting the browser's IANA timezone when running client-side.
+ *
+ * @param userId - Target user ID.
+ * @returns Default `NotificationPreference` object with all channels enabled and quiet hours off.
+ */
 function getDefaultNotificationPreferences(userId: string): NotificationPreference {
   return {
     user_id: userId,
@@ -445,6 +497,13 @@ function getDefaultNotificationPreferences(userId: string): NotificationPreferen
   };
 }
 
+/**
+ * Fetches the user's notification preferences by merging defaults, localStorage cache,
+ * and authoritative `user_metadata.notification_preferences` from Supabase Auth.
+ *
+ * @param userId - Authenticated user ID.
+ * @returns Promise resolving to the merged `NotificationPreference` object.
+ */
 export async function fetchNotificationPreferences(
   userId: string
 ): Promise<NotificationPreference> {
@@ -476,6 +535,14 @@ export async function fetchNotificationPreferences(
   }
 }
 
+/**
+ * Updates the user's notification preferences locally in `localStorage` and remotely
+ * in Supabase Auth `user_metadata`, returning the merged preferences object.
+ *
+ * @param userId - Authenticated user ID.
+ * @param updates - Partial preference fields to merge over the current settings.
+ * @returns Promise resolving to the updated `NotificationPreference` object (or `null` if unavailable).
+ */
 export async function updateNotificationPreferences(
   userId: string,
   updates: Partial<NotificationPreference>

@@ -30,6 +30,11 @@ interface PaydayChecklistCardProps {
   onOpenSettings: () => void;
 }
 
+/**
+ * Interactive payday distribution checklist card for an active salary cycle.
+ * Tracks checked envelopes, live distributed/remaining totals, auto-deposits the
+ * "My Money" envelope into income transactions on completion, and supports archiving.
+ */
 export default function PaydayChecklistCard({
   cycle,
   plan,
@@ -96,6 +101,10 @@ export default function PaydayChecklistCard({
   }, [myMoneyItem, plan, cycle.salary_amount]);
 
   // Toggle item checkmark
+  /**
+   * Optimistically toggles an envelope item's checked state and persists the
+   * updated checklist array to Supabase.
+   */
   const handleToggleItem = async (itemId: string) => {
     setUpdatingId(itemId);
     try {
@@ -135,6 +144,10 @@ export default function PaydayChecklistCard({
   };
 
   // Complete and Archive Cycle (Adds "My Money" envelope to user balance)
+  /**
+   * Credits any "My Money" envelope allocation to the user's income ledger
+   * (idempotently), sends an in-app notification, and marks the cycle completed.
+   */
   const handleFinishAndArchive = async () => {
     setFinishing(true);
     try {
@@ -211,6 +224,10 @@ export default function PaydayChecklistCard({
   };
 
   // Archive Incomplete Cycle
+  /**
+   * Prompts for confirmation and archives the current salary cycle with an
+   * `archived_incomplete` status in Supabase.
+   */
   const handleArchiveIncomplete = async () => {
     if (!confirm('Archive this distribution cycle as incomplete? It will be safely stored in your distribution history.')) {
       return;

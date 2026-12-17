@@ -30,9 +30,15 @@ import { createClient } from '@/lib/supabase';
 import { useTheme } from '@/context/ThemeContext';
 import type { CountdownEvent, ReminderIntervalId } from '@/types';
 
+/**
+ * Builds the user-scoped localStorage key for cached countdown events.
+ */
 const getStorageKey = (userId?: string | null) =>
   userId ? `bibo_countdown_events_${userId}` : 'bibo_countdown_events_guest';
 
+/**
+ * Builds the user-scoped localStorage key storing the currently selected countdown ID.
+ */
 const getActiveIdKey = (userId?: string | null) =>
   userId ? `bibo_active_countdown_id_${userId}` : 'bibo_active_countdown_id_guest';
 
@@ -107,6 +113,11 @@ interface TimeRemaining {
   progress: number; // 0 to 100
 }
 
+/**
+ * Dashboard hero widget that renders a live ticking countdown timer to a pinned
+ * milestone, synchronizes countdown events with Supabase, and dispatches local
+ * and background push reminders as intervals become due.
+ */
 export default function CountdownWidget() {
   const supabase = createClient();
   const { isGirly } = useTheme();
@@ -131,6 +142,10 @@ export default function CountdownWidget() {
   });
 
   // 1. Initial Load & User-Scoped Sync with Supabase
+  /**
+   * Loads cached countdown events from localStorage for instant render and syncs
+   * authoritative user-scoped records from Supabase when authenticated.
+   */
   const loadData = useCallback(async () => {
     setIsSyncing(true);
     setDbError(null);
@@ -269,6 +284,10 @@ export default function CountdownWidget() {
   useEffect(() => {
     if (!activeEvent) return;
 
+    /**
+     * Computes remaining (or elapsed) days, hours, minutes, seconds, and
+     * completion progress percentage for the currently active countdown event.
+     */
     function calculate() {
       if (!activeEvent) return;
       const now = Date.now();
@@ -320,6 +339,10 @@ export default function CountdownWidget() {
   useEffect(() => {
     if (events.length === 0) return;
 
+    /**
+     * Evaluates all countdown events against their configured reminder intervals
+     * and dispatches browser, in-app, and web-push alerts for newly due items.
+     */
     async function checkReminders() {
       const now = Date.now();
       let hasUpdates = false;
@@ -419,6 +442,9 @@ export default function CountdownWidget() {
   }, [events, currentUser, supabase]);
 
   // 4. Persistence Handlers (Create / Update / Delete)
+  /**
+   * Updates local state and writes the countdown list to user-scoped localStorage.
+   */
   const saveEvents = async (newEvents: CountdownEvent[]) => {
     setEvents(newEvents);
     const storageKey = getStorageKey(currentUser?.id);
@@ -427,6 +453,10 @@ export default function CountdownWidget() {
     } catch { }
   };
 
+  /**
+   * Creates a new countdown event or updates an existing one in local state,
+   * localStorage, Supabase, and the background notification scheduler.
+   */
   const handleSaveEvent = async (
     data: Omit<CountdownEvent, 'id' | 'created_at'>,
     existingId?: string
@@ -629,6 +659,10 @@ export default function CountdownWidget() {
     saveEvents(updatedList);
   };
 
+  /**
+   * Deletes a countdown event locally, updates the active selection fallback,
+   * and removes the event plus any scheduled notifications from Supabase.
+   */
   const handleDeleteEvent = async (id: string) => {
     let user = currentUser;
     if (!user) {
@@ -677,6 +711,10 @@ export default function CountdownWidget() {
     }
   };
 
+  /**
+   * Sets the selected countdown event as active, persists the choice, and closes
+   * the event selector sheet.
+   */
   const handleSelectActive = (id: string) => {
     setActiveEventId(id);
     const activeKey = getActiveIdKey(currentUser?.id);
@@ -686,6 +724,9 @@ export default function CountdownWidget() {
     setShowEventList(false);
   };
 
+  /**
+   * Cycles backward to the previous countdown event in the list.
+   */
   const handlePrevEvent = () => {
     if (!events.length || !activeEvent) return;
     const currentIndex = events.findIndex((e) => e.id === activeEvent.id);
@@ -693,6 +734,9 @@ export default function CountdownWidget() {
     handleSelectActive(events[prevIndex].id);
   };
 
+  /**
+   * Cycles forward to the next countdown event in the list.
+   */
   const handleNextEvent = () => {
     if (!events.length || !activeEvent) return;
     const currentIndex = events.findIndex((e) => e.id === activeEvent.id);

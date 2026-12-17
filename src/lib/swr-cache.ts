@@ -7,6 +7,10 @@ interface CacheEnvelope<T> {
 
 const memoryCache = new Map<string, CacheEnvelope<unknown>>();
 
+/**
+ * Reads a cached value by `key` from memory first, then `sessionStorage` if within `maxAgeMs`.
+ * Returns `null` when missing or expired so callers fall back to fresh network fetching.
+ */
 export function getSwrCache<T>(key: string, maxAgeMs = 120_000): T | null {
   const now = Date.now();
   const mem = memoryCache.get(key) as CacheEnvelope<T> | undefined;
@@ -31,6 +35,7 @@ export function getSwrCache<T>(key: string, maxAgeMs = 120_000): T | null {
   }
 }
 
+/** Stores a timestamped snapshot in both in-memory cache and `sessionStorage` for fast route hydration. */
 export function setSwrCache<T>(key: string, value: T): void {
   const entry: CacheEnvelope<T> = { value, timestamp: Date.now() };
   memoryCache.set(key, entry);
@@ -42,6 +47,7 @@ export function setSwrCache<T>(key: string, value: T): void {
   }
 }
 
+/** Removes all in-memory and `sessionStorage` cache entries whose keys start with `prefix`. */
 export function invalidateSwrCache(prefix: string): void {
   for (const key of Array.from(memoryCache.keys())) {
     if (key.startsWith(prefix)) memoryCache.delete(key);

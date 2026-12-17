@@ -22,6 +22,22 @@ interface GradedQuiz {
   follow_up_task_title: string | null;
 }
 
+/**
+ * Handles `POST /api/ai/recall` for active-recall quizzing based on a completed study task.
+ *
+ * Operates in two modes:
+ * - `generate` (default): fetches up to 3 relevant user notes via RAG and asks the AI to
+ *   generate 3 conceptual recall questions with hints and key concepts.
+ * - `grade`: grades the student's submitted answers against the task and notes context,
+ *   returning a score, strengths, gaps, and an optional follow-up review task title.
+ *
+ * Side effects:
+ * - Verifies the user session via Supabase Auth.
+ * - Queries user notes (`searchUserNotesRag`) and calls `generateStructuredJson` (AI LLM).
+ *
+ * @param req - Next.js request with `{ taskTitle, mode?: 'generate' | 'grade', questions?, answers? }`.
+ * @returns JSON quiz payload (`topic`, `questions`, `usedNotesCount`), grading result, or error status.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

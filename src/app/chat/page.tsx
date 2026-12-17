@@ -15,6 +15,10 @@ import {
 } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 
+// ---------------------------------------------------------------------------
+// Types & Persona Configuration
+// ---------------------------------------------------------------------------
+
 type Persona = 'executive-assistant' | 'code-reviewer' | 'creative-brainstormer' | 'accountability-coach';
 
 const PERSONA_OPTIONS: { id: Persona; label: string }[] = [
@@ -35,6 +39,12 @@ const CHAT_STARTERS = [
 // Clean markdown renderer – handles headings, tables, code blocks, lists,
 // bold/italic, and strips any leaked internal `--- ACTION: {...}` directives.
 // ---------------------------------------------------------------------------
+
+/**
+ * Strips any leaked internal `ACTION: {...}` directives from assistant output
+ * and converts block-level Markdown (code fences, headings, pipe tables, rules,
+ * unordered/ordered lists, and paragraphs) into React elements.
+ */
 function renderMarkdown(rawText: string) {
   const cleanedText = rawText
     .replace(/(?:\n?\s*---+\s*\n+|\s*(?:---\s*)?)?(?:```(?:json)?\s*)?(?:\*{1,2}|_{1,2}|`)?\bACTION:\s*(?:\*{1,2}|_{1,2}|`)?\s*\{[^\n]*\}(?:\s*```)?/gi, '')
@@ -96,6 +106,9 @@ function renderMarkdown(rawText: string) {
 
     // Markdown table (| a | b |)
     if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s\-:|]+\|\s*$/.test(lines[i + 1])) {
+      /**
+       * Splits a pipe-delimited Markdown table row into trimmed cell strings.
+       */
       const parseRow = (r: string) =>
         r
           .trim()
@@ -199,7 +212,10 @@ function renderMarkdown(rawText: string) {
   return <>{elements}</>;
 }
 
-/** Handles **bold**, `inline code`, and plain text within a single line. */
+/**
+ * Parses inline Markdown formatting (`code`, `**bold**`, and `*italic*`)
+ * within a single line of text.
+ */
 function inlineMarkdown(text: string): React.ReactNode {
   // Split by bold and inline code markers
   const parts: React.ReactNode[] = [];
@@ -240,6 +256,11 @@ function inlineMarkdown(text: string): React.ReactNode {
 // ---------------------------------------------------------------------------
 // Animated typing dots
 // ---------------------------------------------------------------------------
+
+/**
+ * Renders three staggered bouncing dots while waiting for the first streaming
+ * token or status update from the AI assistant.
+ */
 function TypingIndicator() {
   return (
     <div className="flex items-end gap-3 px-4 py-2">
@@ -260,6 +281,12 @@ function TypingIndicator() {
 // ---------------------------------------------------------------------------
 // Chat Page
 // ---------------------------------------------------------------------------
+
+/**
+ * Interactive AI Assistant chat interface with persona switching, paginated
+ * Supabase message history, optimistic message bubbles, voice transcription,
+ * and live token streaming.
+ */
 export default function ChatPage() {
   const supabase = createClient();
 
@@ -277,7 +304,7 @@ export default function ChatPage() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const suppressAutoScrollRef = useRef(false);
 
-  // Auto-scroll on new messages / loading change
+  // Auto-scroll on new messages / loading change unless prepending older pages
   useEffect(() => {
     if (suppressAutoScrollRef.current) {
       suppressAutoScrollRef.current = false;
@@ -288,6 +315,11 @@ export default function ChatPage() {
 
   // Load recent chat history on mount (paginated)
   useEffect(() => {
+    /**
+     * Fetches the most recent `PAGE_SIZE` chat messages for the authenticated
+     * user in descending order, reverses them for chronological display, and
+     * sets `hasOlderMessages` if an extra row exists.
+     */
     async function loadHistory() {
       try {
         const {
@@ -324,8 +356,14 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ------ helpers ------
+  // -------------------------------------------------------------------------
+  // History Pagination & Message Persistence Helpers
+  // -------------------------------------------------------------------------
 
+  /**
+   * Loads the next older page of messages created before the earliest message
+   * currently in state, suppressing auto-scroll so the viewport stays anchored.
+   */
   const loadOlderMessages = useCallback(async () => {
     if (loadingOlder || !hasOlderMessages || messages.length === 0) return;
     setLoadingOlder(true);
@@ -361,6 +399,10 @@ export default function ChatPage() {
     }
   }, [loadingOlder, hasOlderMessages, messages, supabase]);
 
+  /**
+   * Persists a single `'user'` or `'assistant'` message to `chat_messages`
+   * tagged with the active `persona` and returns the inserted database row.
+   */
   const saveMessage = useCallback(
     async (role: 'user' | 'assistant', content: string) => {
       const {
@@ -383,6 +425,11 @@ export default function ChatPage() {
     [supabase, persona],
   );
 
+  /**
+   * Sends a user message (from form input or a quick-starter button), inserts
+   * an optimistic bubble, persists it, streams the AI reply via `streamAiChat`,
+   * and saves/displays the final assistant message or an error bubble.
+   */
   const handleSend = useCallback(
     async (e?: FormEvent, quickText?: string) => {
       e?.preventDefault();
@@ -465,6 +512,10 @@ export default function ChatPage() {
     [input, loading, messages, persona, saveMessage],
   );
 
+  /**
+   * Confirms with the user and deletes all persisted `chat_messages` for their
+   * account before clearing local message state.
+   */
   const handleClearChat = useCallback(async () => {
     if (!confirm('Clear all chat messages? This cannot be undone.')) return;
 
@@ -481,7 +532,10 @@ export default function ChatPage() {
     }
   }, [supabase]);
 
-  // Handle Enter to send (Shift+Enter for new line)
+  /**
+   * Submits the chat message when `Enter` is pressed without `Shift`, while
+   * preserving `Shift+Enter` for multiline input.
+   */
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -492,6 +546,9 @@ export default function ChatPage() {
     [handleSend],
   );
 
+  /**
+   * Formats an ISO timestamp into a localized `HH:MM` label for message bubbles.
+   */
   const formatTime = (iso: string) => {
     try {
       return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

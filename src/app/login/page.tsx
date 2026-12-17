@@ -19,8 +19,20 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
 type AuthMode = 'signin' | 'signup' | 'forgot_password';
 
+// ---------------------------------------------------------------------------
+// Login & Authentication Page
+// ---------------------------------------------------------------------------
+
+/**
+ * Handles user sign-in, account registration (with aesthetic theme selection),
+ * password reset requests, and email verification callback messaging.
+ */
 export default function LoginPage() {
   const router = useRouter();
   const supabase = createClient();
@@ -39,6 +51,14 @@ export default function LoginPage() {
     canResend?: boolean;
   } | null>(null);
 
+  // -------------------------------------------------------------------------
+  // Theme & URL/Session Listeners
+  // -------------------------------------------------------------------------
+
+  /**
+   * Updates the selected gender/aesthetic theme, persists it in `localStorage`,
+   * and toggles the `theme-female` CSS class on `document.documentElement`.
+   */
   const handleGenderSelect = (val: 'female' | 'male') => {
     setGender(val);
     if (typeof window !== 'undefined') {
@@ -51,7 +71,7 @@ export default function LoginPage() {
     }
   };
 
-  // Check URL parameters and auth state on mount
+  // Check URL parameters (email confirmation / errors) and subscribe to auth events on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -76,7 +96,7 @@ export default function LoginPage() {
         });
       }
 
-      // Check if user is already logged in
+      // Redirect away immediately if a valid session already exists
       supabase.auth.getUser().then(({ data }: any) => {
         if (data?.user) {
           router.push('/');
@@ -84,7 +104,7 @@ export default function LoginPage() {
       });
     }
 
-    // Listen for auth events (e.g. hash token exchange)
+    // Listen for auth events (e.g. hash token exchange after magic/confirmation links)
     const { data: authListener } = supabase.auth.onAuthStateChange((event: any, session: any) => {
       if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session?.user) {
         setMessage({ type: 'success', text: 'Authentication successful! Redirecting to dashboard...' });
@@ -99,6 +119,14 @@ export default function LoginPage() {
     };
   }, [router, supabase]);
 
+  // -------------------------------------------------------------------------
+  // Form Submission & Email Confirmation Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Processes form submission based on `mode`: sends a password reset link,
+   * registers a new Supabase user with profile metadata, or signs in via password.
+   */
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -241,7 +269,10 @@ export default function LoginPage() {
     }
   }
 
-  // Resend confirmation email handler
+  /**
+   * Resends the Supabase signup confirmation email to the trimmed `email` input,
+   * directing the verification callback to `/auth/callback`.
+   */
   async function handleResendConfirmation() {
     const cleanEmail = email.trim();
     if (!cleanEmail) {

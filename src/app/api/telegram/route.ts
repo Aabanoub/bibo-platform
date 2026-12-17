@@ -4,7 +4,18 @@ import { createClient } from '@supabase/supabase-js';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// Helper: send message back to Telegram
+/**
+ * Sends a Markdown-formatted reply message to a Telegram chat via the Telegram Bot API.
+ *
+ * Side effects:
+ * - Makes an HTTP POST request to `https://api.telegram.org/bot<token>/sendMessage`.
+ * - Logs any network or API error to the server console without throwing.
+ *
+ * @param token - Telegram bot authentication token.
+ * @param chatId - Target Telegram chat ID.
+ * @param text - Message body formatted with Telegram Markdown.
+ * @returns Resolves when the Telegram API request completes.
+ */
 async function sendTelegramMessage(token: string, chatId: number | string, text: string) {
   try {
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -21,6 +32,20 @@ async function sendTelegramMessage(token: string, chatId: number | string, text:
   }
 }
 
+/**
+ * Handles `POST /api/telegram`, the incoming Telegram Bot webhook endpoint.
+ *
+ * Verifies `TELEGRAM_BOT_TOKEN` and optional `TELEGRAM_WEBHOOK_SECRET`, handles `/start`
+ * with a welcome message, and forwards any other text message to the internal `/api/ai`
+ * endpoint using `x-internal-secret`, then relays the AI reply (and executed action notice)
+ * back to the Telegram user.
+ *
+ * Side effects:
+ * - Calls `/api/ai` internally and sends replies via the Telegram Bot API.
+ *
+ * @param req - Incoming Telegram webhook `NextRequest` containing an update payload.
+ * @returns JSON status `{ status: 'ok' | 'ignored' | 'warning' }` or an error response.
+ */
 export async function POST(req: NextRequest) {
   try {
     const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -98,6 +123,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/**
+ * Handles `GET /api/telegram` as a health-check endpoint confirming the webhook route is active.
+ *
+ * @returns JSON `{ status: 'online', description }`.
+ */
 export async function GET() {
   return NextResponse.json({
     status: 'online',

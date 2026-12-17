@@ -56,6 +56,12 @@ const WEEKDAYS = [
 
 const PRESET_EMOJIS = ['🤝', '🍔', '🎬', '📄', '🎒', '🏠', '🚗', '🛍️', '🏥', '📈', '📦', '💡', '✈️'];
 
+/**
+ * Modal for configuring zero-based salary distribution plans and viewing past
+ * payday cycle history. Lets users set expected salary, currency, payday schedule,
+ * and 100%-balanced category envelope percentages (protecting the static "My Money"
+ * envelope).
+ */
 export default function SalaryPlanModal({
   isOpen,
   onClose,
@@ -114,6 +120,10 @@ export default function SalaryPlanModal({
     if (!isOpen) return;
 
     let isMounted = true;
+    /**
+     * Fetches the user's saved salary distribution plan from Supabase when the
+     * modal opens, restoring schedule settings and category allocations.
+     */
     async function loadPlan() {
       setFetchingPlan(true);
       setError(null);
@@ -184,6 +194,10 @@ export default function SalaryPlanModal({
     if (!isOpen || activeTab !== 'history') return;
 
     let isMounted = true;
+    /**
+     * Loads the 20 most recent salary distribution cycles from Supabase when the
+     * user switches to the Distribution History tab.
+     */
     async function loadHistory() {
       setLoadingHistory(true);
       try {
@@ -232,24 +246,36 @@ export default function SalaryPlanModal({
   }, [numSalary, allocations]);
 
   // Handlers for Category Adjustments
+  /**
+   * Updates the percentage allocation for a specific envelope category, clamped to >= 0.
+   */
   const handlePercentageChange = (id: string, val: number) => {
     setAllocations((prev) =>
       prev.map((cat) => (cat.id === id ? { ...cat, percentage: Math.max(0, val) } : cat))
     );
   };
 
+  /**
+   * Updates the display name of an envelope category.
+   */
   const handleNameChange = (id: string, name: string) => {
     setAllocations((prev) =>
       prev.map((cat) => (cat.id === id ? { ...cat, name } : cat))
     );
   };
 
+  /**
+   * Updates the emoji icon assigned to an envelope category.
+   */
   const handleEmojiChange = (id: string, emoji: string) => {
     setAllocations((prev) =>
       prev.map((cat) => (cat.id === id ? { ...cat, emoji } : cat))
     );
   };
 
+  /**
+   * Appends a new custom envelope category using the next unused preset emoji.
+   */
   const handleAddCategory = () => {
     const newId = `cat_${Date.now()}`;
     const unusedEmoji =
@@ -265,6 +291,10 @@ export default function SalaryPlanModal({
     ]);
   };
 
+  /**
+   * Removes a custom envelope category unless it is the protected static
+   * "My Money" envelope or the final remaining category.
+   */
   const handleRemoveCategory = (id: string) => {
     const target = allocations.find((cat) => cat.id === id);
     if (target?.is_static || target?.id === 'my_money') {
@@ -274,6 +304,10 @@ export default function SalaryPlanModal({
     setAllocations((prev) => prev.filter((cat) => cat.id !== id));
   };
 
+  /**
+   * Adds any unallocated percentage remainder to the "Other" envelope (or the
+   * last category) so total allocations reach 100%.
+   */
   const handleAutoFillRemainder = () => {
     const diff = 100 - totalPercentage;
     if (diff <= 0) return;
@@ -290,6 +324,10 @@ export default function SalaryPlanModal({
   };
 
   // Save Plan to Supabase
+  /**
+   * Validates that allocations total 100% and salary is positive, then inserts
+   * or updates the user's salary distribution plan in Supabase.
+   */
   const handleSavePlan = async () => {
     if (!isBalanced || numSalary <= 0) return;
 
@@ -367,6 +405,7 @@ export default function SalaryPlanModal({
     }
   };
 
+  // Guard: skip rendering modal markup when closed
   if (!isOpen) return null;
 
   return (

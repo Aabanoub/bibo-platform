@@ -5,12 +5,28 @@ import { useRouter } from 'next/navigation';
 import { Wrench, RefreshCw, LogOut, Sparkles, ShieldAlert } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 
+// ---------------------------------------------------------------------------
+// Maintenance Lockout Page
+// ---------------------------------------------------------------------------
+
+/**
+ * Displays a maintenance notice when an account is temporarily locked for
+ * system updates, allowing the user to re-check status or sign out.
+ */
 export default function MaintenancePage() {
   const router = useRouter();
   const supabase = createClient();
   const [checking, setChecking] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  // -------------------------------------------------------------------------
+  // Status & Session Actions
+  // -------------------------------------------------------------------------
+
+  /**
+   * Triggers a brief checking indicator and performs a full navigation to `/`
+   * so middleware/session checks can re-evaluate account maintenance status.
+   */
   const handleRefresh = () => {
     setChecking(true);
     setTimeout(() => {
@@ -18,6 +34,10 @@ export default function MaintenancePage() {
     }, 600);
   };
 
+  /**
+   * Signs the current user out of Supabase and hard-redirects to `/login`,
+   * falling back to `/login` even if the sign-out request fails.
+   */
   const handleSignOut = async () => {
     setLoggingOut(true);
     try {

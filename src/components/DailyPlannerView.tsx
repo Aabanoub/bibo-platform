@@ -95,6 +95,12 @@ interface DailyPlannerViewProps {
   onSavePreferences?: (prefs: SchedulingPreferences) => Promise<void>;
 }
 
+/**
+ * Interactive daily study & task planner view.
+ * Generates deterministic AI schedules, supports drag-and-drop/stepper reordering
+ * and custom slot editing, exports PDFs, and manages cross-device synced focus
+ * timers with fullscreen lockdown, ambient noise checks, and active-recall quizzes.
+ */
 export default function DailyPlannerView({
   tasks,
   folders,
@@ -222,6 +228,10 @@ export default function DailyPlannerView({
 
   // ── CROSS-DEVICE ACTIVE TIMER SYNCHRONIZATION ──
   useEffect(() => {
+    /**
+     * Authenticates the user and restores any running or recently completed
+     * study/break timer from Supabase so progress stays synced across devices.
+     */
     async function initAuthAndTimer() {
       try {
         const {
@@ -323,6 +333,10 @@ export default function DailyPlannerView({
     };
   }, [userId, supabase]);
 
+  /**
+   * Maps the user's selected noise sensitivity preset to a numeric ambient
+   * volume threshold percentage.
+   */
   const getThresholdForSensitivity = useCallback(
     (sensitivity?: 'relaxed' | 'normal' | 'strict') => {
       switch (sensitivity) {
@@ -338,6 +352,10 @@ export default function DailyPlannerView({
     []
   );
 
+  /**
+   * Samples room microphone volume for 3.5 seconds and pauses the active study
+   * timer with an alert modal if ambient noise exceeds the sensitivity limit.
+   */
   const performNoiseCheck = useCallback(async () => {
     if (isCheckingNoiseRef.current) return;
     isCheckingNoiseRef.current = true;
@@ -463,6 +481,10 @@ export default function DailyPlannerView({
   // ---------------------------------------------------------------------------
 
   // Generate / Regenerate AI Plan for this day
+  /**
+   * Runs the deterministic daily planner over current tasks and preferences,
+   * updates overload/deferral notices, and persists the generated sessions.
+   */
   const handleGeneratePlan = async () => {
     if (isSaving) return;
 
@@ -495,6 +517,10 @@ export default function DailyPlannerView({
   };
 
   // Export AI planned schedule as premium luxury PDF
+  /**
+   * Fetches the user's profile name if signed in and generates a formatted PDF
+   * of the current day's schedule, prompting if no schedule exists yet.
+   */
   const handleExportPdf = async () => {
     if (currentDaySessions.length === 0) {
       setIsNoScheduleAlertOpen(true);
@@ -529,6 +555,9 @@ export default function DailyPlannerView({
   };
 
   // Toggle session locked state (protects from auto-rescheduling)
+  /**
+   * Toggles a session's `is_locked` flag so auto-rescheduling leaves its time fixed.
+   */
   const handleToggleLock = async (sessionId: string) => {
     const updated = currentDaySessions.map((s) =>
       s.id === sessionId ? { ...s, is_locked: !s.is_locked } : s
@@ -537,6 +566,10 @@ export default function DailyPlannerView({
   };
 
   // Toggle complete session & linked task
+  /**
+   * Applies an instant optimistic completion toggle for a session (and its
+   * linked task), then persists the update or rolls back on failure.
+   */
   const handleToggleComplete = async (session: DailyScheduleItem) => {
     const currentCompleted =
       optimisticOverrides[session.id] !== undefined
@@ -588,6 +621,10 @@ export default function DailyPlannerView({
   };
 
   // Start live study session timer (with cross-device database synchronization)
+  /**
+   * Starts or pauses the live focus countdown timer for a session, syncing
+   * wall-clock state to Supabase and updating the mobile lock-screen widget.
+   */
   const handleStartTimer = (session: DailyScheduleItem) => {
     if (activeTimerSessionId === session.id && timerRunning) {
       setTimerRunning(false);
@@ -647,6 +684,10 @@ export default function DailyPlannerView({
   };
 
   // Finish study timer early or on time and log actual duration
+  /**
+   * Completes the active timer session, logs actual elapsed minutes, adapts
+   * downstream unlocked sessions if the block overran, and clears remote sync.
+   */
   const handleFinishTimer = useCallback(
     async (session: DailyScheduleItem) => {
       if (isCompletingSession) return;
@@ -717,6 +758,10 @@ export default function DailyPlannerView({
   );
 
   // When active timer countdown finishes naturally
+  /**
+   * Plays the appropriate study or break alarm sound when a timer hits zero,
+   * opens the transition modal for the next block, and finalizes the session.
+   */
   const handleTimerCompleted = useCallback(
     async (session: DailyScheduleItem) => {
       const isBreak = session.session_type === 'break';
@@ -819,12 +864,19 @@ export default function DailyPlannerView({
   ]);
 
   // Remove a session from the daily schedule (NEVER deletes the underlying task!)
+  /**
+   * Removes a scheduled block from the current day's timeline without deleting
+   * the underlying task.
+   */
   const handleRemoveSession = async (sessionId: string) => {
     const filtered = currentDaySessions.filter((s) => s.id !== sessionId);
     await onSaveSchedule(filtered);
   };
 
   // Move task to tomorrow
+  /**
+   * Moves an uncompleted session from the current day to tomorrow's schedule.
+   */
   const handleMoveToTomorrow = async (session: DailyScheduleItem) => {
     const parts = currentDate.split('-').map(Number);
     const tomorrow = new Date(parts[0], parts[1] - 1, parts[2]);
@@ -849,6 +901,10 @@ export default function DailyPlannerView({
   // Rearrange Tasks Along the Day (Reordering & Drag-Drop)
   // ---------------------------------------------------------------------------
 
+  /**
+   * Reorders a session from `fromIndex` to `toIndex` and recalculates sequential
+   * start and end times while respecting any locked time slots.
+   */
   const handleMoveSession = async (fromIndex: number, toIndex: number) => {
     if (toIndex < 0 || toIndex >= currentDaySessions.length || fromIndex === toIndex) return;
 
@@ -878,10 +934,16 @@ export default function DailyPlannerView({
     await onSaveSchedule(updated);
   };
 
+  /**
+   * Records the index of the timeline item currently being dragged.
+   */
   const handleDragStart = (index: number) => {
     setDraggedIndex(index);
   };
 
+  /**
+   * Allows dropping onto a timeline card and highlights the target insertion index.
+   */
   const handleDragOver = (e: React.DragEvent, index: number) => {
     e.preventDefault();
     if (dragOverIndex !== index) {
@@ -889,6 +951,9 @@ export default function DailyPlannerView({
     }
   };
 
+  /**
+   * Completes a drag-and-drop reorder by moving the dragged session to `dropIndex`.
+   */
   const handleDrop = async (dropIndex: number) => {
     if (draggedIndex === null || draggedIndex === dropIndex) {
       setDraggedIndex(null);
@@ -901,12 +966,19 @@ export default function DailyPlannerView({
     await handleMoveSession(fromIndex, dropIndex);
   };
 
+  /**
+   * Opens the time-adjustment modal prefilled with the selected session's slot.
+   */
   const handleOpenTimeEdit = (session: DailyScheduleItem) => {
     setTimeEditingSession(session);
     setCustomStartTime(session.start_time);
     setCustomDuration(session.duration_minutes);
   };
 
+  /**
+   * Saves the edited start time and duration, locks the session to that slot,
+   * and re-sorts the day's timeline relative to the configured day start time.
+   */
   const handleSaveCustomTime = async () => {
     if (!timeEditingSession || !customStartTime || isSavingTimeSlot) return;
     setIsSavingTimeSlot(true);
@@ -945,9 +1017,14 @@ export default function DailyPlannerView({
     }
   };
 
+  /**
+   * Returns a session identifier unchanged for safe filter comparisons.
+   */
   const sessionIdSafe = (id: string) => id;
 
-  // Navigate Days
+  /**
+   * Shifts `currentDate` forward or backward by `step` days.
+   */
   const handleStepDay = (step: number) => {
     const parts = currentDate.split('-').map(Number);
     const d = new Date(parts[0], parts[1] - 1, parts[2]);

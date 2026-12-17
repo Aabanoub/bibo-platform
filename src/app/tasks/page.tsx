@@ -102,9 +102,17 @@ const PRIORITY_CONFIG: Record<
 };
 
 // ---------------------------------------------------------------------------
-// Smart Priority Scoring Algorithm
+// Smart Priority Scoring & Date Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Resolves the effective `YYYY-MM-DD` due date for a task, falling back to its
+ * parent folder's exam/due date when the task has no explicit deadline.
+ *
+ * @param task - Task record to inspect.
+ * @param folder - Optional parent subject folder.
+ * @returns Date string in `YYYY-MM-DD` format, or `null` if unscheduled.
+ */
 function getEffectiveDueDate(task: Task, folder?: TaskFolder): string | null {
   if (task.due_date) return task.due_date.slice(0, 10);
   if (folder?.due_date) return folder.due_date.slice(0, 10);
@@ -180,6 +188,14 @@ function calculateTaskScore(task: Task, folder?: TaskFolder): number {
   return score;
 }
 
+/**
+ * Checks whether an unfinished task's effective deadline (task due date or
+ * folder exam date) is strictly before today's local midnight.
+ *
+ * @param task - Task record to check.
+ * @param folder - Optional parent subject folder.
+ * @returns `true` if the task is not done and past due.
+ */
 function isTaskOverdue(task: Task, folder?: TaskFolder): boolean {
   if (task.status === 'done') return false;
   const effectiveDate = getEffectiveDueDate(task, folder);
@@ -191,6 +207,14 @@ function isTaskOverdue(task: Task, folder?: TaskFolder): boolean {
   return dueMidnight < todayMidnight;
 }
 
+/**
+ * Checks whether an unfinished task's effective deadline matches today's local
+ * date (`YYYY-MM-DD`).
+ *
+ * @param task - Task record to check.
+ * @param folder - Optional parent subject folder.
+ * @returns `true` if the task is not done and due today.
+ */
 function isTaskDueToday(task: Task, folder?: TaskFolder): boolean {
   if (task.status === 'done') return false;
   const effectiveDate = getEffectiveDueDate(task, folder);
@@ -202,6 +226,14 @@ function isTaskDueToday(task: Task, folder?: TaskFolder): boolean {
   return effectiveDate === todayStr;
 }
 
+/**
+ * Computes how many days have elapsed since a task's effective deadline,
+ * returning at least `1` when overdue or `0` if no effective due date exists.
+ *
+ * @param task - Overdue task record.
+ * @param folder - Optional parent subject folder.
+ * @returns Whole number of days overdue (minimum `1` when dated).
+ */
 function getDaysOverdue(task: Task, folder?: TaskFolder): number {
   const effectiveDate = getEffectiveDueDate(task, folder);
   if (!effectiveDate) return 0;
@@ -216,11 +248,22 @@ function getDaysOverdue(task: Task, folder?: TaskFolder): number {
 // Main Component
 // ---------------------------------------------------------------------------
 
+/**
+ * TasksPage
+ *
+ * Unified study and productivity workspace supporting two layouts (`ai_folders`
+ * with subject folders, exam countdowns, AI Daily Planner, Weekly Forecast, and
+ * AI Syllabus Import; or `classic` flat task list with quick-add bar and smart
+ * sorting). Includes SWR caching, Supabase Realtime sync, 15s background
+ * reminder checks, optimistic mutations with rollback, and PDF schedule export.
+ */
 export default function TasksPage() {
   const supabase = createClient();
   const { isStudyLockdownActive, authReady, currentUser } = useNavigation();
 
-  // Tasks state
+  // -------------------------------------------------------------------------
+  // Core Tasks, Folders & Planner State
+  // -------------------------------------------------------------------------
   const [tasks, setTasks] = useState<Task[]>([]);
   const [folders, setFolders] = useState<TaskFolder[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -247,6 +290,15 @@ export default function TasksPage() {
   const [isNoScheduleAlertOpen, setIsNoScheduleAlertOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
+  // -------------------------------------------------------------------------
+  // Schedule PDF Export & Workspace Layout Mode
+  // -------------------------------------------------------------------------
+
+  /**
+   * Exports today's planned AI study sessions (sorted chronologically relative
+   * to the user's daily start time) as a formatted PDF, or opens a prompt modal
+   * if no schedule has been generated for today yet.
+   */
   const handleExportSchedulePdf = async () => {
     const todayStr = toLocalDateStr(new Date());
     // Find today's schedule items
@@ -308,6 +360,12 @@ export default function TasksPage() {
   });
 
   useEffect(() => {
+    /**
+     * Listens for layout mode switches (`ai_folders` vs `classic`) triggered
+     * from Settings or another browser tab and updates local state.
+     *
+     * @param e - Custom `tasks_view_mode_changed` event or `StorageEvent`.
+     */
     const handleModeChange = (e: any) => {
       const mode = e?.detail || (typeof window !== 'undefined' ? (localStorage.getItem('tasks_view_mode') as 'ai_folders' | 'classic') : null);
       if (mode) {
@@ -373,10 +431,23 @@ export default function TasksPage() {
   // Folder expansion state (collapsed by default until expanded by the user)
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
+  // -------------------------------------------------------------------------
+  // Folder Accordion Expansion Helpers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Toggles the expanded/collapsed state of a single folder or the `unfiled`
+   * general tasks container.
+   *
+   * @param folderId - Folder ID or `'unfiled'`.
+   */
   const toggleExpandFolder = (folderId: string) => {
     setExpandedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
   };
 
+  /**
+   * Expands all subject folders and the general unfiled tasks container.
+   */
   const handleExpandAll = () => {
     const allExp: Record<string, boolean> = {};
     folders.forEach((f) => {
@@ -386,16 +457,23 @@ export default function TasksPage() {
     setExpandedFolders(allExp);
   };
 
+  /**
+   * Collapses every subject folder and the unfiled tasks container.
+   */
   const handleCollapseAll = () => {
     setExpandedFolders({});
   };
 
-  // Notification permission tracking
+  // -------------------------------------------------------------------------
+  // Browser Notification Permissions
+  // -------------------------------------------------------------------------
   const [notifPermission, setNotifPermission] = useState<string>('default');
   const [requestingPerm, setRequestingPerm] = useState(false);
 
 
-  // Check notification permission
+  /**
+   * Reads the browser's current `Notification.permission` status into state.
+   */
   const checkNotificationStatus = useCallback(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setNotifPermission(Notification.permission);
@@ -406,6 +484,12 @@ export default function TasksPage() {
     checkNotificationStatus();
   }, [checkNotificationStatus]);
 
+  /**
+   * Requests browser notification permission from the user and updates
+   * `notifPermission` with the resulting permission state.
+   *
+   * @returns `true` if permission is granted, otherwise `false`.
+   */
   const requestPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return false;
     setRequestingPerm(true);
@@ -420,9 +504,14 @@ export default function TasksPage() {
   };
 
   // ---------------------------------------------------------------------------
-  // Data Fetching: Tasks & Folders
+  // Data Fetching: Tasks & Folders (SWR Cache + Parallel Supabase Queries)
   // ---------------------------------------------------------------------------
 
+  /**
+   * Hydrates tasks and folders from SWR cache for instant display, then fetches
+   * fresh `tasks` and `task_folders` rows in parallel via `Promise.all` and
+   * updates the cache.
+   */
   const fetchTasks = useCallback(async () => {
     if (!authReady) return;
     setLoading(true);
@@ -485,6 +574,13 @@ export default function TasksPage() {
   const plannerDateRef = useRef(plannerDate);
   plannerDateRef.current = plannerDate;
 
+  /**
+   * Fetches the user's scheduling preferences from `profiles` and the last 90
+   * days of `daily_schedule_items` in parallel, then filters today's/selected
+   * date's sessions into `scheduleItems`.
+   *
+   * @param date - Optional `YYYY-MM-DD` target date; defaults to `plannerDateRef.current`.
+   */
   const fetchScheduleAndProfile = useCallback(async (date?: string) => {
     if (!authReady || !currentUser?.id) return;
     const targetDate = date || plannerDateRef.current;
@@ -539,6 +635,10 @@ export default function TasksPage() {
     let scheduleChannel: ReturnType<typeof supabase.channel> | null = null;
     let foldersChannel: ReturnType<typeof supabase.channel> | null = null;
 
+    /**
+     * Subscribes to live Supabase Realtime `postgres_changes` on `tasks`,
+     * `daily_schedule_items`, and `task_folders` for the signed-in user.
+     */
     async function setupRealtime() {
       const {
         data: { user },
@@ -700,6 +800,10 @@ export default function TasksPage() {
   const todayRef = useRef<string>(toLocalDateStr(new Date()));
 
   useEffect(() => {
+    /**
+     * Detects when local midnight rolls over to a new calendar day and reloads
+     * planner date, tasks, and schedule items accordingly.
+     */
     function checkDateRollover() {
       const todayNow = toLocalDateStr(new Date());
       if (todayNow !== todayRef.current) {
@@ -710,6 +814,10 @@ export default function TasksPage() {
       }
     }
 
+    /**
+     * Checks for date rollover and refreshes tasks and schedule items when the
+     * user returns to this browser tab.
+     */
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         checkDateRollover();
@@ -731,6 +839,17 @@ export default function TasksPage() {
     };
   }, [fetchTasks, fetchScheduleAndProfile, plannerDate]);
 
+  // -------------------------------------------------------------------------
+  // AI Daily Planner & Schedule Persistence Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Deduplicates and persists schedule items for `plannerDate` (replacing the
+   * day's rows) as well as any sessions rescheduled to other dates, then
+   * refreshes schedule state from Supabase.
+   *
+   * @param newItems - Updated list of daily schedule sessions from the planner.
+   */
   const handleSaveSchedule = async (newItems: DailyScheduleItem[]) => {
     try {
       const {
@@ -842,6 +961,13 @@ export default function TasksPage() {
     }
   };
 
+  /**
+   * Updates a task's completion status in Supabase and local state when toggled
+   * directly from the AI Daily Planner view.
+   *
+   * @param taskId - ID of the task to update.
+   * @param completed - Whether the task is now completed (`done`) or open (`todo`).
+   */
   const handleCompleteTaskFromPlanner = async (taskId: string, completed: boolean) => {
     try {
       const {
@@ -963,6 +1089,12 @@ export default function TasksPage() {
     }
   };
 
+  /**
+   * Saves the user's daily scheduling window, high-focus hours, break length,
+   * and daily study cap to the `profiles` table and updates local profile state.
+   *
+   * @param prefs - Updated scheduling preferences from the planner settings form.
+   */
   const handleSavePreferences = async (prefs: SchedulingPreferences) => {
     try {
       const {
@@ -1003,6 +1135,11 @@ export default function TasksPage() {
   useEffect(() => {
     if (tasks.length === 0) return;
 
+    /**
+     * Scans active tasks with pending reminders whose `reminder_at` timestamp
+     * has arrived, dispatches local/in-app/push notifications, and marks
+     * `reminder_sent = true` in Supabase.
+     */
     async function checkTaskReminders() {
       const now = Date.now();
       for (const t of tasks) {
@@ -1191,22 +1328,45 @@ export default function TasksPage() {
   // Folder Handlers (Create, Edit, Delete, Select)
   // ---------------------------------------------------------------------------
 
+  /**
+   * Opens the folder modal in create mode.
+   */
   const handleOpenCreateFolder = () => {
     setEditingFolder(null);
     setIsFolderModalOpen(true);
   };
 
+  /**
+   * Opens the folder modal pre-populated with an existing folder for editing.
+   *
+   * @param folder - Folder record to edit.
+   * @param e - Click event (stopped from bubbling to accordion toggle).
+   */
   const handleOpenEditFolder = (folder: TaskFolder, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingFolder(folder);
     setIsFolderModalOpen(true);
   };
 
+  /**
+   * Opens the delete confirmation dialog for the specified subject folder.
+   *
+   * @param folder - Folder selected for deletion or clearing.
+   * @param e - Click event (stopped from bubbling to accordion toggle).
+   */
   const handleOpenDeleteFolder = (folder: TaskFolder, e: React.MouseEvent) => {
     e.stopPropagation();
     setDeletingFolder(folder);
   };
 
+  /**
+   * Prepares to add a new lesson/task inside the chosen folder: in `classic`
+   * mode focuses the quick-add bar scoped to that folder; in `ai_folders` mode
+   * opens the unified task modal pre-assigned to that folder.
+   *
+   * @param folder - Target subject folder.
+   * @param e - Click event (stopped from bubbling to card selection).
+   */
   const handleAddLessonToFolder = (folder: TaskFolder, e: React.MouseEvent) => {
     e.stopPropagation();
     if (tasksViewMode === 'classic') {
@@ -1219,6 +1379,12 @@ export default function TasksPage() {
     }
   };
 
+  /**
+   * Creates a new subject folder or updates `editingFolder` in Supabase and
+   * syncs the `folders` state.
+   *
+   * @param data - Folder name, description, exam/due date, color, and icon.
+   */
   const handleSaveFolder = async (data: {
     name: string;
     description: string;
@@ -1273,6 +1439,13 @@ export default function TasksPage() {
     }
   };
 
+  /**
+   * Optimistically deletes or clears a subject folder (either deleting its tasks
+   * and scheduled reminders/sessions or unlinking tasks to General) and rolls
+   * back all state slices if the Supabase mutation fails.
+   *
+   * @param mode - Chosen deletion behavior (`clear_tasks_only`, `delete_folder_and_tasks`, or `delete_folder_keep_tasks`).
+   */
   const handleDeleteFolder = async (mode: DeleteFolderMode) => {
     if (!deletingFolder) return;
     const folderId = deletingFolder.id;
@@ -1481,6 +1654,16 @@ export default function TasksPage() {
     }
   };
 
+  // -------------------------------------------------------------------------
+  // Quick-Add Presets & Unified Task Modal Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Sets or clears `quickDueDate` in the Classic quick-add bar using relative
+   * local calendar presets (`today`, `tomorrow`, or `clear`).
+   *
+   * @param preset - Date preset option.
+   */
   const setQuickDatePreset = (preset: 'today' | 'tomorrow' | 'clear') => {
     const now = new Date();
     if (preset === 'today') {
@@ -1500,6 +1683,13 @@ export default function TasksPage() {
     }
   };
 
+  /**
+   * Sets `quickReminderAt` using a relative time preset (`1h`, `tonight`, or
+   * `tomorrow_9am`) formatted for `datetime-local`, and prompts for browser
+   * notification permission if not yet granted.
+   *
+   * @param preset - Reminder preset option.
+   */
   const setQuickReminderPreset = async (preset: '1h' | 'tonight' | 'tomorrow_9am') => {
     const now = new Date();
     let target = new Date();
@@ -3542,6 +3732,15 @@ interface TaskItemProps {
   onSelectFolder?: (folderId: string) => void;
 }
 
+/**
+ * TaskItem
+ *
+ * Renders a single minimalist task/lesson row with a 1-tap completion toggle,
+ * folder/priority/duration/due-date/reminder metadata chips, overdue styling,
+ * and quick In-Progress, Edit, and Delete action buttons.
+ *
+ * @param props - Task item data and callback handlers.
+ */
 function TaskItem({
   task,
   folder,

@@ -6,6 +6,20 @@ import { createServerClient } from '@/lib/supabase-server';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+/**
+ * Handles `POST /api/ai/vision` to analyze uploaded images (receipts, syllabi, or documents) with Gemini Vision.
+ *
+ * Accepts either `multipart/form-data` (with an `image` file) or JSON (`image` base64 string),
+ * selects a mode-specific JSON extraction prompt (`receipt`, `syllabus`, or `document`),
+ * and tries candidate Gemini models sequentially while respecting cooldowns on 429/quota errors.
+ *
+ * Side effects:
+ * - Verifies the user session via Supabase Auth.
+ * - Calls Google GenAI (`ai.models.generateContent`) and marks rate-limited models on cooldown.
+ *
+ * @param req - Next.js request with image data and optional `mode` (`'receipt' | 'document' | 'syllabus'`).
+ * @returns JSON `{ mode, data }` containing the parsed structured extraction, or an error response.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

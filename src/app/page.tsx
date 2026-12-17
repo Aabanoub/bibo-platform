@@ -24,6 +24,10 @@ import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import CountdownWidget from '@/components/CountdownWidget';
 import type { Task, Transaction, Habit, HabitLog, Note } from '@/types';
 
+// ---------------------------------------------------------------------------
+// Types & Default State
+// ---------------------------------------------------------------------------
+
 interface DashboardData {
   openTasks: number;
   completedToday: number;
@@ -54,6 +58,15 @@ const defaultData: DashboardData = {
   recentlyUpdatedNotes: 0,
 };
 
+// ---------------------------------------------------------------------------
+// Main Dashboard Page
+// ---------------------------------------------------------------------------
+
+/**
+ * Primary overview page displaying live summaries for tasks, finance, habits,
+ * and notes, along with quick actions and platform tool shortcuts filtered
+ * against the user's mobile bottom navigation slots.
+ */
 export default function DashboardPage() {
   const supabase = createClient();
   const { slots, currentUser } = useNavigation();
@@ -61,6 +74,11 @@ export default function DashboardPage() {
   const [userName, setUserName] = useState('');
   const [loading, setLoading] = useState(true);
 
+  // -------------------------------------------------------------------------
+  // SWR Cache Hydration & Date Utilities
+  // -------------------------------------------------------------------------
+
+  // Hydrate immediately from local SWR cache so the dashboard renders without a blank wait
   useEffect(() => {
     if (!currentUser?.id) return;
     const cached = getSwrCache<{ data: DashboardData; userName: string }>(`dashboard_${currentUser.id}`);
@@ -71,7 +89,10 @@ export default function DashboardPage() {
     }
   }, [currentUser?.id]);
 
-  // Local date helper to avoid UTC midnight date slippage
+  /**
+   * Formats a `Date` as a local `YYYY-MM-DD` string to avoid UTC midnight
+   * date slippage when comparing against `habit_logs` and `transactions` dates.
+   */
   const getLocalDateStr = (d: Date = new Date()): string => {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -79,6 +100,15 @@ export default function DashboardPage() {
     return `${y}-${m}-${day}`;
   };
 
+  // -------------------------------------------------------------------------
+  // Data Fetching & Aggregation
+  // -------------------------------------------------------------------------
+
+  /**
+   * Fetches counts and transactions in parallel for the authenticated user,
+   * computes income/expense/habit metrics, updates component state, and
+   * refreshes the SWR cache.
+   */
   const fetchDashboard = useCallback(async () => {
     try {
       const {
@@ -215,6 +245,10 @@ export default function DashboardPage() {
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
+    /**
+     * Subscribes to `postgres_changes` across tasks, habits, habit_logs,
+     * transactions, and notes filtered by the signed-in user's ID.
+     */
     async function setupLiveDashboard() {
       const {
         data: { user },
@@ -264,6 +298,10 @@ export default function DashboardPage() {
   const todayRef = useRef<string>(getLocalDateStr());
 
   useEffect(() => {
+    /**
+     * Compares the current local date against `todayRef` and triggers a
+     * dashboard refresh whenever the calendar day rolls over past midnight.
+     */
     function checkDateRollover() {
       const current = getLocalDateStr();
       if (current !== todayRef.current) {
@@ -272,6 +310,10 @@ export default function DashboardPage() {
       }
     }
 
+    /**
+     * Refreshes dashboard data when the browser tab becomes visible again so
+     * stale background tabs stay synchronized.
+     */
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         checkDateRollover();
@@ -292,6 +334,14 @@ export default function DashboardPage() {
     };
   }, [fetchDashboard]);
 
+  // -------------------------------------------------------------------------
+  // Formatting & Derived View Configuration
+  // -------------------------------------------------------------------------
+
+  /**
+   * Returns a time-of-day greeting (`Good morning`, `Good afternoon`, or
+   * `Good evening`) based on the local clock hour.
+   */
   function getGreeting(): string {
     const hour = new Date().getHours();
     if (hour < 12) return 'Good morning';
@@ -299,6 +349,9 @@ export default function DashboardPage() {
     return 'Good evening';
   }
 
+  /**
+   * Formats today's date in long US English format (e.g., `Monday, January 1, 2026`).
+   */
   function formatDate(): string {
     return new Date().toLocaleDateString('en-US', {
       weekday: 'long',

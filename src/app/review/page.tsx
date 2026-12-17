@@ -34,6 +34,14 @@ import {
 // ---------------------------------------------------------------------------
 // Rich Markdown Renderer (Bold, Italic, Code, Tables, Lists, HR, Arabic dir="auto")
 // ---------------------------------------------------------------------------
+
+/**
+ * Converts a line of inline markdown text into styled React nodes (bold, italic,
+ * inline code, and plain text fragments).
+ *
+ * @param text - Raw inline markdown string.
+ * @returns An array of React elements representing each inline token.
+ */
 function renderInlineNodes(text: string): React.ReactNode {
   const tokens = tokenizeInlineMarkdown(text);
   return tokens.map((token, idx) => {
@@ -65,6 +73,14 @@ function renderInlineNodes(text: string): React.ReactNode {
   });
 }
 
+/**
+ * Parses a full markdown document (headings, tables, bullet/ordered lists,
+ * horizontal rules, and paragraphs) and renders it with responsive Tailwind styles
+ * and automatic RTL/LTR direction support.
+ *
+ * @param text - Full markdown string returned by the AI coach.
+ * @returns A React element tree rendering all parsed markdown blocks.
+ */
 function renderMarkdownWithTables(text: string) {
   const blocks = parseReviewMarkdown(text);
 
@@ -158,9 +174,24 @@ function renderMarkdownWithTables(text: string) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Main Component
+// ---------------------------------------------------------------------------
+
+/**
+ * WeeklyReviewPage
+ *
+ * Displays the user's 7-day Sunday Life Review across finances, tasks, habits,
+ * and notes, along with 30-day AI cross-domain correlations, on-demand AI
+ * Executive Coach synthesis (cached per week in localStorage), and lazy-loaded
+ * PDF report export.
+ */
 export default function WeeklyReviewPage() {
   const supabase = createClient();
 
+  // -------------------------------------------------------------------------
+  // Component State
+  // -------------------------------------------------------------------------
   const [loading, setLoading] = useState(true);
   const [generatingAi, setGeneratingAi] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -190,6 +221,16 @@ export default function WeeklyReviewPage() {
   const [correlations, setCorrelations] = useState<LifeCorrelationInsights | null>(null);
   const [calibration, setCalibration] = useState<DurationCalibrationSummary | null>(null);
 
+  // -------------------------------------------------------------------------
+  // Data Fetching & Weekly Analytics
+  // -------------------------------------------------------------------------
+
+  /**
+   * Fetches the user's last 30 days of tasks, habits, habit logs, schedule
+   * items, transactions, and this week's notes in parallel, restores any cached
+   * AI review for the current week window, and computes summary stats plus
+   * cross-domain life correlations.
+   */
   const loadWeeklyData = useCallback(async () => {
     try {
       setLoading(true);
@@ -293,6 +334,15 @@ export default function WeeklyReviewPage() {
     loadWeeklyData();
   }, [loadWeeklyData]);
 
+  // -------------------------------------------------------------------------
+  // AI Synthesis & PDF Report Export
+  // -------------------------------------------------------------------------
+
+  /**
+   * Sends the computed 7-day metrics and 30-day correlation insights to `/api/ai`
+   * using the `accountability-coach` persona to generate a structured markdown
+   * weekly review, then caches the result in `localStorage`.
+   */
   const generateAiSynthesis = async () => {
     setGeneratingAi(true);
     try {
@@ -354,6 +404,11 @@ Score out of 10 with brief justification based specifically on this 7-day window
     }
   };
 
+  /**
+   * Lazily imports `@/lib/pdf-report` after yielding one animation frame and
+   * downloads an executive weekly summary PDF including transactions, tasks,
+   * correlations, calibration, and any generated AI synthesis.
+   */
   const handleDownloadPdf = async () => {
     if (exportingPdf) return;
     setPdfError(null);

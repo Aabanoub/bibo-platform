@@ -1,3 +1,7 @@
+/**
+ * App-wide Suspense loading fallback rendered immediately during client route transitions.
+ * Displays animated skeleton cards and rows so pages never flash blank screens.
+ */
 export default function AppLoading() {
   return (
     <div className="space-y-6 animate-pulse p-1" aria-busy="true" aria-label="Loading page">

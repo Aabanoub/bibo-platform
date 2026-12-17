@@ -91,6 +91,11 @@ interface TaskFolderModalProps {
   initialFolder?: TaskFolder | null;
 }
 
+/**
+ * Modal dialog for creating or editing a subject/exam task folder.
+ * Lets the user customize folder name, exam due date (with quick presets),
+ * icon, accent color theme, and optional lesson notes.
+ */
 export default function TaskFolderModal({
   isOpen,
   onClose,
@@ -129,9 +134,12 @@ export default function TaskFolderModal({
     setError(null);
   }, [initialFolder, isOpen]);
 
+  // Guard: skip rendering modal when closed
   if (!isOpen) return null;
 
-  // Preset helper for Exam Date
+  /**
+   * Sets the folder due date to `daysAhead` days from today at 9:00 AM local time.
+   */
   const setDatePreset = (daysAhead: number) => {
     const target = new Date();
     target.setDate(target.getDate() + daysAhead);
@@ -140,6 +148,10 @@ export default function TaskFolderModal({
     setDueDate(new Date(target.getTime() - offset).toISOString().slice(0, 16));
   };
 
+  /**
+   * Validates the folder name, converts the optional local due date to ISO,
+   * invokes `onSave`, and closes the modal on success.
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || saving) return;

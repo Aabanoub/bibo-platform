@@ -7,6 +7,13 @@ import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+/**
+ * Creates a Supabase admin client using the service role key (when valid) or the anon key fallback.
+ *
+ * Throws if `NEXT_PUBLIC_SUPABASE_URL` or a valid key is unavailable.
+ *
+ * @returns A configured Supabase client for background notification dispatch.
+ */
 function getSupabaseAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -26,6 +33,22 @@ function getSupabaseAdmin() {
 // GET or POST /api/cron/notifications — Background Notification Dispatcher
 // Evaluates due items in `scheduled_notifications` and delivers in-app + push
 // ---------------------------------------------------------------------------
+/**
+ * Processes and delivers all due pending entries from `scheduled_notifications`.
+ *
+ * Authorizes either a `CRON_SECRET` bearer token (processes all users) or a signed-in user
+ * session (scoped strictly to that user's notifications). Locks up to 50 due items as
+ * `'processing'`, prefetches user preferences/push subscriptions/existing notifications,
+ * enforces category toggles, inserts idempotent in-app notifications, dispatches Web Push
+ * messages, prunes expired (`404`/`410`) push endpoints, and marks items `'sent'` or retries up to 3 times.
+ *
+ * Side effects:
+ * - Reads/updates `scheduled_notifications`, `notification_preferences`, `notifications`, and `push_subscriptions`.
+ * - Sends Web Push requests via `webpush.sendNotification`.
+ *
+ * @param req - Incoming `GET` or `POST` Next.js request.
+ * @returns JSON summary containing `sentCount`, `total`, `latencyMs`, `results`, and `timestamp`.
+ */
 async function processDueNotifications(req: NextRequest) {
   const startTime = Date.now();
   const cronSecret = process.env.CRON_SECRET;
@@ -218,20 +241,27 @@ async function processDueNotifications(req: NextRequest) {
 
           const staleIds: string[] = [];
           await Promise.all(
-            subscriptions.map(async (sub) => {
-              try {
-                await webpush.sendNotification(sub.subscription as webpush.PushSubscription, payload, {
-                  urgency: 'high',
-                  TTL: 86400,
-                });
-                pushSent = true;
-              } catch (pErr: unknown) {
-                const code = pErr instanceof webpush.WebPushError ? pErr.statusCode : undefined;
-                if (code === 410 || code === 404) {
-                  staleIds.push(sub.id);
+            subscriptions.map(
+              /**
+               * Sends a Web Push payload to one registered device subscription and records stale endpoints.
+               *
+               * @param sub - Push subscription record containing its DB `id` and `PushSubscription` object.
+               */
+              async (sub) => {
+                try {
+                  await webpush.sendNotification(sub.subscription as webpush.PushSubscription, payload, {
+                    urgency: 'high',
+                    TTL: 86400,
+                  });
+                  pushSent = true;
+                } catch (pErr: unknown) {
+                  const code = pErr instanceof webpush.WebPushError ? pErr.statusCode : undefined;
+                  if (code === 410 || code === 404) {
+                    staleIds.push(sub.id);
+                  }
                 }
               }
-            })
+            )
           );
 
           if (staleIds.length > 0) {
@@ -290,10 +320,22 @@ async function processDueNotifications(req: NextRequest) {
   });
 }
 
+/**
+ * Handles `GET /api/cron/notifications` by delegating to {@link processDueNotifications}.
+ *
+ * @param req - Incoming Next.js GET request.
+ * @returns JSON dispatch report from `processDueNotifications`.
+ */
 export async function GET(req: NextRequest) {
   return processDueNotifications(req);
 }
 
+/**
+ * Handles `POST /api/cron/notifications` by delegating to {@link processDueNotifications}.
+ *
+ * @param req - Incoming Next.js POST request.
+ * @returns JSON dispatch report from `processDueNotifications`.
+ */
 export async function POST(req: NextRequest) {
   return processDueNotifications(req);
 }

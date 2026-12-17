@@ -26,8 +26,16 @@ export interface RescheduleResult {
 }
 
 /**
- * Scenario 1: Task Takes Longer Than Expected
- * Pushes subsequent unlocked sessions forward to prevent overlaps.
+ * Scenario 1: Task Takes Longer Than Expected.
+ * Extends the overrunning session's duration and pushes subsequent unlocked sessions
+ * forward to eliminate overlaps, deferring any sessions that would spill past the workday end.
+ *
+ * @param sessions - Existing schedule blocks for the day.
+ * @param overrunningSessionId - ID of the session that ran past its estimate.
+ * @param actualMinutesSpent - Total actual minutes consumed by the overrunning session.
+ * @param windowEndTimeStr - Workday end time in `HH:MM` format (defaults to `'18:00'`).
+ * @param windowStartTimeStr - Optional workday start time in `HH:MM` used to detect overnight windows.
+ * @returns Updated session list, counts of shifted/deferred items, and a human-readable summary.
  */
 export function adaptWhenSessionOverruns(
   sessions: DailyScheduleItem[],
@@ -36,7 +44,14 @@ export function adaptWhenSessionOverruns(
   windowEndTimeStr: string = '18:00',
   windowStartTimeStr?: string
 ): RescheduleResult {
-  const cloned = sessions.map((s) => ({ ...s }));
+  const cloned = sessions.map(
+    /**
+     * Creates a shallow copy of each schedule item so rescheduling mutations never affect caller state.
+     * @param s - Original schedule item.
+     * @returns Shallow-cloned schedule item.
+     */
+    (s) => ({ ...s })
+  );
   const rawEndMin = timeToMinutes(windowEndTimeStr);
   const inferredStartMin = windowStartTimeStr
     ? timeToMinutes(windowStartTimeStr)
@@ -44,18 +59,40 @@ export function adaptWhenSessionOverruns(
     ? timeToMinutes(cloned[0].start_time)
     : 480; // 08:00 default
 
+  // If the end time is <= start time, treat the schedule as wrapping past midnight (+1440 mins)
   const isOvernight = rawEndMin <= inferredStartMin;
   const windowEndMin = isOvernight ? rawEndMin + 1440 : rawEndMin;
+
+  /**
+   * Converts an `HH:MM` timestamp to linear minutes relative to the start of the active window,
+   * shifting post-midnight times forward by 1440 minutes when operating in an overnight window.
+   *
+   * @param timeStr - Clock time string in `HH:MM` format.
+   * @returns Monotonic minute offset from midnight of the window's start day.
+   */
   const toLinearMin = (timeStr: string): number => {
     const m = timeToMinutes(timeStr);
     return isOvernight && m < inferredStartMin ? m + 1440 : m;
   };
 
   const sorted = cloned.sort(
+    /**
+     * Orders schedule sessions chronologically using linear overnight-aware minutes.
+     * @param a - First schedule item.
+     * @param b - Second schedule item.
+     * @returns Negative if `a` starts before `b`, positive if after, or zero if equal.
+     */
     (a, b) => toLinearMin(a.start_time) - toLinearMin(b.start_time)
   );
 
-  const targetIdx = sorted.findIndex((s) => s.id === overrunningSessionId);
+  const targetIdx = sorted.findIndex(
+    /**
+     * Locates the overrunning session in the chronologically sorted schedule.
+     * @param s - Candidate schedule item.
+     * @returns True if this item matches `overrunningSessionId`.
+     */
+    (s) => s.id === overrunningSessionId
+  );
   if (targetIdx === -1) {
     return {
       updatedSessions: sessions,
@@ -142,8 +179,15 @@ export function adaptWhenSessionOverruns(
 }
 
 /**
- * Scenario 2: Smart Recovery Planning for Unfinished Tasks
- * When a user falls behind, redistributes missed sessions across the week.
+ * Scenario 2: Smart Recovery Planning for Unfinished Tasks.
+ * Redistributes missed or incomplete tasks sequentially across upcoming available days
+ * while respecting a per-day study-time cap so no single day becomes overloaded.
+ *
+ * @param unfinishedTasks - Incomplete tasks that need to be recovered.
+ * @param folders - Folder metadata used to keep multi-part lesson sequences in pedagogical order.
+ * @param availableDays - Ordered list of upcoming `YYYY-MM-DD` date strings.
+ * @param dailyStudyLimitMinutes - Maximum planned minutes allowed per recovery day (defaults to 240).
+ * @returns A map from `YYYY-MM-DD` date to assigned tasks, plus an explanation string.
  */
 export function recoverUnfinishedTasks(
   unfinishedTasks: Task[],
@@ -155,7 +199,13 @@ export function recoverUnfinishedTasks(
   explanation: string;
 } {
   const scheduleMap = new Map<string, Task[]>();
-  availableDays.forEach((d) => scheduleMap.set(d, []));
+  availableDays.forEach(
+    /**
+     * Initializes an empty task bucket for each available recovery date.
+     * @param d - Date string in `YYYY-MM-DD` format.
+     */
+    (d) => scheduleMap.set(d, [])
+  );
 
   if (unfinishedTasks.length === 0 || availableDays.length === 0) {
     return {
@@ -165,7 +215,16 @@ export function recoverUnfinishedTasks(
   }
 
   // Enforce pedagogical sequence so earlier lessons precede later lessons
-  const folderMap = new Map(folders.map((f) => [f.id, f]));
+  const folderMap = new Map(
+    folders.map(
+      /**
+       * Maps a folder into a `[id, folder]` tuple for quick lookup during lesson sequencing.
+       * @param f - Task folder record.
+       * @returns Key-value pair `[f.id, f]`.
+       */
+      (f) => [f.id, f]
+    )
+  );
   const sequentiallySorted = sortTasksByLessonSequence(unfinishedTasks, folderMap);
 
   const effectiveDailyLimit = Math.max(30, dailyStudyLimitMinutes);
@@ -178,6 +237,7 @@ export function recoverUnfinishedTasks(
         ? task.estimated_duration
         : getDefaultDurationForDifficulty(task.difficulty);
 
+    // Advance to the next day whenever adding this task would exceed the daily cap (provided the current day already has >=1 task)
     while (
       dayIdx < availableDays.length - 1 &&
       dayLoadMinutes[dayIdx] > 0 &&
@@ -200,8 +260,16 @@ export function recoverUnfinishedTasks(
 }
 
 /**
- * Scenario 5: Availability Changed
- * Dynamically shrinks or expands working window and re-packs tasks.
+ * Scenario 5: Availability Changed.
+ * Re-packs tasks into a new working window while keeping locked and completed sessions intact.
+ *
+ * @param tasks - Candidate tasks for the day.
+ * @param folders - Folder metadata for deadline/lesson sequencing context.
+ * @param existingSessions - Current schedule sessions (locked/completed ones stay pinned).
+ * @param newStartTime - Updated workday start time (`HH:MM`).
+ * @param newEndTime - Updated workday end time (`HH:MM`).
+ * @param targetDate - Target schedule date (`YYYY-MM-DD`).
+ * @returns Newly generated deterministic daily plan fitting the updated availability window.
  */
 export function adaptToNewAvailability(
   tasks: Task[],

@@ -58,6 +58,11 @@ export const REMINDER_OPTIONS: { id: ReminderIntervalId; label: string; minutes:
   { id: '1w', label: '1 week before', minutes: 10080 },
 ];
 
+/**
+ * Modal dialog for creating or editing a countdown event.
+ * Lets the user configure a title, emoji, target date/time, category,
+ * color theme, dashboard pinning, and push notification reminder intervals.
+ */
 export default function CountdownModal({
   isOpen,
   onClose,
@@ -125,8 +130,13 @@ export default function CountdownModal({
     }
   }, [initialEvent, isOpen]);
 
+  // Guard: do not render modal markup when closed
   if (!isOpen) return null;
 
+  /**
+   * Toggles a reminder interval on or off, prompting the browser for push
+   * notification permission if the user enables a reminder for the first time.
+   */
   const toggleReminder = async (id: ReminderIntervalId) => {
     // If selecting a reminder and permission is not granted, ask for permission
     if (!selectedReminders.includes(id) && notifPermission !== 'granted') {
@@ -145,6 +155,9 @@ export default function CountdownModal({
     );
   };
 
+  /**
+   * Sets the target date input to a preset number of days ahead at noon local time.
+   */
   const handlePresetDate = (daysAhead: number) => {
     const d = new Date();
     d.setDate(d.getDate() + daysAhead);
@@ -153,6 +166,10 @@ export default function CountdownModal({
     setTargetDate(new Date(d.getTime() - offset).toISOString().slice(0, 16));
   };
 
+  /**
+   * Sets the target date to midnight on the upcoming January 1st and fills
+   * a default New Year title and celebration emoji if needed.
+   */
   const handleNewYear = () => {
     const nextYear = new Date().getFullYear() + 1;
     const d = new Date(nextYear, 0, 1, 0, 0, 0);
@@ -162,6 +179,10 @@ export default function CountdownModal({
     setEmoji('🎉');
   };
 
+  /**
+   * Validates the countdown form, converts the local datetime to an ISO string,
+   * invokes `onSave`, and closes the modal once persistence completes.
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !targetDate || saving) return;

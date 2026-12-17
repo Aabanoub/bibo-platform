@@ -3,6 +3,7 @@
  * Avoids UTC midnight slippage (`.toISOString().split('T')[0]`) for UTC+ and UTC- users.
  */
 
+/** Returns a date formatted as local `YYYY-MM-DD` without UTC timezone shifting. */
 export function toLocalDateStr(d: Date = new Date()): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -10,6 +11,7 @@ export function toLocalDateStr(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Computes a local `YYYY-MM-DD` date string shifted forward/backward by `offsetDays` from `base`. */
 export function getLocalDayOffsetStr(offsetDays: number, base: Date = new Date()): string {
   const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offsetDays);
   return toLocalDateStr(d);

@@ -6,6 +6,13 @@ import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Creates a Supabase admin client using `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+ *
+ * Throws if either required environment variable is missing.
+ *
+ * @returns A privileged Supabase client instance.
+ */
 function getSupabaseAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -18,6 +25,20 @@ function getSupabaseAdmin() {
 // ---------------------------------------------------------------------------
 // POST /api/notifications/test — Comprehensive push diagnostics test trigger
 // ---------------------------------------------------------------------------
+/**
+ * Handles `POST /api/notifications/test` to run a live Web Push diagnostic test for the signed-in user.
+ *
+ * Verifies VAPID configuration, initializes `web-push`, authenticates the user (`userId === user.id`),
+ * loads their registered `push_subscriptions` (optionally filtered to `targetEndpoint`), sends a test
+ * push notification to each matching device, and returns delivery counts, latency, and VAPID diagnostics.
+ *
+ * Side effects:
+ * - Queries `push_subscriptions` in Supabase.
+ * - Sends real Web Push notifications via `webpush.sendNotification`.
+ *
+ * @param req - Next.js request with `{ userId, title?, message?, targetEndpoint? }`.
+ * @returns JSON test result with `success`, `sent`, `failed`, `total`, `latencyMs`, and `diagnostics`.
+ */
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
   try {
@@ -93,10 +114,18 @@ export async function POST(req: NextRequest) {
     // Filter to specific endpoint if provided, or broadcast to all user devices
     let targetSubs = subscriptions;
     if (targetEndpoint) {
-      const match = subscriptions.filter((s: any) => {
-        const sub = typeof s.subscription === 'string' ? JSON.parse(s.subscription) : s.subscription;
-        return sub?.endpoint === targetEndpoint;
-      });
+      const match = subscriptions.filter(
+        /**
+         * Matches stored subscription rows whose endpoint equals the requested `targetEndpoint`.
+         *
+         * @param s - Database row from `push_subscriptions`.
+         * @returns `true` when the subscription endpoint matches `targetEndpoint`.
+         */
+        (s: any) => {
+          const sub = typeof s.subscription === 'string' ? JSON.parse(s.subscription) : s.subscription;
+          return sub?.endpoint === targetEndpoint;
+        }
+      );
       if (match.length > 0) targetSubs = match;
     }
 
@@ -109,14 +138,22 @@ export async function POST(req: NextRequest) {
     });
 
     const dispatchResults = await Promise.allSettled(
-      targetSubs.map(async (row) => {
-        const sub = row.subscription as webpush.PushSubscription;
-        await webpush.sendNotification(sub, payload, {
-          urgency: 'high',
-          TTL: 60, // 1 minute test TTL
-        });
-        return { endpoint: sub.endpoint };
-      })
+      targetSubs.map(
+        /**
+         * Sends the test Web Push notification to a single target subscription with a 60-second TTL.
+         *
+         * @param row - Database row containing the target `PushSubscription`.
+         * @returns Object `{ endpoint }` upon successful push delivery.
+         */
+        async (row) => {
+          const sub = row.subscription as webpush.PushSubscription;
+          await webpush.sendNotification(sub, payload, {
+            urgency: 'high',
+            TTL: 60, // 1 minute test TTL
+          });
+          return { endpoint: sub.endpoint };
+        }
+      )
     );
 
     const sent = dispatchResults.filter((r) => r.status === 'fulfilled').length;

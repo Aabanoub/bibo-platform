@@ -14,6 +14,10 @@ interface ReceiptData {
   description: string;
 }
 
+/**
+ * Normalizes a raw currency or string amount from OCR into a non-negative number,
+ * handling European comma-decimal formatting (e.g. "25,50").
+ */
 function parseCleanAmount(val: any): number {
   if (typeof val === 'number') return isNaN(val) ? 0 : Math.abs(val);
   if (!val) return 0;
@@ -27,6 +31,10 @@ function parseCleanAmount(val: any): number {
   return isNaN(num) ? 0 : Math.abs(num);
 }
 
+/**
+ * Parses a receipt date string into `YYYY-MM-DD` format and defaults to today's
+ * date when the receipt belongs to a different month, preserving the original date.
+ */
 function parseCleanDate(rawDate?: string): { finalDate: string; originalReceiptDate?: string } {
   const todayStr = toLocalDateStr();
   if (!rawDate || typeof rawDate !== 'string') {
@@ -75,6 +83,11 @@ interface ReceiptScannerModalProps {
   }) => Promise<void>;
 }
 
+/**
+ * Modal for scanning paper bills and receipts with Vision AI.
+ * Lets the user upload or capture a receipt photo, inspect and edit extracted
+ * merchant/category/date/amount fields, and log the expense transaction.
+ */
 export default function ReceiptScannerModal({
   isOpen,
   onClose,
@@ -89,8 +102,13 @@ export default function ReceiptScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Guard: do not render modal when closed
   if (!isOpen) return null;
 
+  /**
+   * Reads the uploaded receipt image into a base64 preview URL and resets prior
+   * extraction results and errors.
+   */
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -106,6 +124,10 @@ export default function ReceiptScannerModal({
     reader.readAsDataURL(file);
   };
 
+  /**
+   * Uploads the receipt image to the Vision AI endpoint and populates editable
+   * merchant, amount, category, date, and description fields.
+   */
   const scanReceipt = async () => {
     if (!imageFile) return;
 
@@ -150,6 +172,10 @@ export default function ReceiptScannerModal({
     }
   };
 
+  /**
+   * Validates that the extracted expense amount is positive and logs the expense
+   * transaction via `onSaveTransaction`.
+   */
   const handleSave = async () => {
     if (!scannedData) return;
     const finalAmount = Math.abs(Number(scannedData.amount)) || 0;
@@ -174,6 +200,9 @@ export default function ReceiptScannerModal({
     }
   };
 
+  /**
+   * Clears the uploaded receipt preview, file selection, scanned data, and errors.
+   */
   const reset = () => {
     setImagePreview(null);
     setImageFile(null);

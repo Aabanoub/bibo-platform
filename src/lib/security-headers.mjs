@@ -3,10 +3,12 @@
  * Eliminates 'unsafe-inline' from script-src via per-request cryptographic nonces.
  */
 
+/** Generates a fresh base64 cryptographic nonce per request for script-src CSP allowlisting. */
 export function generateCspNonce() {
   return btoa(crypto.randomUUID());
 }
 
+/** Builds the strict Content-Security-Policy string using a per-request script nonce in production. */
 export function buildContentSecurityPolicy(
   isProd = process.env.NODE_ENV === 'production',
   nonce = ''
@@ -42,6 +44,7 @@ export function buildContentSecurityPolicy(
   return directives.join('; ');
 }
 
+/** Returns static HTTP security headers (clickjacking, MIME-sniffing, referrer, permissions, and HSTS). */
 export function getStaticSecurityHeaders(isProd = process.env.NODE_ENV === 'production') {
   const headers = [
     {

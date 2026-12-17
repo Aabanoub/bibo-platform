@@ -81,6 +81,11 @@ const QUICK_AMOUNTS = [10, 25, 50, 100, 250];
 // Main Finance Page
 // ---------------------------------------------------------------------------
 
+/**
+ * Personal finance manager featuring SWR-cached transactions, Supabase
+ * Realtime syncing, receipt scanning, AI CFO cashflow forecasting, daily
+ * spending charts, and automated salary distribution cycles.
+ */
 export default function FinancePage() {
   const supabase = createClient();
 
@@ -135,6 +140,10 @@ export default function FinancePage() {
   // Data Fetching
   // ---------------------------------------------------------------------------
 
+  /**
+   * Fetches the user's active salary distribution plan and any in-progress
+   * payday cycle in parallel from Supabase.
+   */
   const fetchSalaryData = useCallback(async (explicitUserId?: string) => {
     try {
       const uid = explicitUserId || (await supabase.auth.getUser()).data.user?.id;
@@ -161,6 +170,10 @@ export default function FinancePage() {
     }
   }, [supabase]);
 
+  /**
+   * Hydrates transactions immediately from SWR cache (`finance_<uid>`) when
+   * available, then fetches the latest rows from Supabase and refreshes cache.
+   */
   const fetchTransactions = useCallback(async (explicitUserId?: string) => {
     try {
       setError(null);
@@ -172,6 +185,7 @@ export default function FinancePage() {
         return;
       }
 
+      // SWR hydration: show cached transactions immediately while live query runs
       const cached = getSwrCache<Transaction[]>(`finance_${uid}`);
       if (cached) {
         setTransactions(cached);
@@ -206,6 +220,12 @@ export default function FinancePage() {
     let active = true;
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
+    /**
+     * Resolves the authenticated user once on mount, kicks off transaction and
+     * salary fetches, and subscribes to Realtime changes across all three
+     * finance-related tables (`transactions`, `salary_distribution_plans`,
+     * `salary_distribution_cycles`).
+     */
     async function initFinance() {
       const {
         data: { user },
@@ -253,6 +273,9 @@ export default function FinancePage() {
   // Tab Visibility & Daily Rollover Check
   // ---------------------------------------------------------------------------
   useEffect(() => {
+    /**
+     * Refreshes transactions and salary cycle state when the tab becomes visible.
+     */
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         fetchTransactions();
@@ -314,6 +337,10 @@ export default function FinancePage() {
   // Modal Handlers (Create & Edit)
   // ---------------------------------------------------------------------------
 
+  /**
+   * Resets transaction form fields to expense defaults and opens the modal in
+   * create mode.
+   */
   const openCreateModal = () => {
     setEditingTransaction(null);
     setFormAmount('');
@@ -325,6 +352,10 @@ export default function FinancePage() {
     setModalOpen(true);
   };
 
+  /**
+   * Populates the transaction form with an existing record's values and opens
+   * the modal in edit mode, stopping row click propagation when needed.
+   */
   const openEditModal = (t: Transaction, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setEditingTransaction(t);
@@ -337,6 +368,9 @@ export default function FinancePage() {
     setModalOpen(true);
   };
 
+  /**
+   * Closes the transaction modal and resets editing and submission flags.
+   */
   const closeModal = () => {
     setModalOpen(false);
     setEditingTransaction(null);
@@ -344,12 +378,18 @@ export default function FinancePage() {
     setDeletingInModal(false);
   };
 
+  /**
+   * Increments `formAmount` by a quick-chip value rounded to two decimals.
+   */
   const addQuickAmount = (val: number) => {
     const current = parseFloat(formAmount) || 0;
     const next = Math.round((current + val) * 100) / 100;
     setFormAmount(next.toString());
   };
 
+  /**
+   * Sets `formDate` to either today's or yesterday's local `YYYY-MM-DD` string.
+   */
   const setQuickDate = (preset: 'today' | 'yesterday') => {
     const d = new Date();
     if (preset === 'yesterday') {
@@ -362,6 +402,11 @@ export default function FinancePage() {
   // Save Transaction (Insert or Update)
   // ---------------------------------------------------------------------------
 
+  /**
+   * Validates and saves a new or edited transaction to Supabase, emits a
+   * non-blocking in-app notification on inserts, and triggers the payday
+   * confirmation dialog if new income matches the user's salary plan.
+   */
   const handleSaveTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     const amount = parseFloat(formAmount);
@@ -494,6 +539,10 @@ export default function FinancePage() {
   // Delete Transaction
   // ---------------------------------------------------------------------------
 
+  /**
+   * Optimistically removes a transaction from local state, deletes it in
+   * Supabase, and restores the previous list if the request fails.
+   */
   const deleteTransaction = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const prevTransactions = transactions;
@@ -506,6 +555,7 @@ export default function FinancePage() {
       const { error: err } = await supabase.from('transactions').delete().eq('id', id);
       if (err) throw err;
     } catch (e: unknown) {
+      // Optimistic rollback on network/DB failure
       setTransactions(prevTransactions);
       setError(e instanceof Error ? e.message : 'Failed to delete transaction');
     }
@@ -515,6 +565,10 @@ export default function FinancePage() {
   // Scanned Receipt Handler
   // ---------------------------------------------------------------------------
 
+  /**
+   * Sanitizes receipt-scanner output (positive amount and valid `YYYY-MM-DD`
+   * date) and inserts the expense row into Supabase.
+   */
   const handleSaveScannedTransaction = async (data: {
     amount: number;
     type: 'expense';

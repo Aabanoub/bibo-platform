@@ -4,6 +4,20 @@ import { createServerClient } from '@/lib/supabase-server';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
+/**
+ * Handles `POST /api/ai/transcribe` to transcribe an uploaded audio clip using Groq Whisper.
+ *
+ * Authenticates the user, validates `GROQ_API_KEY` and the multipart `file` field,
+ * forwards the audio blob to Groq's `/audio/transcriptions` endpoint (`whisper-large-v3-turbo`),
+ * and returns the trimmed transcript text.
+ *
+ * Side effects:
+ * - Verifies the user session via Supabase Auth.
+ * - Sends an external HTTP POST request with audio data to `api.groq.com`.
+ *
+ * @param req - Next.js multipart form request containing an `file` audio Blob.
+ * @returns JSON `{ text: string }` on success, or a `400`/`401`/`500`/upstream error response.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerClient();

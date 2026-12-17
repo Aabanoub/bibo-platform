@@ -46,6 +46,12 @@ export const viewport: Viewport = {
   maximumScale: 1,
 };
 
+/**
+ * Root Next.js App Router layout.
+ * Reads the per-request CSP nonce header, prevents first-paint theme flash with
+ * a nonced inline bootstrap script, and wraps every route in global providers
+ * (PWA installer, theme, splash screen, shared navigation/notifications, and study guard).
+ */
 export default function RootLayout({
   children,
 }: {

@@ -2,10 +2,19 @@
 
 import { useEffect } from 'react';
 
+/**
+ * Headless client component that registers the PWA service worker, requests
+ * periodic background sync when supported, and runs a 60-second heartbeat to
+ * dispatch due scheduled notifications while the app is open.
+ */
 export default function PwaRegister() {
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
+    /**
+     * Registers `/sw.js`, activates any waiting service worker immediately, and
+     * registers periodic background sync for notification checks if permitted.
+     */
     const registerSW = () => {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })

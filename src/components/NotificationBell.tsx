@@ -24,6 +24,11 @@ interface NotificationBellProps {
   placement?: 'top' | 'sidebar' | 'auto';
 }
 
+/**
+ * Interactive notification bell button and dropdown center.
+ * Displays unread badge counts, lets the user enable browser push alerts,
+ * mark items read, clear notifications, and navigate to notification targets.
+ */
 export default function NotificationBell({
   collapsed = false,
   placement = 'sidebar',
@@ -45,6 +50,9 @@ export default function NotificationBell({
 
   // Close dropdown on outside click
   useEffect(() => {
+    /**
+     * Closes the notification popover when a pointer event occurs outside it.
+     */
     function handleClickOutside(e: MouseEvent | TouchEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -58,23 +66,38 @@ export default function NotificationBell({
     };
   }, []);
 
+  /**
+   * Marks a single notification as read in the navigation context.
+   */
   async function markAsRead(notificationId: string) {
     await markNotificationRead(notificationId);
   }
 
+  /**
+   * Marks every notification for the current user as read.
+   */
   async function markAllAsRead() {
     await markAllNotificationsRead();
   }
 
+  /**
+   * Deletes a single notification without triggering the parent item's navigation click.
+   */
   async function deleteNotification(e: React.MouseEvent, notificationId: string) {
     e.stopPropagation();
     await deleteNotificationById(notificationId);
   }
 
+  /**
+   * Prompts the browser to grant push notification permission and registers the device.
+   */
   async function handleEnablePush() {
     await requestNotificationPermission(currentUser?.id || undefined);
   }
 
+  /**
+   * Maps a notification category string to its themed Lucide icon.
+   */
   function renderTypeIcon(type?: string | null) {
     switch (type) {
       case 'ai':
@@ -91,6 +114,9 @@ export default function NotificationBell({
     }
   }
 
+  /**
+   * Formats an ISO timestamp into a compact relative time label (e.g. "5m ago").
+   */
   function timeAgo(dateString: string): string {
     const now = new Date();
     const date = new Date(dateString);

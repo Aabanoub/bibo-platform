@@ -33,9 +33,11 @@ export async function middleware(request: NextRequest) {
     anonKey,
     {
       cookies: {
+        /** Reads all incoming request cookies for Supabase SSR token validation. */
         getAll() {
           return request.cookies.getAll();
         },
+        /** Mirrors refreshed auth cookies onto both the cloned request and outgoing response. */
         setAll(cookiesToSet: { name: string; value: string; options?: any }[]) {
           // Mirror cookies onto the request (so downstream server code sees them)
           cookiesToSet.forEach(({ name, value }) => {

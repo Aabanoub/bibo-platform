@@ -6,6 +6,13 @@ import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Creates a Supabase admin client using the service role key (when valid) or the anon key fallback.
+ *
+ * Throws if `NEXT_PUBLIC_SUPABASE_URL` or a valid key is missing.
+ *
+ * @returns A configured Supabase client for managing push subscriptions and preferences.
+ */
 function getSupabaseAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -24,6 +31,14 @@ function getSupabaseAdmin() {
 // ---------------------------------------------------------------------------
 // GET /api/notifications — Safe diagnostic check & public key delivery
 // ---------------------------------------------------------------------------
+/**
+ * Handles `GET /api/notifications` to report VAPID Web Push configuration status and public key.
+ *
+ * Side effects:
+ * - Reads VAPID configuration and environment variables via `checkVapidStatus`.
+ *
+ * @returns JSON `{ status, vapid: { isConfigured, publicKey, subject, error }, timestamp }`.
+ */
 export async function GET() {
   const status = checkVapidStatus();
   return NextResponse.json({
@@ -41,6 +56,18 @@ export async function GET() {
 // ---------------------------------------------------------------------------
 // POST /api/notifications — Authoritative push subscription registration
 // ---------------------------------------------------------------------------
+/**
+ * Handles `POST /api/notifications` to register or refresh a user's Web Push subscription.
+ *
+ * Validates the JSON payload, authenticates the caller via Supabase Auth (ensuring `userId === user.id`),
+ * and performs an idempotent upsert in `push_subscriptions` matched by `subscription.endpoint`.
+ *
+ * Side effects:
+ * - Reads and inserts or updates rows in `push_subscriptions`.
+ *
+ * @param req - Next.js request with `{ userId, subscription: { endpoint, expirationTime?, keys: { p256dh, auth } } }`.
+ * @returns JSON `{ success: true, action: 'created' | 'updated', endpoint }`, or a `400`/`401`/`403`/`500` error.
+ */
 export async function POST(req: NextRequest) {
   try {
     let body: {
@@ -93,10 +120,18 @@ export async function POST(req: NextRequest) {
       .select('id, subscription')
       .eq('user_id', userId);
 
-    const existingMatch = existingRows?.find((row: any) => {
-      const subObj = typeof row.subscription === 'string' ? JSON.parse(row.subscription) : row.subscription;
-      return subObj?.endpoint === subscription.endpoint;
-    });
+    const existingMatch = existingRows?.find(
+      /**
+       * Checks whether a stored subscription row matches the incoming push endpoint URL.
+       *
+       * @param row - Database row from `push_subscriptions`.
+       * @returns `true` if the parsed subscription endpoint matches `subscription.endpoint`.
+       */
+      (row: any) => {
+        const subObj = typeof row.subscription === 'string' ? JSON.parse(row.subscription) : row.subscription;
+        return subObj?.endpoint === subscription.endpoint;
+      }
+    );
 
     if (existingMatch) {
       // Update existing subscription record with fresh keys/expiration
@@ -150,6 +185,20 @@ export async function POST(req: NextRequest) {
 // ---------------------------------------------------------------------------
 // PUT /api/notifications — Dispatch Web Push message to user devices
 // ---------------------------------------------------------------------------
+/**
+ * Handles `PUT /api/notifications` to send a Web Push notification to all active devices of a user.
+ *
+ * Initializes VAPID Web Push, authorizes either a `CRON_SECRET` bearer token or the matching
+ * authenticated user, checks `notification_preferences` (including per-category toggles),
+ * sends push notifications in parallel, and deletes expired (`404`/`410`) subscriptions.
+ *
+ * Side effects:
+ * - Reads `notification_preferences` and `push_subscriptions`; deletes stale rows from `push_subscriptions`.
+ * - Dispatches external Web Push messages via `webpush.sendNotification`.
+ *
+ * @param req - Next.js request with `{ userId, title, message, actionUrl?, tag?, category? }`.
+ * @returns JSON delivery counts (`success`, `sent`, `failed`, `pruned`, `total`), skip reason, or error status.
+ */
 export async function PUT(req: NextRequest) {
   try {
     initWebPush();
@@ -263,23 +312,31 @@ export async function PUT(req: NextRequest) {
     const staleIds: string[] = [];
 
     const results = await Promise.allSettled(
-      subscriptions.map(async (sub) => {
-        const pushSub = sub.subscription as webpush.PushSubscription;
-        try {
-          await webpush.sendNotification(pushSub, payload, {
-            urgency: 'high',
-            TTL: 86400, // 24 hours
-          });
-          return { endpoint: pushSub.endpoint, success: true };
-        } catch (err: unknown) {
-          const statusCode = err instanceof webpush.WebPushError ? err.statusCode : undefined;
-          // HTTP 410 Gone or 404 Not Found indicates subscription expired / uninstalled
-          if (statusCode === 410 || statusCode === 404) {
-            staleIds.push(sub.id);
+      subscriptions.map(
+        /**
+         * Dispatches the Web Push payload to a single subscription and records stale (`404`/`410`) IDs for pruning.
+         *
+         * @param sub - Database row containing the device's `PushSubscription` object.
+         * @returns `{ endpoint, success: true }` when delivered; rethrows on failure.
+         */
+        async (sub) => {
+          const pushSub = sub.subscription as webpush.PushSubscription;
+          try {
+            await webpush.sendNotification(pushSub, payload, {
+              urgency: 'high',
+              TTL: 86400, // 24 hours
+            });
+            return { endpoint: pushSub.endpoint, success: true };
+          } catch (err: unknown) {
+            const statusCode = err instanceof webpush.WebPushError ? err.statusCode : undefined;
+            // HTTP 410 Gone or 404 Not Found indicates subscription expired / uninstalled
+            if (statusCode === 410 || statusCode === 404) {
+              staleIds.push(sub.id);
+            }
+            throw err;
           }
-          throw err;
         }
-      })
+      )
     );
 
     // Prune stale subscriptions asynchronously
@@ -307,6 +364,18 @@ export async function PUT(req: NextRequest) {
 // ---------------------------------------------------------------------------
 // DELETE /api/notifications — Unsubscribe a specific device/endpoint
 // ---------------------------------------------------------------------------
+/**
+ * Handles `DELETE /api/notifications` to unsubscribe one push endpoint or all devices for the user.
+ *
+ * Authenticates the caller via Supabase Auth (`userId === user.id`). If `endpoint` is provided,
+ * removes only the matching row in `push_subscriptions`; otherwise removes all subscriptions for `userId`.
+ *
+ * Side effects:
+ * - Reads and deletes rows in `push_subscriptions`.
+ *
+ * @param req - Next.js request with `{ userId: string, endpoint?: string }`.
+ * @returns JSON `{ success: true }` on completion, or a `400`/`401`/`403`/`500` error response.
+ */
 export async function DELETE(req: NextRequest) {
   try {
     let body: { userId?: string; endpoint?: string };
@@ -340,10 +409,18 @@ export async function DELETE(req: NextRequest) {
         .select('id, subscription')
         .eq('user_id', userId);
 
-      const match = rows?.find((r: any) => {
-        const sub = typeof r.subscription === 'string' ? JSON.parse(r.subscription) : r.subscription;
-        return sub?.endpoint === endpoint;
-      });
+      const match = rows?.find(
+        /**
+         * Finds the subscription row whose endpoint matches the requested `endpoint` to delete.
+         *
+         * @param r - Database row from `push_subscriptions`.
+         * @returns `true` if the row's subscription endpoint equals `endpoint`.
+         */
+        (r: any) => {
+          const sub = typeof r.subscription === 'string' ? JSON.parse(r.subscription) : r.subscription;
+          return sub?.endpoint === endpoint;
+        }
+      );
 
       if (match) {
         await supabase.from('push_subscriptions').delete().eq('id', match.id);

@@ -9,6 +9,13 @@ export const maxDuration = 60;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+/**
+ * Creates a privileged Supabase client using the service role key when valid, falling back to the anon key.
+ *
+ * Throws an error if `NEXT_PUBLIC_SUPABASE_URL` or a usable Supabase API key is missing.
+ *
+ * @returns A configured Supabase client instance for cron operations.
+ */
 function getSupabaseAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -24,6 +31,14 @@ function getSupabaseAdmin() {
   return createClient(url, key);
 }
 
+/**
+ * Computes the UTC ISO start/end timestamps corresponding to "today" in the `Africa/Cairo` timezone.
+ *
+ * Uses UTC noon on the local date to derive the exact timezone offset (handling DST if any),
+ * then returns `[midnight, midnight + 24h)` in ISO-8601 format along with the `YYYY-MM-DD` label.
+ *
+ * @returns Object `{ startISO, endISO, dateLabel }` for querying today's records.
+ */
 function todayRange() {
   const now = new Date();
   const tz = 'Africa/Cairo';
@@ -56,6 +71,20 @@ function todayRange() {
 // ---------------------------------------------------------------------------
 // GET /api/cron/daily-summary
 // ---------------------------------------------------------------------------
+/**
+ * Handles `GET /api/cron/daily-summary` to generate AI daily briefings for all users.
+ *
+ * Validates the `Authorization: Bearer <CRON_SECRET>` header and AI provider keys,
+ * fetches all user profiles, and processes them in concurrent batches of 5.
+ *
+ * Side effects:
+ * - Reads `profiles`, `tasks`, `transactions`, `habit_logs`, and `notifications` in Supabase.
+ * - Calls `generatePlainText` (AI LLM) per user.
+ * - Upserts rows in `daily_summaries` and inserts idempotent rows into `notifications`.
+ *
+ * @param req - Incoming Next.js cron request with `Authorization` header.
+ * @returns JSON summary of processed users and per-user statuses, or an error response.
+ */
 export async function GET(req: NextRequest) {
   try {
     // ---- Verify cron secret ----
@@ -106,6 +135,16 @@ export async function GET(req: NextRequest) {
 
     // ---- Process users concurrently in bounded batches ----
     const results: { userId: string; status: string }[] = [];
+    /**
+     * Generates and stores a single user's daily summary briefing and notification.
+     *
+     * Queries today's completed tasks, financial transactions, and completed habits in parallel,
+     * asks the AI to write a 3-5 paragraph briefing, upserts it into `daily_summaries`,
+     * and creates a daily notification if one does not already exist for today.
+     *
+     * @param profile - User profile record containing `id` and optional `full_name`.
+     * @returns Status object `{ userId, status }` (`'success'`, `'empty_response'`, `'save_error'`, or `'error'`).
+     */
     const processUserSummary = async (profile: any): Promise<{ userId: string; status: string }> => {
       try {
         const userId = profile.id;
@@ -152,14 +191,22 @@ export async function GET(req: NextRequest) {
         const habitList =
           habits && habits.length > 0
             ? habits
-              .map((h) => {
-                const habitName =
-                  (h as Record<string, unknown>).habits &&
-                    typeof (h as Record<string, unknown>).habits === 'object'
-                    ? ((h as Record<string, unknown>).habits as { name: string }).name
-                    : `Habit ${h.habit_id}`;
-                return `- ${habitName}`;
-              })
+              .map(
+                /**
+                 * Formats a habit log entry into a bullet line using its joined habit name.
+                 *
+                 * @param h - Habit log row joined with `habits(name)`.
+                 * @returns Markdown list item string for the prompt.
+                 */
+                (h) => {
+                  const habitName =
+                    (h as Record<string, unknown>).habits &&
+                      typeof (h as Record<string, unknown>).habits === 'object'
+                      ? ((h as Record<string, unknown>).habits as { name: string }).name
+                      : `Habit ${h.habit_id}`;
+                  return `- ${habitName}`;
+                }
+              )
               .join('\n')
             : 'No habits completed today.';
 

@@ -31,6 +31,10 @@ import {
   Grid,
 } from 'lucide-react';
 
+// ---------------------------------------------------------------------------
+// Types, Adjustment Presets & Web Worker Script
+// ---------------------------------------------------------------------------
+
 type PresetMode =
   | 'auto'
   | 'portrait'
@@ -477,6 +481,16 @@ self.onmessage = function(e) {
 
 const MAX_PREVIEW_SIZE = 1280;
 
+// ---------------------------------------------------------------------------
+// Photo Enhancer Studio Page
+// ---------------------------------------------------------------------------
+
+/**
+ * Client-side photo enhancement studio powered by an inline Blob Web Worker
+ * and HTML5 Canvas, supporting real-time lighting/detail/color tuning,
+ * directional de-pixelation, live RGB histograms, split/side-by-side preview,
+ * and up to 4x full-resolution PNG/JPEG export.
+ */
 export default function PhotoEnhancerPage() {
   const [originalImage, setOriginalImage] = useState<string | null>(null);
   const [imageMeta, setImageMeta] = useState<{ width: number; height: number; name: string } | null>(null);
@@ -520,7 +534,11 @@ export default function PhotoEnhancerPage() {
   const isPanning = useRef(false);
   const panStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Initialize Web Worker
+  // -------------------------------------------------------------------------
+  // Web Worker Initialization & Image Processing Pipeline
+  // -------------------------------------------------------------------------
+
+  // Initialize inline Blob Web Worker so heavy pixel loops never freeze the UI thread
   useEffect(() => {
     let worker: Worker | null = null;
     try {
@@ -532,7 +550,7 @@ export default function PhotoEnhancerPage() {
       worker.onmessage = (e) => {
         const { id, imgData, histogram } = e.data;
 
-        // Export resolution task
+        // Export resolution task: resolve full-res export promise
         if (id === 'export' && pendingExportResolve.current) {
           const exportCanvas = document.createElement('canvas');
           exportCanvas.width = imgData.width;
@@ -548,7 +566,7 @@ export default function PhotoEnhancerPage() {
           return;
         }
 
-        // Live preview task
+        // Live preview task: ignore stale worker responses superseded by newer slider edits
         if (id === taskIdRef.current) {
           const canvas = document.createElement('canvas');
           canvas.width = imgData.width;
@@ -579,7 +597,11 @@ export default function PhotoEnhancerPage() {
     };
   }, [exportFormat]);
 
-  // Request non-blocking enhancement via Web Worker
+  /**
+   * Scales the source image down to `MAX_PREVIEW_SIZE` on an offscreen Canvas,
+   * extracts `ImageData`, and transfers its underlying `ArrayBuffer` zero-copy
+   * to the Web Worker tagged with an incrementing `taskIdRef`.
+   */
   const triggerWorkerEnhancement = useCallback((cfg: AdjustmentSettings) => {
     const img = previewImgRef.current;
     if (!img || !workerRef.current) return;
@@ -628,8 +650,15 @@ export default function PhotoEnhancerPage() {
     return () => clearTimeout(timer);
   }, [originalImage, settings, triggerWorkerEnhancement]);
 
+  // -------------------------------------------------------------------------
+  // Keyboard Shortcuts, Upload & Preset Handlers
+  // -------------------------------------------------------------------------
+
   // Keyboard shortcut listener: Spacebar to hold original
   useEffect(() => {
+    /**
+     * Activates original-image preview while the Spacebar is held down.
+     */
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !e.repeat && originalImage) {
         // Prevent page scroll when holding space
@@ -637,6 +666,9 @@ export default function PhotoEnhancerPage() {
         setIsHoldingOriginal(true);
       }
     };
+    /**
+     * Releases original-image preview when Spacebar is released.
+     */
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         setIsHoldingOriginal(false);
@@ -651,7 +683,11 @@ export default function PhotoEnhancerPage() {
     };
   }, [originalImage]);
 
-  // Handle image upload
+  /**
+   * Validates an uploaded image file, loads it via `FileReader` into an
+   * offscreen `HTMLImageElement`, records its natural dimensions, and resets
+   * studio settings to the `'auto'` preset.
+   */
   const handleFileUpload = (file: File) => {
     if (!file.type.startsWith('image/')) {
       alert('Please upload a valid image file (PNG, JPG, WebP).');
@@ -682,18 +718,32 @@ export default function PhotoEnhancerPage() {
     reader.readAsDataURL(file);
   };
 
+  /**
+   * Extracts the first dropped file from a drag-and-drop event and passes it
+   * to `handleFileUpload`.
+   */
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (file) handleFileUpload(file);
   };
 
+  /**
+   * Applies a named enhancement preset profile and updates all slider values.
+   */
   const selectPreset = (preset: PresetMode) => {
     setActivePreset(preset);
     setSettings(PRESET_CONFIGS[preset]);
   };
 
-  // Slider dragging logic for Before/After split
+  // -------------------------------------------------------------------------
+  // Viewport Split-Curtain & Zoom/Pan Interaction Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Converts a horizontal pointer coordinate into a clamped 0–100% split
+   * divider position relative to the viewport container.
+   */
   const handleSplitMove = useCallback((clientX: number) => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
@@ -702,10 +752,17 @@ export default function PhotoEnhancerPage() {
     setSplitPos(percent);
   }, []);
 
+  /**
+   * Updates the before/after split curtain position during touch drags.
+   */
   const handleTouchMove = (e: React.TouchEvent) => {
     if (viewMode === 'split' && e.touches[0]) handleSplitMove(e.touches[0].clientX);
   };
 
+  /**
+   * Starts dragging the split divider when clicking within 30px of the split
+   * bar, or begins viewport panning when zoomed in (`zoomLevel > 1`).
+   */
   const handleMouseDown = (e: React.MouseEvent) => {
     if (viewMode === 'split' && Math.abs(e.clientX - (containerRef.current?.getBoundingClientRect().left || 0) - ((containerRef.current?.clientWidth || 0) * splitPos) / 100) < 30) {
       isDraggingSplit.current = true;
@@ -715,6 +772,10 @@ export default function PhotoEnhancerPage() {
     }
   };
 
+  /**
+   * Updates either the split divider position or the zoomed pan offset while
+   * the primary mouse button is dragged.
+   */
   const handleMouseMove = (e: React.MouseEvent) => {
     if (isDraggingSplit.current && viewMode === 'split') {
       handleSplitMove(e.clientX);
@@ -726,12 +787,23 @@ export default function PhotoEnhancerPage() {
     }
   };
 
+  /**
+   * Ends any active split-bar drag or viewport pan interaction.
+   */
   const handleMouseUp = () => {
     isDraggingSplit.current = false;
     isPanning.current = false;
   };
 
-  // Full-Resolution Export
+  // -------------------------------------------------------------------------
+  // Full-Resolution Export, Clipboard & Demo Samples
+  // -------------------------------------------------------------------------
+
+  /**
+   * Draws the full-resolution image scaled by `settings.upscale` onto an
+   * export Canvas, runs the enhancement pipeline on the Web Worker (`id: 'export'`),
+   * and triggers a browser file download in PNG or JPEG format.
+   */
   const downloadEnhanced = async () => {
     const img = previewImgRef.current;
     if (!img) return;
@@ -778,6 +850,10 @@ export default function PhotoEnhancerPage() {
     }
   };
 
+  /**
+   * Copies the current enhanced preview image (`enhancedUrl`) to the system
+   * clipboard as a `image/png` `ClipboardItem`.
+   */
   const copyEnhanced = async () => {
     if (!enhancedUrl) return;
     try {
@@ -791,7 +867,10 @@ export default function PhotoEnhancerPage() {
     }
   };
 
-  // Quick Demo Samples
+  /**
+   * Procedurally synthesizes a 400×300 demo canvas (`'portrait'`, `'doc'`, or
+   * pixelated 8-bit `'pixel'`) and loads it with its matching studio preset.
+   */
   const loadSample = (type: 'portrait' | 'doc' | 'pixel') => {
     const canvas = document.createElement('canvas');
     canvas.width = 400;

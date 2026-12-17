@@ -29,10 +29,20 @@ import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * NotesPage
+ *
+ * Full-featured notes workspace with an interactive sidebar list and markdown-style
+ * editor. Supports instant SWR caching, debounced auto-save, Supabase Realtime sync,
+ * AI voice-to-note transcription (with task extraction), AI document scanning, pinning,
+ * tag filtering, and client-side pagination.
+ */
 export default function NotesPage() {
   const supabase = createClient();
 
-  // ---- state --------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Component State
+  // -------------------------------------------------------------------------
   const [notes, setNotes] = useState<Note[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -55,6 +65,16 @@ export default function NotesPage() {
     added: boolean;
   } | null>(null);
 
+  // -------------------------------------------------------------------------
+  // AI Voice Brain Dump & Document Scanner Handlers
+  // -------------------------------------------------------------------------
+
+  /**
+   * Fires a non-blocking background request to compute/update the pgvector
+   * semantic embedding for a note so AI search stays up to date.
+   *
+   * @param noteId - ID of the newly created or updated note.
+   */
   const triggerNoteEmbed = useCallback((noteId: string) => {
     fetch('/api/ai/embed-note', {
       method: 'POST',
@@ -63,6 +83,13 @@ export default function NotesPage() {
     }).catch(() => {});
   }, []);
 
+  /**
+   * Sends a voice recording transcript to `/api/ai/voice-note` to structure it
+   * into a title, markdown content, tags, and optional action items, then saves
+   * the resulting note to Supabase and surfaces any extracted tasks.
+   *
+   * @param transcript - Raw speech-to-text transcript from the voice recorder.
+   */
   const handleVoiceBrainDump = async (transcript: string) => {
     if (!transcript.trim()) return;
     setVoiceProcessing(true);
@@ -110,6 +137,10 @@ export default function NotesPage() {
     }
   };
 
+  /**
+   * Batch-inserts tasks extracted from the most recent voice brain dump into
+   * the `tasks` table and marks the banner as added.
+   */
   const handleSaveExtractedTasks = async () => {
     if (!voiceTasksBanner || voiceTasksBanner.added) return;
     try {
@@ -132,6 +163,12 @@ export default function NotesPage() {
     }
   };
 
+  /**
+   * Saves a note produced by the AI Document Scanner modal, ensuring the user's
+   * profile row exists first, then selects the new note and triggers embedding.
+   *
+   * @param data - Structured title, markdown/text content, and tags from the scan.
+   */
   const handleSaveScannedNote = async (data: {
     title: string;
     content: string;
@@ -171,13 +208,19 @@ export default function NotesPage() {
     }
   };
 
-  // auto-save refs
+  // -------------------------------------------------------------------------
+  // Auto-Save Refs & Data Fetching (SWR Cache + Supabase)
+  // -------------------------------------------------------------------------
   const debouncedTitle = useDebounce(title, 1000);
   const debouncedContent = useDebounce(content, 1000);
   const isAutoSaving = useRef(false);
   const lastSaved = useRef<{ title: string; content: string }>({ title: '', content: '' });
 
-  // ---- fetch notes --------------------------------------------------------
+  /**
+   * Loads up to 500 notes for the current user using stale-while-revalidate
+   * caching for instant UI display, followed by a fresh Supabase fetch and a
+   * one-time-per-session embedding backfill.
+   */
   const fetchNotes = useCallback(async () => {
     try {
       setError(null);
@@ -236,6 +279,10 @@ export default function NotesPage() {
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
+    /**
+     * Authenticates the current user and subscribes to live INSERT, UPDATE, and
+     * DELETE changes on their `notes` rows via Supabase Realtime.
+     */
     async function setupRealtime() {
       const {
         data: { user },
@@ -280,6 +327,9 @@ export default function NotesPage() {
   // Tab Visibility Sync
   // ---------------------------------------------------------------------------
   useEffect(() => {
+    /**
+     * Refreshes the notes list whenever the user switches back to this browser tab.
+     */
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         fetchNotes();
@@ -297,7 +347,9 @@ export default function NotesPage() {
     };
   }, [fetchNotes]);
 
-  // ---- auto-save ----------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Debounced Auto-Save
+  // -------------------------------------------------------------------------
   useEffect(() => {
     if (!selectedId) return;
     if (
@@ -307,6 +359,10 @@ export default function NotesPage() {
       return;
     if (isAutoSaving.current) return;
 
+    /**
+     * Persists debounced title and content changes for the currently selected
+     * note to Supabase and refreshes its semantic embedding.
+     */
     const save = async () => {
       isAutoSaving.current = true;
       setSaving(true);
@@ -335,7 +391,16 @@ export default function NotesPage() {
     save();
   }, [debouncedTitle, debouncedContent, selectedId]);
 
-  // ---- select note --------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Note CRUD & Tag Actions
+  // -------------------------------------------------------------------------
+
+  /**
+   * Opens a note in the editor pane and records its current title/content so
+   * auto-save only fires on subsequent edits.
+   *
+   * @param note - The note record selected from the sidebar.
+   */
   const selectNote = (note: Note) => {
     setSelectedId(note.id);
     setTitle(note.title);
@@ -345,7 +410,10 @@ export default function NotesPage() {
     setDeleteConfirm(null);
   };
 
-  // ---- create note --------------------------------------------------------
+  /**
+   * Creates a new blank "Untitled Note" in Supabase (upserting the user's
+   * profile row first if needed) and immediately opens it in the editor.
+   */
   const createNote = async () => {
     if (isCreatingNote) return;
     setIsCreatingNote(true);
@@ -396,7 +464,12 @@ export default function NotesPage() {
     }
   };
 
-  // ---- delete note --------------------------------------------------------
+  /**
+   * Optimistically removes a note from local state (clearing the editor if it
+   * was open) and deletes it from Supabase, rolling back on failure.
+   *
+   * @param id - ID of the note to delete.
+   */
   const deleteNote = async (id: string) => {
     const prevNotes = notes;
     const prevSelectedId = selectedId;
@@ -425,7 +498,12 @@ export default function NotesPage() {
     }
   };
 
-  // ---- toggle pin ---------------------------------------------------------
+  /**
+   * Optimistically toggles a note's `is_pinned` flag, re-sorts the list so
+   * pinned notes stay on top, and persists the change to Supabase with rollback.
+   *
+   * @param note - Note whose pinned status should be toggled.
+   */
   const togglePin = async (note: Note) => {
     const prevNotes = notes;
     try {
@@ -449,7 +527,14 @@ export default function NotesPage() {
     }
   };
 
-  // ---- tags ---------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Tag Management
+  // -------------------------------------------------------------------------
+
+  /**
+   * Appends the normalized `newTag` input value to the selected note's tags
+   * array and persists it to Supabase.
+   */
   const addTag = async () => {
     if (!newTag.trim() || !selectedId) return;
     const updated = Array.from(new Set([...tags, newTag.trim().toLowerCase()]));
@@ -464,6 +549,12 @@ export default function NotesPage() {
     }
   };
 
+  /**
+   * Removes a specific tag from the currently selected note and saves the
+   * updated tags array to Supabase.
+   *
+   * @param tag - Tag string to remove.
+   */
   const removeTag = async (tag: string) => {
     if (!selectedId) return;
     const updated = tags.filter((t) => t !== tag);
