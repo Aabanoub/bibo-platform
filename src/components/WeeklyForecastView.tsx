@@ -110,7 +110,7 @@ export default function WeeklyForecastView({
   return (
     <div className="space-y-6">
       {/* Top Header & Navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-slate-800 bg-slate-900/60 backdrop-blur-md">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-slate-800 bg-slate-900/85 sm:bg-slate-900/60 sm:backdrop-blur-md">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-purple-500/20 text-purple-400 border border-purple-500/30">
@@ -172,7 +172,7 @@ export default function WeeklyForecastView({
 
       {/* Overloaded Alert / Recommendation Banner */}
       {forecast.overloadedDayNames.length > 0 && (
-        <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/20 backdrop-blur-md flex items-start gap-3">
+        <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/40 sm:bg-rose-950/20 sm:backdrop-blur-md flex items-start gap-3">
           <div className="p-2 rounded-lg bg-rose-500/20 text-rose-400 shrink-0 mt-0.5">
             <AlertTriangle size={18} />
           </div>

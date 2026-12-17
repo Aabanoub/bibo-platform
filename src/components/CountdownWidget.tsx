@@ -718,7 +718,7 @@ export default function CountdownWidget() {
   if (!activeEvent) {
     return (
       <>
-        <section className="relative overflow-hidden rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/60 p-6 sm:p-7 backdrop-blur-md transition-all hover:border-slate-600">
+        <section className="relative overflow-hidden rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/85 sm:bg-slate-900/60 p-6 sm:p-7 sm:backdrop-blur-md transition-all hover:border-slate-600">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
               <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white shadow-lg shadow-blue-500/20">
@@ -784,7 +784,7 @@ export default function CountdownWidget() {
     <>
       <section
         className={`relative overflow-hidden rounded-2xl border ${isGirly ? 'border-pink-500/30 bg-pink-950/20 shadow-pink-500/10' : `${colorStyle.border} ${colorStyle.bg} ${colorStyle.glow}`
-          } p-5 sm:p-6 backdrop-blur-md shadow-xl transition-all duration-300`}
+          } p-5 sm:p-6 sm:backdrop-blur-md shadow-xl transition-all duration-300`}
       >
         {/* Background glow decoration */}
         <div

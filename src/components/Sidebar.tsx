@@ -303,7 +303,7 @@ export default function Sidebar() {
     <>
       {/* Mobile top header bar */}
       <header
-        className={`lg:hidden h-14 bg-slate-900/95 border-b border-slate-800 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between shrink-0 z-40 sticky top-0 w-full transition-all duration-200 ${
+        className={`lg:hidden h-14 bg-slate-900/[0.97] border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between shrink-0 z-40 sticky top-0 w-full transition-all duration-200 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 select-none grayscale cursor-not-allowed' : ''
         }`}
       >

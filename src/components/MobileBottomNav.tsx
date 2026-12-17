@@ -28,14 +28,14 @@ export default function MobileBottomNav() {
 
   return (
     <nav
-      className={`fixed bottom-0 inset-x-0 z-40 flex h-16 items-center justify-around border-t border-slate-800 bg-slate-900/95 px-2 backdrop-blur-lg lg:hidden transition-all duration-200 ${
+      className={`fixed bottom-0 inset-x-0 z-40 flex h-16 items-center justify-around border-t border-slate-800 bg-slate-900/[0.97] px-2 lg:hidden transition-all duration-200 ${
         isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
       }`}
     >
       {/* Locked Pill Badge */}
       {isStudyLockdownActive && (
         <div className="absolute inset-x-0 -top-7 flex justify-center pointer-events-none">
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/95 border border-blue-500/40 text-blue-300 text-[10px] font-bold shadow-xl backdrop-blur-md">
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/[0.98] border border-blue-500/40 text-blue-300 text-[10px] font-bold shadow-xl">
             <Lock className="w-3 h-3 text-blue-400 animate-pulse" />
             <span>Navigation Locked (Pause timer to unlock)</span>
           </div>

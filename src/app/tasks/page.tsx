@@ -2130,7 +2130,7 @@ export default function TasksPage() {
           {tasksViewMode === 'ai_folders' ? (
 <div className="space-y-6">
           {/* ── TOP ACTION BAR: FOLDERS & TASKS ── */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm backdrop-blur-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/95 sm:bg-slate-900/90 border border-slate-800 shadow-sm sm:backdrop-blur-sm">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 shrink-0">
                 <Folder className="w-5 h-5" />
@@ -2522,7 +2522,7 @@ export default function TasksPage() {
         </div>
           ) : (
             <div>
-      <div className="mb-5 bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-sm backdrop-blur-sm">
+      <div className="mb-5 bg-slate-900/85 sm:bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-sm sm:backdrop-blur-sm">
         <div className={`flex items-center justify-between ${showFoldersSection ? 'mb-3' : ''}`}>
           <div
             onClick={() => setShowFoldersSection(!showFoldersSection)}

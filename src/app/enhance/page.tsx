@@ -1192,7 +1192,7 @@ export default function PhotoEnhancerPage() {
                       }}
                     />
                     <div className="absolute top-3 left-3 pointer-events-none">
-                      <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-semibold text-zinc-300 border border-zinc-800">
+                      <span className="px-2.5 py-1 rounded-lg bg-black/85 text-[11px] font-semibold text-zinc-300 border border-zinc-800">
                         Original ({imageMeta?.width}×{imageMeta?.height})
                       </span>
                     </div>
@@ -1214,7 +1214,7 @@ export default function PhotoEnhancerPage() {
                       />
                     )}
                     <div className="absolute top-3 right-3 pointer-events-none">
-                      <span className="px-2.5 py-1 rounded-lg bg-indigo-600/90 backdrop-blur-md text-[11px] font-semibold text-white shadow-md">
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-600/95 text-[11px] font-semibold text-white shadow-md">
                         Enhanced ({settings.upscale}x HD)
                       </span>
                     </div>
@@ -1287,17 +1287,17 @@ export default function PhotoEnhancerPage() {
               {viewMode !== 'sideBySide' && (
                 <>
                   <div className="absolute top-3 left-3 z-30 pointer-events-none">
-                    <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-semibold text-zinc-300 border border-zinc-800">
+                    <span className="px-2.5 py-1 rounded-lg bg-black/85 text-[11px] font-semibold text-zinc-300 border border-zinc-800">
                       {isHoldingOriginal ? 'Original Image' : `Original (${imageMeta?.width}×${imageMeta?.height})`}
                     </span>
                   </div>
                   <div className="absolute top-3 right-3 z-30 pointer-events-none flex items-center gap-2">
                     {isProcessing && (
-                      <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-900/80 backdrop-blur-md text-[11px] font-semibold text-indigo-200 border border-indigo-700 animate-pulse">
+                      <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-900/90 text-[11px] font-semibold text-indigo-200 border border-indigo-700 animate-pulse">
                         <Loader2 size={12} className="animate-spin" /> Live Worker...
                       </span>
                     )}
-                    <span className="px-2.5 py-1 rounded-lg bg-indigo-600/90 backdrop-blur-md text-[11px] font-semibold text-white shadow-md">
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-600/95 text-[11px] font-semibold text-white shadow-md">
                       Enhanced ({settings.upscale}x HD • {imageMeta ? imageMeta.width * settings.upscale : 0}×
                       {imageMeta ? imageMeta.height * settings.upscale : 0})
                     </span>
@@ -1307,7 +1307,7 @@ export default function PhotoEnhancerPage() {
 
               {/* Bottom Instructions */}
               <div className="absolute bottom-3 inset-x-3 z-30 flex items-center justify-between pointer-events-none">
-                <span className="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md text-[10px] text-zinc-400">
+                <span className="px-2.5 py-1 rounded-lg bg-black/80 text-[10px] text-zinc-400">
                   {viewMode === 'split'
                     ? 'Drag split bar to compare • Hold Space for original'
                     : 'Pan with mouse when zoomed in'}

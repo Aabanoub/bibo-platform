@@ -34,6 +34,15 @@
     scrollbar-color: #475569 transparent;
   }
 
+  button,
+  a,
+  [role="button"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
   *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -55,7 +64,7 @@
 
 @layer components {
   .card {
-    @apply rounded-xl border border-slate-700/50 bg-slate-800/50 p-5 backdrop-blur-sm transition-all duration-200;
+    @apply rounded-xl border border-slate-700/50 bg-slate-800/80 sm:bg-slate-800/50 p-5 sm:backdrop-blur-sm transition-all duration-200;
   }
 
   .card:hover {
