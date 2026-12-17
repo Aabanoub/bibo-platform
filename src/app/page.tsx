@@ -416,11 +416,39 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-4">
-          <div className="h-10 w-10 animate-spin rounded-full border-2 border-slate-700 border-t-blue-500" />
-          <p className="text-sm text-slate-500">Loading dashboard...</p>
+      <div className="space-y-8 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
+        <header className="pt-2 space-y-2">
+          <div className="h-8 w-64 max-w-full rounded-lg bg-slate-800" />
+          <div className="h-4 w-40 rounded-md bg-slate-800/60" />
+        </header>
+
+        <div className="h-24 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4 flex items-center justify-between">
+          <div className="space-y-2">
+            <div className="h-4 w-40 rounded bg-slate-800" />
+            <div className="h-3 w-28 rounded bg-slate-800/60" />
+          </div>
+          <div className="h-9 w-24 rounded-xl bg-slate-800" />
         </div>
+
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-28 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 space-y-3">
+              <div className="h-3.5 w-24 rounded bg-slate-800" />
+              <div className="h-7 w-16 rounded bg-slate-800/90" />
+              <div className="h-2.5 w-28 rounded bg-slate-800/60" />
+            </div>
+          ))}
+        </section>
+
+        <section className="grid gap-4 md:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-36 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 space-y-3">
+              <div className="h-4 w-32 rounded bg-slate-800" />
+              <div className="h-3 w-full rounded bg-slate-800/60" />
+              <div className="h-3 w-3/4 rounded bg-slate-800/50" />
+            </div>
+          ))}
+        </section>
       </div>
     );
   }

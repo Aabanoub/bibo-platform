@@ -136,91 +136,65 @@ export default function AppSplashLoader() {
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (reducedMotion) {
-      // Simplified reveal for accessibility
       setStage(3);
-      const timer = setTimeout(() => {
-        if (!isSubscribed) return;
-        setVisible(false);
-        try {
-          sessionStorage.setItem('evolve_intro_shown', 'true');
-        } catch {}
-        setTimeout(() => setMounted(false), 200);
-      }, 400);
+      setVisible(false);
+      try {
+        sessionStorage.setItem('evolve_intro_shown', 'true');
+      } catch {}
+      setMounted(false);
       return () => {
         isSubscribed = false;
-        clearTimeout(timer);
       };
     }
 
-    // ── Application Initialization in parallel with animation ────────────────
+    const finishSplash = () => {
+      if (!isSubscribed) return;
+      setVisible(false);
+      try {
+        sessionStorage.setItem('evolve_intro_shown', 'true');
+      } catch {}
+      setTimeout(() => {
+        if (isSubscribed) setMounted(false);
+      }, 150);
+    };
+
+    // ── Dismiss immediately when session resolves (no forced multi-timer block) ──
     const supabase = createClient();
-    const sessionCheck = supabase.auth.getSession().catch(() => null);
-
-    sessionCheck.finally(() => {
-      if (isSubscribed) {
-        setIsDbReady(true);
-      }
-    });
-
-    // ── Rapid Animation Timeline Timers (Optimized for instant-feeling load) ─────
-    // Stage 1 -> 2: 120ms
     const tStage2 = setTimeout(() => {
       if (isSubscribed) setStage(2);
-    }, 120);
-
-    // Stage 2 -> 3: 320ms
+    }, 40);
     const tStage3 = setTimeout(() => {
       if (isSubscribed) setStage(3);
-    }, 320);
-
-    // Stage 3 -> 4: 550ms
+    }, 100);
     const tStage4 = setTimeout(() => {
       if (isSubscribed) setStage(4);
-    }, 550);
+    }, 180);
 
-    // Stage 4 -> Transition check: 750ms
-    const tTransition = setTimeout(() => {
-      if (!isSubscribed) return;
+    const extendedTimer = setTimeout(() => {
+      if (isSubscribed) setExtendedLoading(true);
+    }, 350);
 
-      const finishSplash = () => {
-        setVisible(false);
-        try {
-          sessionStorage.setItem('evolve_intro_shown', 'true');
-        } catch {}
-        setTimeout(() => {
-          if (isSubscribed) setMounted(false);
-        }, 350);
-      };
+    const maxSafety = setTimeout(() => {
+      finishSplash();
+    }, 650);
 
-      // If DB session is ready (or completes quickly), transition immediately
-      sessionCheck.then(() => {
-        finishSplash();
-      });
-
-      // If DB is taking unusually long, show minimal non-blocking indicator
-      const extendedTimer = setTimeout(() => {
-        if (isSubscribed && visible) {
-          setExtendedLoading(true);
+    supabase.auth
+      .getSession()
+      .catch(() => null)
+      .finally(() => {
+        if (isSubscribed) {
+          setIsDbReady(true);
+          finishSplash();
         }
-      }, 300);
-
-      // Maximum safety fallback: never leave user trapped on splash
-      const maxSafety = setTimeout(() => {
-        if (isSubscribed) finishSplash();
-      }, 1500);
-
-      return () => {
-        clearTimeout(extendedTimer);
-        clearTimeout(maxSafety);
-      };
-    }, 750);
+      });
 
     return () => {
       isSubscribed = false;
       clearTimeout(tStage2);
       clearTimeout(tStage3);
       clearTimeout(tStage4);
-      clearTimeout(tTransition);
+      clearTimeout(extendedTimer);
+      clearTimeout(maxSafety);
     };
   }, []);
 

@@ -604,8 +604,17 @@ export default function NotesPage() {
         {/* Note list items */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-800/60">
           {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-slate-500" />
+            <div className="divide-y divide-slate-800/60 animate-pulse" aria-busy="true" aria-label="Loading notes">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="p-3.5 space-y-2">
+                  <div className="h-4 w-3/4 rounded bg-slate-800" />
+                  <div className="h-3 w-full rounded bg-slate-800/60" />
+                  <div className="flex gap-2 pt-0.5">
+                    <div className="h-3 w-12 rounded bg-slate-800/50" />
+                    <div className="h-3 w-16 rounded bg-slate-800/50" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : filtered.length === 0 ? (
             <div className="text-center py-12 px-4">

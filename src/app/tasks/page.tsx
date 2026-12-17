@@ -2957,9 +2957,22 @@ export default function TasksPage() {
 
       {/* ── TASKS LIST CONTAINER ── */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-20 text-slate-500 gap-3">
-          <Loader2 className="w-7 h-7 animate-spin text-blue-500" />
-          <p className="text-xs">Loading tasks...</p>
+        <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading tasks">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-4 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="h-5 w-5 rounded-md bg-slate-800 shrink-0" />
+                <div className="space-y-2 flex-1 min-w-0">
+                  <div className="h-4 w-56 max-w-full rounded bg-slate-800" />
+                  <div className="h-3 w-32 rounded bg-slate-800/60" />
+                </div>
+              </div>
+              <div className="h-6 w-16 rounded-full bg-slate-800 shrink-0" />
+            </div>
+          ))}
         </div>
       ) : displayedTasks.length === 0 ? (
         <div className="p-12 text-center bg-slate-900/40 border border-slate-800/80 rounded-2xl">

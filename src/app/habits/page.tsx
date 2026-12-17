@@ -615,8 +615,22 @@ export default function HabitsPage() {
 
         {/* Content */}
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-slate-500" />
+          <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading habits">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-3 flex-1">
+                  <div className="h-10 w-10 rounded-xl bg-slate-800 shrink-0" />
+                  <div className="space-y-2 flex-1">
+                    <div className="h-4 w-36 rounded bg-slate-800" />
+                    <div className="h-3 w-24 rounded bg-slate-800/60" />
+                  </div>
+                </div>
+                <div className="h-9 w-9 rounded-lg bg-slate-800 shrink-0" />
+              </div>
+            ))}
           </div>
         ) : habits.length === 0 ? (
           <div className="text-center py-16">

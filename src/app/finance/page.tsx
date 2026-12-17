@@ -1041,9 +1041,19 @@ export default function FinancePage() {
           </div>
 
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-16 text-slate-500 gap-2">
-              <Loader2 className="w-7 h-7 animate-spin text-emerald-500" />
-              <p className="text-xs">Loading financial records...</p>
+            <div className="divide-y divide-slate-800/80 animate-pulse" aria-busy="true" aria-label="Loading financial records">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="p-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-slate-800 shrink-0" />
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="h-4 w-40 max-w-full rounded bg-slate-800" />
+                      <div className="h-3 w-28 rounded bg-slate-800/60" />
+                    </div>
+                  </div>
+                  <div className="h-5 w-20 rounded bg-slate-800 shrink-0" />
+                </div>
+              ))}
             </div>
           ) : filtered.length === 0 ? (
             <div className="text-center py-16 px-4 text-slate-500">
