@@ -104,10 +104,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ message: 'No users found.', summaries: 0 });
     }
 
-    // ---- Process each user ----
+    // ---- Process users concurrently in bounded batches ----
     const results: { userId: string; status: string }[] = [];
-
-    for (const profile of profiles) {
+    const processUserSummary = async (profile: any): Promise<{ userId: string; status: string }> => {
       try {
         const userId = profile.id;
         const name = profile.full_name || 'Abanoub';
@@ -200,8 +199,7 @@ Keep it warm, structured, and concise.
         }
 
         if (!summary) {
-          results.push({ userId, status: 'empty_response' });
-          continue;
+          return { userId, status: 'empty_response' };
         }
 
         // -- Save summary --
@@ -225,8 +223,7 @@ Keep it warm, structured, and concise.
             `[daily-summary] save error for user ${userId}:`,
             saveError,
           );
-          results.push({ userId, status: 'save_error' });
-          continue;
+          return { userId, status: 'save_error' };
         }
 
         // -- Create notification (idempotent per user + day) --
@@ -259,14 +256,21 @@ Keep it warm, structured, and concise.
           );
         }
 
-        results.push({ userId, status: 'success' });
+        return { userId, status: 'success' };
       } catch (userErr) {
         console.error(
           `[daily-summary] error for user ${profile.id}:`,
           userErr,
         );
-        results.push({ userId: profile.id, status: 'error' });
+        return { userId: profile.id, status: 'error' };
       }
+    };
+
+    const BATCH_SIZE = 5;
+    for (let i = 0; i < profiles.length; i += BATCH_SIZE) {
+      const batch = profiles.slice(i, i + BATCH_SIZE);
+      const batchResults = await Promise.all(batch.map((p) => processUserSummary(p)));
+      results.push(...batchResults);
     }
 
     const succeeded = results.filter((r) => r.status === 'success').length;

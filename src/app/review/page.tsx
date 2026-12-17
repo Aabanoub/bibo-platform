@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import { createClient } from '@/lib/supabase';
-import { generateWeeklyReportPdf } from '@/lib/pdf-report';
 import { getLocalDayOffsetStr } from '@/lib/date-utils';
 import {
   computeLifeCorrelations,
@@ -360,6 +359,9 @@ Score out of 10 with brief justification based specifically on this 7-day window
     setPdfError(null);
     setExportingPdf(true);
     try {
+      // Yield a paint frame before lazy-loading jspdf and rendering the report
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const { generateWeeklyReportPdf } = await import('@/lib/pdf-report');
       await generateWeeklyReportPdf({
         userName,
         startDate: dateRange.start,

@@ -27,16 +27,21 @@ export async function POST(req: NextRequest) {
         .is('embedding', null)
         .limit(20);
 
+      const pendingNotes = unindexed || [];
       let embeddedCount = 0;
-      for (const note of unindexed || []) {
-        const ok = await embedAndSaveNote(supabase, user.id, note);
-        if (ok) embeddedCount++;
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < pendingNotes.length; i += BATCH_SIZE) {
+        const chunk = pendingNotes.slice(i, i + BATCH_SIZE);
+        const batchResults = await Promise.all(
+          chunk.map((note) => embedAndSaveNote(supabase, user.id, note).catch(() => false))
+        );
+        embeddedCount += batchResults.filter(Boolean).length;
       }
 
       return NextResponse.json({
         success: true,
         embeddedCount,
-        scanned: (unindexed || []).length,
+        scanned: pendingNotes.length,
       });
     }
 
