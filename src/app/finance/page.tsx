@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
+import { useDebounce } from '@/hooks/useDebounce';
 import type { Transaction, TransactionType } from '@/types';
 import {
   Plus,
@@ -107,6 +108,7 @@ export default function FinancePage() {
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearchQuery = useDebounce(searchQuery, 200);
 
   // Receipt Scanner Modal
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -550,8 +552,8 @@ export default function FinancePage() {
 
   const filtered = useMemo(() => {
     return transactions.filter((t) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.trim().toLowerCase();
         const matchDesc = t.description?.toLowerCase().includes(q);
         const matchCat = t.category?.toLowerCase().includes(q);
         const matchAmount = t.amount.toString().includes(q);
@@ -563,7 +565,7 @@ export default function FinancePage() {
       if (filterDateTo && t.date > filterDateTo) return false;
       return true;
     });
-  }, [transactions, searchQuery, filterType, filterCategory, filterDateFrom, filterDateTo]);
+  }, [transactions, debouncedSearchQuery, filterType, filterCategory, filterDateFrom, filterDateTo]);
 
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;

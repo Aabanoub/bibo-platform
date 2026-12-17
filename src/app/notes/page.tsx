@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
+import { useDebounce } from '@/hooks/useDebounce';
 import type { Note } from '@/types';
 import {
   Plus,
@@ -22,19 +23,6 @@ import {
 } from 'lucide-react';
 import DocumentScannerModal from '@/components/DocumentScannerModal';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function useDebounce<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(id);
-  }, [value, delay]);
-  return debounced;
-}
 
 // ---------------------------------------------------------------------------
 // Component
@@ -467,15 +455,21 @@ export default function NotesPage() {
   };
 
   // ---- filtering ----------------------------------------------------------
-  const allTags = Array.from(new Set(notes.flatMap((n) => n.tags ?? [])));
+  const debouncedSearchQuery = useDebounce(searchQuery, 200);
+  const allTags = useMemo(
+    () => Array.from(new Set(notes.flatMap((n) => n.tags ?? []))),
+    [notes]
+  );
 
-  const filtered = notes.filter((n) => {
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
-      !q || n.title.toLowerCase().includes(q) || (n.content ?? '').toLowerCase().includes(q);
-    const matchesTag = !filterTag || (n.tags ?? []).includes(filterTag);
-    return matchesSearch && matchesTag;
-  });
+  const filtered = useMemo(() => {
+    const q = debouncedSearchQuery.trim().toLowerCase();
+    return notes.filter((n) => {
+      const matchesSearch =
+        !q || n.title.toLowerCase().includes(q) || (n.content ?? '').toLowerCase().includes(q);
+      const matchesTag = !filterTag || (n.tags ?? []).includes(filterTag);
+      return matchesSearch && matchesTag;
+    });
+  }, [notes, debouncedSearchQuery, filterTag]);
 
   const selectedNote = notes.find((n) => n.id === selectedId);
 
