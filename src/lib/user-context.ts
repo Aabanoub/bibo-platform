@@ -51,9 +51,23 @@ export interface UserPlatformData {
   }[];
 }
 
+const CONTEXT_CACHE_TTL_MS = 20_000;
+const baseContextCache = new Map<
+  string,
+  { data: Omit<UserPlatformData, 'ragNotes'>; expiresAt: number }
+>();
+
+/**
+ * Invalidate cached user platform context after AI tool or user mutations.
+ */
+export function invalidateUserContextCache(userId: string): void {
+  baseContextCache.delete(userId);
+}
+
 /**
  * Fetch the user's real-time platform data (Finance, Tasks, Habits, Notes + Semantic RAG, Folders, Schedule Calibration)
  * to give the AI assistant full awareness of their digital cockpit.
+ * Base snapshot is cached briefly per userId (20s TTL) while semantic RAG remains fresh per query.
  */
 export async function fetchUserPlatformData(
   supabase: SupabaseClient,
@@ -63,6 +77,17 @@ export async function fetchUserPlatformData(
   const today = getDateStrInTimeZone('Africa/Cairo');
 
   try {
+    const cached = baseContextCache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      const ragMatches = userQuery
+        ? await searchUserNotesRag(supabase, userId, userQuery, 4)
+        : undefined;
+      return {
+        ...cached.data,
+        ragNotes: ragMatches,
+      };
+    }
+
     const [
       txRes,
       tasksRes,
@@ -179,7 +204,7 @@ export async function fetchUserPlatformData(
     const calibration = computeDurationCalibration((scheduleRes?.data || []) as any);
     const financeForecast = computeFinanceForecast(rawTx as any, (salaryPlanRes?.data as any) || null, null);
 
-    return {
+    const baseData: Omit<UserPlatformData, 'ragNotes'> = {
       totalIncome,
       totalExpenses,
       netBalance,
@@ -191,11 +216,20 @@ export async function fetchUserPlatformData(
         completedToday: completedHabitIds.has(h.id),
       })),
       notes,
-      ragNotes: ragMatches,
       calibration,
       financeForecast,
       folders,
       memories,
+    };
+
+    baseContextCache.set(userId, {
+      data: baseData,
+      expiresAt: Date.now() + CONTEXT_CACHE_TTL_MS,
+    });
+
+    return {
+      ...baseData,
+      ragNotes: ragMatches,
     };
   } catch (err) {
     console.warn('fetchUserPlatformData warning:', err);

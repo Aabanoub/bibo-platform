@@ -5,6 +5,14 @@ import { calculateSmartDistribution } from '@/lib/smart-distribution';
 import { generateDeterministicDailyPlan } from '@/lib/daily-planner';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { computeFinanceForecast } from '@/lib/ai-intelligence';
+import { invalidateUserContextCache } from '@/lib/user-context';
+
+const READ_ONLY_TOOLS = new Set([
+  'search_notes',
+  'get_tasks_and_folders',
+  'web_search',
+  'analyze_finance',
+]);
 
 export interface ActionExecuted {
   type: string;
@@ -275,6 +283,20 @@ async function ensureProfile(supabase: any, userId: string, userName: string) {
  * and returns `{ toolResult, executedAction }`.
  */
 export async function executeAgentTool(
+  supabase: any,
+  userId: string,
+  userName: string,
+  toolName: string,
+  args: Record<string, any>
+): Promise<{ toolResult: any; executedAction?: ActionExecuted }> {
+  const result = await executeAgentToolInternal(supabase, userId, userName, toolName, args);
+  if (!READ_ONLY_TOOLS.has(toolName)) {
+    invalidateUserContextCache(userId);
+  }
+  return result;
+}
+
+async function executeAgentToolInternal(
   supabase: any,
   userId: string,
   userName: string,

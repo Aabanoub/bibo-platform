@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import { useDebounce } from '@/hooks/useDebounce';
+import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import type { Note } from '@/types';
 import {
   Plus,
@@ -180,6 +181,12 @@ export default function NotesPage() {
   const fetchNotes = useCallback(async () => {
     try {
       setError(null);
+      const cached = getSwrCache<Note[]>('notes_list_v1');
+      if (cached) {
+        setNotes(cached);
+        setLoading(false);
+      }
+
       const { data, error: err } = await supabase
         .from('notes')
         .select('id, user_id, title, content, tags, is_pinned, created_at, updated_at')
@@ -188,7 +195,9 @@ export default function NotesPage() {
         .limit(500);
 
       if (err) throw err;
-      setNotes((data as Note[]) ?? []);
+      const nextNotes = (data as Note[]) ?? [];
+      setNotes(nextNotes);
+      setSwrCache('notes_list_v1', nextNotes);
       // Quietly backfill pgvector embeddings once per browser session (if notes exist)
       if ((data ?? []).length > 0 && typeof window !== 'undefined') {
         const flagKey = 'evolve_notes_backfilled_v1';

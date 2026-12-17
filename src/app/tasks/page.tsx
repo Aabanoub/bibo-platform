@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
+import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import type { Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import TaskFolderModal, { FOLDER_COLORS, FOLDER_ICONS } from '@/components/TaskFolderModal';
 import DeleteFolderDialog, { type DeleteFolderMode } from '@/components/DeleteFolderDialog';
@@ -436,6 +437,13 @@ export default function TasksPage() {
         return;
       }
 
+      const cached = getSwrCache<{ tasks: Task[]; folders: TaskFolder[] }>(`tasks_state_${uid}`);
+      if (cached) {
+        setTasks(cached.tasks);
+        setFolders(cached.folders);
+        setLoading(false);
+      }
+
       const [tasksRes, foldersRes] = await Promise.all([
         supabase
           .from('tasks')
@@ -452,8 +460,11 @@ export default function TasksPage() {
       if (tasksRes.error) throw tasksRes.error;
       if (foldersRes.error) throw foldersRes.error;
 
-      setTasks((tasksRes.data as Task[]) || []);
-      setFolders((foldersRes.data as TaskFolder[]) || []);
+      const nextTasks = (tasksRes.data as Task[]) || [];
+      const nextFolders = (foldersRes.data as TaskFolder[]) || [];
+      setTasks(nextTasks);
+      setFolders(nextFolders);
+      setSwrCache(`tasks_state_${uid}`, { tasks: nextTasks, folders: nextFolders });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to fetch tasks';
       console.error('fetchTasks error:', msg);

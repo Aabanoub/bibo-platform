@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { useNavigation } from '@/context/NavigationContext';
+import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import CountdownWidget from '@/components/CountdownWidget';
 import type { Task, Transaction, Habit, HabitLog, Note } from '@/types';
 
@@ -55,10 +56,20 @@ const defaultData: DashboardData = {
 
 export default function DashboardPage() {
   const supabase = createClient();
-  const { slots } = useNavigation();
+  const { slots, currentUser } = useNavigation();
   const [data, setData] = useState<DashboardData>(defaultData);
   const [userName, setUserName] = useState('');
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const cached = getSwrCache<{ data: DashboardData; userName: string }>(`dashboard_${currentUser.id}`);
+    if (cached) {
+      setData(cached.data);
+      setUserName(cached.userName);
+      setLoading(false);
+    }
+  }, [currentUser?.id]);
 
   // Local date helper to avoid UTC midnight date slippage
   const getLocalDateStr = (d: Date = new Date()): string => {
@@ -165,7 +176,7 @@ export default function DashboardPage() {
       const totalHabits = habitsRes.count || 0;
       const habitsLeftToday = Math.max(0, totalHabits - habitsCompletedToday);
 
-      setData({
+      const nextDashboardData: DashboardData = {
         openTasks: tasksRes.count || 0,
         completedToday: completedTasksRes.count || 0,
         netBalance,
@@ -178,7 +189,14 @@ export default function DashboardPage() {
         habitsLeftToday,
         totalNotes: notesRes.count || 0,
         recentlyUpdatedNotes: recentNotesRes.count || 0,
-      });
+      };
+      const resolvedName =
+        user.user_metadata?.full_name ||
+        user.user_metadata?.name ||
+        user.email?.split('@')[0] ||
+        'User';
+      setData(nextDashboardData);
+      setSwrCache(`dashboard_${user.id}`, { data: nextDashboardData, userName: resolvedName });
     } catch (err) {
       console.error('Dashboard fetch error:', err);
     } finally {

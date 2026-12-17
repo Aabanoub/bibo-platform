@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import { useDebounce } from '@/hooks/useDebounce';
+import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import type { Transaction, TransactionType } from '@/types';
 import {
   Plus,
@@ -171,6 +172,12 @@ export default function FinancePage() {
         return;
       }
 
+      const cached = getSwrCache<Transaction[]>(`finance_${uid}`);
+      if (cached) {
+        setTransactions(cached);
+        setLoading(false);
+      }
+
       const { data, error: err } = await supabase
         .from('transactions')
         .select('id, user_id, amount, type, category, description, receipt_url, date, created_at')
@@ -184,6 +191,7 @@ export default function FinancePage() {
         amount: Number(t.amount) || 0,
       }));
       setTransactions(parsed);
+      setSwrCache(`finance_${uid}`, parsed);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to load transactions');
     } finally {
