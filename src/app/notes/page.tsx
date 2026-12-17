@@ -387,10 +387,13 @@ export default function NotesPage() {
 
   // ---- delete note --------------------------------------------------------
   const deleteNote = async (id: string) => {
+    const prevNotes = notes;
+    const prevSelectedId = selectedId;
+    const prevTitle = title;
+    const prevContent = content;
+    const prevTags = tags;
     try {
       setError(null);
-      const { error: err } = await supabase.from('notes').delete().eq('id', id);
-      if (err) throw err;
       setNotes((prev) => prev.filter((n) => n.id !== id));
       if (selectedId === id) {
         setSelectedId(null);
@@ -399,20 +402,23 @@ export default function NotesPage() {
         setTags([]);
       }
       setDeleteConfirm(null);
+      const { error: err } = await supabase.from('notes').delete().eq('id', id);
+      if (err) throw err;
     } catch (e: unknown) {
+      setNotes(prevNotes);
+      setSelectedId(prevSelectedId);
+      setTitle(prevTitle);
+      setContent(prevContent);
+      setTags(prevTags);
       setError(e instanceof Error ? e.message : 'Failed to delete note');
     }
   };
 
   // ---- toggle pin ---------------------------------------------------------
   const togglePin = async (note: Note) => {
+    const prevNotes = notes;
     try {
       setError(null);
-      const { error: err } = await supabase
-        .from('notes')
-        .update({ is_pinned: !note.is_pinned })
-        .eq('id', note.id);
-      if (err) throw err;
       setNotes((prev) =>
         prev
           .map((n) => (n.id === note.id ? { ...n, is_pinned: !n.is_pinned } : n))
@@ -421,7 +427,13 @@ export default function NotesPage() {
             return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
           }),
       );
+      const { error: err } = await supabase
+        .from('notes')
+        .update({ is_pinned: !note.is_pinned })
+        .eq('id', note.id);
+      if (err) throw err;
     } catch (e: unknown) {
+      setNotes(prevNotes);
       setError(e instanceof Error ? e.message : 'Failed to update pin');
     }
   };

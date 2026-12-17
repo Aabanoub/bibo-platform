@@ -487,16 +487,17 @@ export default function FinancePage() {
 
   const deleteTransaction = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    const prevTransactions = transactions;
     try {
       setError(null);
       setTransactions((prev) => prev.filter((t) => t.id !== id));
-      const { error: err } = await supabase.from('transactions').delete().eq('id', id);
-      if (err) throw err;
       if (modalOpen && editingTransaction?.id === id) {
         closeModal();
       }
+      const { error: err } = await supabase.from('transactions').delete().eq('id', id);
+      if (err) throw err;
     } catch (e: unknown) {
-      fetchTransactions();
+      setTransactions(prevTransactions);
       setError(e instanceof Error ? e.message : 'Failed to delete transaction');
     }
   };

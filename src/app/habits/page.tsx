@@ -297,15 +297,19 @@ export default function HabitsPage() {
 
   // ---- delete habit -------------------------------------------------------
   const deleteHabit = async (id: string) => {
+    const prevHabits = habits;
+    const prevLogs = logs;
     try {
       setError(null);
+      setHabits((prev) => prev.filter((h) => h.id !== id));
+      setLogs((prev) => prev.filter((l) => l.habit_id !== id));
       // delete logs first
       await supabase.from('habit_logs').delete().eq('habit_id', id);
       const { error: err } = await supabase.from('habits').delete().eq('id', id);
       if (err) throw err;
-      setHabits((prev) => prev.filter((h) => h.id !== id));
-      setLogs((prev) => prev.filter((l) => l.habit_id !== id));
     } catch (e: unknown) {
+      setHabits(prevHabits);
+      setLogs(prevLogs);
       setError(e instanceof Error ? e.message : 'Failed to delete habit');
     }
   };
@@ -351,6 +355,21 @@ export default function HabitsPage() {
           throw err;
         }
       } else {
+        const optimisticId = `temp-${habit.id}-${date}`;
+        const optimisticLog: HabitLog = {
+          id: optimisticId,
+          habit_id: habit.id,
+          user_id: user.id,
+          completed_at: date,
+          notes: null,
+        };
+        setLogs((prev) => [
+          optimisticLog,
+          ...prev.filter(
+            (l) => !(l.habit_id === habit.id && l.completed_at.slice(0, 10) === date)
+          ),
+        ]);
+
         // Upsert handles race conditions & duplicate key constraint gracefully
         const { data, error: err } = await supabase
           .from('habit_logs')
@@ -385,6 +404,7 @@ export default function HabitsPage() {
               return;
             }
           }
+          setLogs((prev) => prev.filter((l) => l.id !== optimisticId));
           throw err;
         }
 
@@ -392,7 +412,9 @@ export default function HabitsPage() {
           setLogs((prev) => [
             data as HabitLog,
             ...prev.filter(
-              (l) => !(l.habit_id === habit.id && l.completed_at.slice(0, 10) === date)
+              (l) =>
+                l.id !== optimisticId &&
+                !(l.habit_id === habit.id && l.completed_at.slice(0, 10) === date)
             ),
           ]);
         }

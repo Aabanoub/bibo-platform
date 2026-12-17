@@ -1264,19 +1264,43 @@ export default function TasksPage() {
     const shouldDeleteTasks = mode === 'clear_tasks_only' || mode === 'delete_folder_and_tasks';
     const shouldDeleteFolder = mode !== 'clear_tasks_only';
 
+    const prevTasks = tasks;
+    const prevFolders = folders;
+    const prevScheduleItems = scheduleItems;
+    const prevAllScheduleItems = allScheduleItems;
+    const prevSelectedFolderId = selectedFolderId;
+
+    const folderTasks = tasks.filter((t) => t.folder_id === folderId);
+    const deletedTaskIds = new Set(folderTasks.map((t) => t.id));
+
+    // Optimistic UI update before awaiting server mutations
+    if (shouldDeleteTasks) {
+      setTasks((prev) => prev.filter((t) => t.folder_id !== folderId));
+      if (deletedTaskIds.size > 0) {
+        setScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
+        setAllScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
+      }
+    } else {
+      setTasks((prev) =>
+        prev.map((t) => (t.folder_id === folderId ? { ...t, folder_id: null } : t))
+      );
+    }
+    if (shouldDeleteFolder) {
+      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+      if (selectedFolderId === folderId) {
+        setSelectedFolderId(null);
+      }
+    }
+    setDeletingFolder(null);
+
     try {
       if (shouldDeleteTasks) {
-        const folderTasks = tasks.filter((t) => t.folder_id === folderId);
-        const deletedTaskIds = new Set(folderTasks.map((t) => t.id));
         const { error: delTasksErr } = await supabase
           .from('tasks')
           .delete()
           .eq('folder_id', folderId);
         if (delTasksErr) throw delTasksErr;
-        setTasks((prev) => prev.filter((t) => t.folder_id !== folderId));
         if (deletedTaskIds.size > 0) {
-          setScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
-          setAllScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
           const reminderTasks = folderTasks.filter((t) => Boolean(t.reminder_at));
           if (reminderTasks.length > 0) {
             await Promise.all(
@@ -1299,23 +1323,19 @@ export default function TasksPage() {
           .update({ folder_id: null, updated_at: new Date().toISOString() })
           .eq('folder_id', folderId);
         if (unlinkErr) throw unlinkErr;
-        setTasks((prev) =>
-          prev.map((t) => (t.folder_id === folderId ? { ...t, folder_id: null } : t))
-        );
       }
 
       if (shouldDeleteFolder) {
         const { error: err } = await supabase.from('task_folders').delete().eq('id', folderId);
         if (err) throw err;
-
-        setFolders((prev) => prev.filter((f) => f.id !== folderId));
-        if (selectedFolderId === folderId) {
-          setSelectedFolderId(null);
-        }
       }
-
-      setDeletingFolder(null);
     } catch (err: unknown) {
+      // Rollback optimistic mutations on error
+      setTasks(prevTasks);
+      setFolders(prevFolders);
+      setScheduleItems(prevScheduleItems);
+      setAllScheduleItems(prevAllScheduleItems);
+      setSelectedFolderId(prevSelectedFolderId);
       console.error('Delete folder error:', err);
       setError(err instanceof Error ? err.message : 'Failed to delete folder');
     }
@@ -1332,29 +1352,60 @@ export default function TasksPage() {
     setSubmittingQuick(true);
     setError(null);
 
+    const savedQuickDesc = quickDescription;
+    const savedQuickDue = quickDueDate;
+    const savedQuickRem = quickReminderAt;
+    const savedQuickPriority = quickPriority;
+    const reminderDateISO = quickReminderAt ? new Date(quickReminderAt).toISOString() : null;
+    const targetFolderId =
+      quickFolderId || (selectedFolderId && selectedFolderId !== 'unfiled' ? selectedFolderId : null) || null;
+
+    let tempId: string | null = null;
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const uid = currentUser?.id ?? (await supabase.auth.getUser()).data.user?.id;
+      if (!uid) throw new Error('You must be logged in to create tasks.');
 
-      if (!user) throw new Error('You must be logged in to create tasks.');
+      const nowIso = new Date().toISOString();
+      tempId = `temp-task-${Date.now()}`;
+      const optimisticTask: Task = {
+        id: tempId,
+        user_id: uid,
+        folder_id: targetFolderId,
+        title,
+        description: savedQuickDesc.trim() || null,
+        priority: savedQuickPriority,
+        difficulty: quickDifficulty,
+        estimated_duration: Number(quickEstimatedDuration) || 30,
+        status: 'todo' as TaskStatus,
+        due_date: savedQuickDue || null,
+        reminder_at: reminderDateISO,
+        reminder_sent: false,
+        completed_at: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
 
-      const reminderDateISO = quickReminderAt ? new Date(quickReminderAt).toISOString() : null;
-      const targetFolderId =
-        quickFolderId || (selectedFolderId && selectedFolderId !== 'unfiled' ? selectedFolderId : null) || null;
+      // Optimistic insert + clear form right away
+      setTasks((prev) => [optimisticTask, ...prev]);
+      setQuickTitle('');
+      setQuickDescription('');
+      setQuickDueDate('');
+      setQuickReminderAt('');
+      setQuickPriority('medium');
+      setShowQuickOptions(false);
 
       const { data, error: err } = await supabase
         .from('tasks')
         .insert({
-          user_id: user.id,
+          user_id: uid,
           folder_id: targetFolderId,
           title,
-          description: quickDescription.trim() || null,
-          priority: quickPriority,
+          description: savedQuickDesc.trim() || null,
+          priority: savedQuickPriority,
           difficulty: quickDifficulty,
           estimated_duration: Number(quickEstimatedDuration) || 30,
           status: 'todo' as TaskStatus,
-          due_date: quickDueDate || null,
+          due_date: savedQuickDue || null,
           reminder_at: reminderDateISO,
           reminder_sent: false,
         })
@@ -1364,11 +1415,14 @@ export default function TasksPage() {
       if (err) throw err;
 
       const newTask = data as Task;
-      setTasks((prev) => (prev.some((t) => t.id === newTask.id) ? prev : [newTask, ...prev]));
+      setTasks((prev) => {
+        const withoutTemp = prev.filter((t) => t.id !== tempId && t.id !== newTask.id);
+        return [newTask, ...withoutTemp];
+      });
 
       if (reminderDateISO && new Date(reminderDateISO).getTime() > Date.now()) {
         scheduleBackgroundNotification({
-          userId: user.id,
+          userId: uid,
           idempotencyKey: `task_reminder_${newTask.id}_${reminderDateISO}`,
           title: `⏰ Task Reminder: ${newTask.title}`,
           message: `Time to finish your task: "${newTask.title}"! Priority: ${newTask.priority.toUpperCase()}`,
@@ -1378,29 +1432,33 @@ export default function TasksPage() {
         }).catch(() => { });
       }
 
-      setQuickTitle('');
-      setQuickDescription('');
-      setQuickDueDate('');
-      setQuickReminderAt('');
-      setQuickPriority('medium');
-      setShowQuickOptions(false);
-
       try {
         const folderName = targetFolderId ? foldersMap.get(targetFolderId)?.name : null;
-        await supabase.from('notifications').insert({
-          user_id: user.id,
-          title: folderName ? `Lesson added to "${folderName}"` : 'Task Created',
-          message: reminderDateISO
-            ? `Task "${newTask.title}" added with reminder.`
-            : `Task "${newTask.title}" added to your list.`,
-          type: 'task',
-          is_read: false,
-          action_url: '/tasks',
-        });
+        void supabase
+          .from('notifications')
+          .insert({
+            user_id: uid,
+            title: folderName ? `Lesson added to "${folderName}"` : 'Task Created',
+            message: reminderDateISO
+              ? `Task "${newTask.title}" added with reminder.`
+              : `Task "${newTask.title}" added to your list.`,
+            type: 'task',
+            is_read: false,
+            action_url: '/tasks',
+          })
+          .then(
+            () => {},
+            () => {}
+          );
       } catch { }
 
       quickInputRef.current?.focus();
     } catch (err: unknown) {
+      if (tempId) {
+        const rollbackId = tempId;
+        setTasks((prev) => prev.filter((t) => t.id !== rollbackId));
+        setQuickTitle(title);
+      }
       console.error('Create task error:', err);
       setError(err instanceof Error ? err.message : 'Failed to create task');
     } finally {
@@ -1672,6 +1730,9 @@ export default function TasksPage() {
     if (e) e.stopPropagation();
     if (deletingTaskId === id) return;
     const taskToDelete = tasks.find((t) => t.id === id);
+    const prevTasks = tasks;
+    const prevScheduleItems = scheduleItems;
+    const prevAllScheduleItems = allScheduleItems;
     setDeletingTaskId(id);
     try {
       setTasks((prev) => prev.filter((t) => t.id !== id));
@@ -1690,8 +1751,9 @@ export default function TasksPage() {
         } catch {}
       }
     } catch (e: unknown) {
-      fetchTasks();
-      fetchScheduleAndProfile(plannerDate);
+      setTasks(prevTasks);
+      setScheduleItems(prevScheduleItems);
+      setAllScheduleItems(prevAllScheduleItems);
       setError(e instanceof Error ? e.message : 'Failed to delete task');
     } finally {
       setDeletingTaskId(null);
