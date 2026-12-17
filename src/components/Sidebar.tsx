@@ -55,12 +55,11 @@ export default function Sidebar() {
   const router = useRouter();
   const supabase = createClient();
   const { isGirly, theme } = useTheme();
-  const { isStudyLockdownActive } = useNavigation();
+  const { isStudyLockdownActive, currentUser: user } = useNavigation();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [aiCommandOpen, setAiCommandOpen] = useState(false);
-  const [user, setUser] = useState<{ email?: string; name?: string; avatar?: string } | null>(null);
 
   // Global Cmd/Ctrl + K shortcut & custom trigger for Quick AI Omni-Bar
   useEffect(() => {
@@ -88,48 +87,6 @@ export default function Sidebar() {
       setMobileOpen(false);
     }
   }, [isStudyLockdownActive]);
-
-  useEffect(() => {
-    async function getUser() {
-      const {
-        data: { user: authUser },
-      } = await supabase.auth.getUser();
-      if (authUser) {
-        setUser({
-          email: authUser.email,
-          name:
-            authUser.user_metadata?.full_name ||
-            authUser.user_metadata?.name ||
-            authUser.email?.split('@')[0] ||
-            'User',
-          avatar: authUser.user_metadata?.avatar_url,
-        });
-      }
-    }
-    getUser();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
-      if (session?.user) {
-        setUser({
-          email: session.user.email,
-          name:
-            session.user.user_metadata?.full_name ||
-            session.user.user_metadata?.name ||
-            session.user.email?.split('@')[0] ||
-            'User',
-          avatar: session.user.user_metadata?.avatar_url,
-        });
-      } else {
-        setUser(null);
-      }
-    });
-
-    return () => {
-      subscription?.unsubscribe?.();
-    };
-  }, []);
 
   async function handleSignOut() {
     await supabase.auth.signOut();

@@ -199,12 +199,18 @@ export default function NotesPage() {
 
       if (err) throw err;
       setNotes((data as Note[]) ?? []);
-      // Quietly backfill pgvector embeddings for any older unindexed notes
-      fetch('/api/ai/embed-note', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ backfill: true }),
-      }).catch(() => {});
+      // Quietly backfill pgvector embeddings once per browser session (if notes exist)
+      if ((data ?? []).length > 0 && typeof window !== 'undefined') {
+        const flagKey = 'evolve_notes_backfilled_v1';
+        if (!sessionStorage.getItem(flagKey)) {
+          sessionStorage.setItem(flagKey, '1');
+          fetch('/api/ai/embed-note', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ backfill: true }),
+          }).catch(() => {});
+        }
+      }
     } catch (e: any) {
       const msg = e?.message || e?.error_description || (e instanceof Error ? e.message : 'Failed to load notes');
       setError(msg);

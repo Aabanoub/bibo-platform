@@ -1,7 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase';
+import type { Notification } from '@/types';
 import {
   StickyNote,
   CheckSquare,
@@ -50,12 +51,29 @@ export const DEFAULT_NAV_SLOTS: [string, string, string, string] = [
   'chat',
 ];
 
+export interface AuthUserSummary {
+  id: string;
+  email?: string;
+  name?: string;
+  avatar?: string;
+}
+
 interface NavigationContextType {
   slots: [string, string, string, string];
   updateSlot: (slotIndex: 0 | 1 | 2 | 3, itemId: string) => void;
   resetSlots: () => void;
   isStudyLockdownActive: boolean;
   setStudyLockdownActive: (active: boolean) => void;
+  authReady: boolean;
+  currentUser: AuthUserSummary | null;
+  notifications: Notification[];
+  unreadCount: number;
+  notificationsLoading: boolean;
+  refreshNotifications: () => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  deleteNotificationById: (notificationId: string) => Promise<void>;
+  clearAllNotifications: () => Promise<void>;
 }
 
 const NavigationContext = createContext<NavigationContextType>({
@@ -64,14 +82,37 @@ const NavigationContext = createContext<NavigationContextType>({
   resetSlots: () => {},
   isStudyLockdownActive: false,
   setStudyLockdownActive: () => {},
+  authReady: false,
+  currentUser: null,
+  notifications: [],
+  unreadCount: 0,
+  notificationsLoading: false,
+  refreshNotifications: async () => {},
+  markNotificationRead: async () => {},
+  markAllNotificationsRead: async () => {},
+  deleteNotificationById: async () => {},
+  clearAllNotifications: async () => {},
 });
+
+function toUserSummary(u: any): AuthUserSummary {
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.user_metadata?.full_name || u.user_metadata?.name || u.email?.split('@')[0] || 'User',
+    avatar: u.user_metadata?.avatar_url,
+  };
+}
 
 export function NavigationProvider({ children }: { children: React.ReactNode }) {
   const [slots, setSlots] = useState<[string, string, string, string]>(DEFAULT_NAV_SLOTS);
   const [isStudyLockdownActive, setStudyLockdownActive] = useState<boolean>(false);
-  const supabase = createClient();
+  const [currentUser, setCurrentUser] = useState<AuthUserSummary | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [supabase] = useState(() => createClient());
 
-  // Listen for study lockdown changes dispatched globally
   useEffect(() => {
     const handleLockdownEvent = (e: Event) => {
       const customEvent = e as CustomEvent<{ active: boolean }>;
@@ -86,6 +127,35 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     };
   }, []);
 
+  const loadNotificationsForUser = useCallback(
+    async (userId: string) => {
+      setNotificationsLoading(true);
+      try {
+        const { data, error } = await supabase
+          .from('notifications')
+          .select('id, user_id, title, message, type, is_read, action_url, event_id, created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(30);
+
+        if (!error && data) {
+          const rows = data as Notification[];
+          setNotifications(rows);
+          setUnreadCount(rows.filter((n) => !n.is_read).length);
+        }
+      } finally {
+        setNotificationsLoading(false);
+      }
+    },
+    [supabase]
+  );
+
+  const refreshNotifications = useCallback(async () => {
+    if (!currentUser?.id) return;
+    await loadNotificationsForUser(currentUser.id);
+  }, [currentUser?.id, loadNotificationsForUser]);
+
+  // Single auth check + nav slots + single shared notifications subscription
   useEffect(() => {
     try {
       const stored = localStorage.getItem('bibo_mobile_nav_slots');
@@ -103,38 +173,189 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       console.warn('Could not load mobile nav slots:', e);
     }
 
-    async function syncNavSlots() {
+    let active = true;
+    let channel: any = null;
+
+    const subscribeNotifications = (userId: string) => {
+      if (channel) {
+        supabase.removeChannel(channel);
+        channel = null;
+      }
+      channel = supabase
+        .channel(`notifications-shared-${userId}`)
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+          (payload: any) => {
+            const newNotification = payload.new as Notification;
+            setNotifications((prev) => {
+              if (prev.some((n) => n.id === newNotification.id)) return prev;
+              const next = [newNotification, ...prev].slice(0, 30);
+              setUnreadCount(next.filter((n) => !n.is_read).length);
+              return next;
+            });
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+          (payload: any) => {
+            const updated = payload.new as Notification;
+            setNotifications((prev) => {
+              const next = prev.map((n) => (n.id === updated.id ? updated : n));
+              setUnreadCount(next.filter((n) => !n.is_read).length);
+              return next;
+            });
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'DELETE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+          (payload: any) => {
+            const deletedId = payload.old?.id;
+            if (deletedId) {
+              setNotifications((prev) => {
+                const next = prev.filter((n) => n.id !== deletedId);
+                setUnreadCount(next.filter((n) => !n.is_read).length);
+                return next;
+              });
+            }
+          }
+        )
+        .subscribe();
+    };
+
+    async function initSessionAndShell() {
       try {
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        if (user) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('nav_slots')
-            .eq('id', user.id)
-            .maybeSingle();
+        if (!active) return;
 
-          if (profile?.nav_slots && Array.isArray(profile.nav_slots) && profile.nav_slots.length === 4) {
-            if (profile.nav_slots.every((id: string) => NAV_OPTIONS_MAP[id])) {
-              const remoteSlots: [string, string, string, string] = [
-                profile.nav_slots[0],
-                profile.nav_slots[1],
-                profile.nav_slots[2],
-                profile.nav_slots[3],
-              ];
-              setSlots(remoteSlots);
-              localStorage.setItem('bibo_mobile_nav_slots', JSON.stringify(remoteSlots));
-            }
-          }
+        if (!user) {
+          setCurrentUser(null);
+          return;
         }
+
+        setCurrentUser(toUserSummary(user));
+
+        // Fetch profile nav_slots and initial notifications in parallel using the same user
+        const [profileRes] = await Promise.all([
+          supabase.from('profiles').select('nav_slots').eq('id', user.id).maybeSingle(),
+          loadNotificationsForUser(user.id),
+        ]);
+
+        const profile = profileRes?.data;
+        if (
+          active &&
+          profile?.nav_slots &&
+          Array.isArray(profile.nav_slots) &&
+          profile.nav_slots.length === 4 &&
+          profile.nav_slots.every((id: string) => NAV_OPTIONS_MAP[id])
+        ) {
+          const remoteSlots: [string, string, string, string] = [
+            profile.nav_slots[0],
+            profile.nav_slots[1],
+            profile.nav_slots[2],
+            profile.nav_slots[3],
+          ];
+          setSlots(remoteSlots);
+          try {
+            localStorage.setItem('bibo_mobile_nav_slots', JSON.stringify(remoteSlots));
+          } catch {}
+        }
+
+        if (active) subscribeNotifications(user.id);
       } catch (err) {
-        console.warn('Could not sync nav slots from database:', err);
+        console.warn('NavigationProvider init error:', err);
+      } finally {
+        if (active) setAuthReady(true);
       }
     }
 
-    syncNavSlots();
-  }, [supabase]);
+    initSessionAndShell();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
+      if (!active) return;
+      if (session?.user) {
+        setCurrentUser(toUserSummary(session.user));
+      } else {
+        setCurrentUser(null);
+        setNotifications([]);
+        setUnreadCount(0);
+        if (channel) {
+          supabase.removeChannel(channel);
+          channel = null;
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe?.();
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [supabase, loadNotificationsForUser]);
+
+  const markNotificationRead = useCallback(
+    async (notificationId: string) => {
+      const { error } = await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('id', notificationId);
+
+      if (!error) {
+        setNotifications((prev) => {
+          const next = prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n));
+          setUnreadCount(next.filter((n) => !n.is_read).length);
+          return next;
+        });
+      }
+    },
+    [supabase]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!currentUser?.id) return;
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', currentUser.id)
+      .eq('is_read', false);
+
+    if (!error) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    }
+  }, [supabase, currentUser?.id]);
+
+  const deleteNotificationById = useCallback(
+    async (notificationId: string) => {
+      const { error } = await supabase.from('notifications').delete().eq('id', notificationId);
+      if (!error) {
+        setNotifications((prev) => {
+          const next = prev.filter((n) => n.id !== notificationId);
+          setUnreadCount(next.filter((n) => !n.is_read).length);
+          return next;
+        });
+      }
+    },
+    [supabase]
+  );
+
+  const clearAllNotifications = useCallback(async () => {
+    if (!currentUser?.id || notifications.length === 0) return;
+    const { error } = await supabase
+      .from('notifications')
+      .delete()
+      .eq('user_id', currentUser.id);
+    if (!error) {
+      setNotifications([]);
+      setUnreadCount(0);
+    }
+  }, [supabase, currentUser?.id, notifications.length]);
 
   const updateSlot = async (slotIndex: 0 | 1 | 2 | 3, itemId: string) => {
     if (!NAV_OPTIONS_MAP[itemId]) return;
@@ -147,13 +368,11 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     } catch {}
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
+      const uid = currentUser?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (uid) {
         await supabase.from('profiles').upsert(
           {
-            id: user.id,
+            id: uid,
             nav_slots: updated,
             updated_at: new Date().toISOString(),
           },
@@ -172,13 +391,11 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     } catch {}
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
+      const uid = currentUser?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (uid) {
         await supabase.from('profiles').upsert(
           {
-            id: user.id,
+            id: uid,
             nav_slots: DEFAULT_NAV_SLOTS,
             updated_at: new Date().toISOString(),
           },
@@ -198,6 +415,16 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         resetSlots,
         isStudyLockdownActive,
         setStudyLockdownActive,
+        authReady,
+        currentUser,
+        notifications,
+        unreadCount,
+        notificationsLoading,
+        refreshNotifications,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotificationById,
+        clearAllNotifications,
       }}
     >
       {children}

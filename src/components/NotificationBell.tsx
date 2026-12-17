@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell,
@@ -15,7 +15,7 @@ import {
   X,
   Volume2,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase';
+import { useNavigation } from '@/context/NavigationContext';
 import { requestNotificationPermission } from '@/lib/notifications';
 import type { Notification } from '@/types';
 
@@ -29,124 +29,19 @@ export default function NotificationBell({
   placement = 'sidebar',
 }: NotificationBellProps) {
   const router = useRouter();
-  const supabase = createClient();
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const {
+    currentUser,
+    notifications,
+    unreadCount,
+    notificationsLoading: loading,
+    refreshNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotificationById,
+    clearAllNotifications,
+  } = useNavigation();
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const fetchNotifications = useCallback(async () => {
-    setLoading(true);
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      setCurrentUserId(user.id);
-
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('id, user_id, title, message, type, is_read, action_url, event_id, created_at')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(30);
-
-      if (error) {
-        console.error('Error fetching notifications:', error);
-        return;
-      }
-
-      if (data) {
-        setNotifications(data as Notification[]);
-        setUnreadCount(data.filter((n: Notification) => !n.is_read).length);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [supabase]);
-
-  useEffect(() => {
-    fetchNotifications();
-
-    let channel: any;
-
-    async function setupRealtime() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-
-      // Filter Realtime strictly to the authenticated user's ID with unique channel per instance
-      channel = supabase
-        .channel(`notifications-user-${user.id}-${placement}-${Math.random().toString(36).slice(2, 7)}`)
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'notifications',
-            filter: `user_id=eq.${user.id}`,
-          },
-          (payload: any) => {
-            const newNotification = payload.new as Notification;
-            setNotifications((prev) => {
-              // Deduplicate if already present in state
-              if (prev.some((n) => n.id === newNotification.id)) return prev;
-              return [newNotification, ...prev].slice(0, 30);
-            });
-            if (!newNotification.is_read) {
-              setUnreadCount((prev) => prev + 1);
-            }
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'notifications',
-            filter: `user_id=eq.${user.id}`,
-          },
-          (payload: any) => {
-            const updated = payload.new as Notification;
-            setNotifications((prev) =>
-              prev.map((n) => (n.id === updated.id ? updated : n))
-            );
-            setUnreadCount((prev) => {
-              const oldItem = notifications.find((n) => n.id === updated.id);
-              if (oldItem && !oldItem.is_read && updated.is_read) return Math.max(0, prev - 1);
-              return prev;
-            });
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'DELETE',
-            schema: 'public',
-            table: 'notifications',
-            filter: `user_id=eq.${user.id}`,
-          },
-          (payload: any) => {
-            const deletedId = payload.old?.id;
-            if (deletedId) {
-              setNotifications((prev) => prev.filter((n) => n.id !== deletedId));
-            }
-          }
-        )
-        .subscribe();
-    }
-
-    setupRealtime();
-
-    return () => {
-      if (channel) {
-        supabase.removeChannel(channel);
-      }
-    };
-  }, [fetchNotifications, supabase]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -164,65 +59,20 @@ export default function NotificationBell({
   }, []);
 
   async function markAsRead(notificationId: string) {
-    const { error } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('id', notificationId);
-
-    if (!error) {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n))
-      );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-    }
+    await markNotificationRead(notificationId);
   }
 
   async function markAllAsRead() {
-    if (!currentUserId) return;
-
-    const { error } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('user_id', currentUserId)
-      .eq('is_read', false);
-
-    if (!error) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
-    }
+    await markAllNotificationsRead();
   }
 
   async function deleteNotification(e: React.MouseEvent, notificationId: string) {
     e.stopPropagation();
-    const target = notifications.find((n) => n.id === notificationId);
-    const { error } = await supabase
-      .from('notifications')
-      .delete()
-      .eq('id', notificationId);
-
-    if (!error) {
-      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-      if (target && !target.is_read) {
-        setUnreadCount((prev) => Math.max(0, prev - 1));
-      }
-    }
-  }
-
-  async function clearAllNotifications() {
-    if (!currentUserId || notifications.length === 0) return;
-    const { error } = await supabase
-      .from('notifications')
-      .delete()
-      .eq('user_id', currentUserId);
-
-    if (!error) {
-      setNotifications([]);
-      setUnreadCount(0);
-    }
+    await deleteNotificationById(notificationId);
   }
 
   async function handleEnablePush() {
-    await requestNotificationPermission(currentUserId || undefined);
+    await requestNotificationPermission(currentUser?.id || undefined);
   }
 
   function renderTypeIcon(type?: string | null) {
@@ -263,7 +113,7 @@ export default function NotificationBell({
         type="button"
         onClick={() => {
           if (!open) {
-            fetchNotifications();
+            refreshNotifications();
           }
           setOpen(!open);
         }}

@@ -58,71 +58,69 @@ export default function GlobalActiveStudyGuard() {
     let isMounted = true;
     let realtimeChannel: any = null;
 
-    const checkActiveTimer = async () => {
+    async function initGuard() {
       try {
         const {
           data: { session },
         } = await supabase.auth.getSession();
+
+        if (!isMounted) return;
         if (!session?.user?.id) {
-          if (isMounted) setIsLockedOnOtherRoute(false);
+          setIsLockedOnOtherRoute(false);
           return;
         }
 
-        const adjusted = await loadActiveTimerFromDb(supabase, session.user.id);
-        if (adjusted && adjusted.isRunning && !adjusted.isFinished) {
-          if (pathname !== '/tasks') {
-            if (isMounted) {
+        const userId = session.user.id;
+        const adjusted = await loadActiveTimerFromDb(supabase, userId);
+        if (isMounted) {
+          if (adjusted && adjusted.isRunning && !adjusted.isFinished) {
+            if (pathname !== '/tasks') {
               setSessionTitle(adjusted.title || 'Study Session');
               setIsLockedOnOtherRoute(true);
+              router.replace('/tasks');
+            } else {
+              setIsLockedOnOtherRoute(false);
             }
-            router.replace('/tasks');
           } else {
-            if (isMounted) setIsLockedOnOtherRoute(false);
+            setIsLockedOnOtherRoute(false);
           }
-          return;
         }
-        if (isMounted) setIsLockedOnOtherRoute(false);
+
+        if (!isMounted) return;
+        realtimeChannel = supabase
+          .channel(`global-study-guard-${userId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'active_study_timers',
+              filter: `user_id=eq.${userId}`,
+            },
+            (payload) => {
+              if (payload.eventType === 'DELETE') {
+                if (isMounted) setIsLockedOnOtherRoute(false);
+              } else if (payload.new && (payload.new as any).is_running) {
+                const row = payload.new as any;
+                if (pathname !== '/tasks') {
+                  if (isMounted) {
+                    setSessionTitle(row.title || 'Study Session');
+                    setIsLockedOnOtherRoute(true);
+                  }
+                  router.replace('/tasks');
+                }
+              } else {
+                if (isMounted) setIsLockedOnOtherRoute(false);
+              }
+            }
+          )
+          .subscribe();
       } catch (err) {
         console.warn('GlobalActiveStudyGuard check error:', err);
       }
-    };
+    }
 
-    checkActiveTimer();
-
-    // Listen for realtime timer changes across devices
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!session?.user?.id || !isMounted) return;
-      const userId = session.user.id;
-
-      realtimeChannel = supabase
-        .channel(`global-study-guard-${userId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'active_study_timers',
-            filter: `user_id=eq.${userId}`,
-          },
-          (payload) => {
-            if (payload.eventType === 'DELETE') {
-              if (isMounted) setIsLockedOnOtherRoute(false);
-            } else if (payload.new && (payload.new as any).is_running) {
-              const row = payload.new as any;
-              if (pathname !== '/tasks') {
-                if (isMounted) {
-                  setSessionTitle(row.title || 'Study Session');
-                  setIsLockedOnOtherRoute(true);
-                }
-                router.replace('/tasks');
-              }
-            } else {
-              if (isMounted) setIsLockedOnOtherRoute(false);
-            }
-          }
-        )
-        .subscribe();
-    });
+    initGuard();
 
     return () => {
       isMounted = false;

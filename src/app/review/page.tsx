@@ -225,34 +225,19 @@ export default function WeeklyReviewPage() {
       const thirtyDaysAgoDate = getLocalDayOffsetStr(-30);
 
       const [
-        { data: transactions },
         { data: allTasks },
         { data: habits },
-        { data: habitLogs },
         { data: allHabitLogs },
         { data: scheduleRows },
         { data: monthTx },
         { data: notes },
       ] = await Promise.all([
         supabase
-          .from('transactions')
-          .select('id, amount, type, category, description, date')
-          .eq('user_id', user.id)
-          .gte('date', windowInfo.startDateStr)
-          .lte('date', windowInfo.endDateStr)
-          .order('date', { ascending: false }),
-        supabase
           .from('tasks')
           .select('id, title, priority, status, due_date, completed_at, created_at, updated_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
         supabase.from('habits').select('id, name, frequency').eq('user_id', user.id),
-        supabase
-          .from('habit_logs')
-          .select('id, habit_id, completed_at')
-          .eq('user_id', user.id)
-          .gte('completed_at', windowInfo.startDateStr)
-          .lte('completed_at', windowInfo.endDateStr),
         supabase
           .from('habit_logs')
           .select('id, habit_id, completed_at')
@@ -265,9 +250,10 @@ export default function WeeklyReviewPage() {
           .gte('date', thirtyDaysAgoDate),
         supabase
           .from('transactions')
-          .select('id, amount, type, category, date')
+          .select('id, amount, type, category, description, date')
           .eq('user_id', user.id)
-          .gte('date', thirtyDaysAgoDate),
+          .gte('date', thirtyDaysAgoDate)
+          .order('date', { ascending: false }),
         supabase
           .from('notes')
           .select('id, created_at')
@@ -277,10 +263,10 @@ export default function WeeklyReviewPage() {
 
       const computed = filterAndComputeWeeklyStats({
         window: windowInfo,
-        transactions: transactions || [],
+        transactions: monthTx || [],
         tasks: allTasks || [],
         habits: habits || [],
-        habitLogs: habitLogs || [],
+        habitLogs: allHabitLogs || [],
         notes: notes || [],
       });
 

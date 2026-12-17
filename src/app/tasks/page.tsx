@@ -217,7 +217,7 @@ function getDaysOverdue(task: Task, folder?: TaskFolder): number {
 
 export default function TasksPage() {
   const supabase = createClient();
-  const { isStudyLockdownActive } = useNavigation();
+  const { isStudyLockdownActive, authReady, currentUser } = useNavigation();
 
   // Tasks state
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -423,14 +423,13 @@ export default function TasksPage() {
   // ---------------------------------------------------------------------------
 
   const fetchTasks = useCallback(async () => {
+    if (!authReady) return;
     setLoading(true);
     setError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const uid = currentUser?.id;
 
-      if (!user) {
+      if (!uid) {
         setTasks([]);
         setFolders([]);
         setLoading(false);
@@ -441,12 +440,12 @@ export default function TasksPage() {
         supabase
           .from('tasks')
           .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
-          .eq('user_id', user.id)
+          .eq('user_id', uid)
           .order('created_at', { ascending: false }),
         supabase
           .from('task_folders')
           .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
-          .eq('user_id', user.id)
+          .eq('user_id', uid)
           .order('created_at', { ascending: false }),
       ]);
 
@@ -462,7 +461,7 @@ export default function TasksPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, [supabase, authReady, currentUser?.id]);
 
   useEffect(() => {
     fetchTasks();
@@ -472,30 +471,25 @@ export default function TasksPage() {
   // AI Daily Planner & Weekly Forecast Data Sync
   // ---------------------------------------------------------------------------
 
-  const fetchScheduleAndProfile = useCallback(async (date: string) => {
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
+  const plannerDateRef = useRef(plannerDate);
+  plannerDateRef.current = plannerDate;
 
-      const [profRes, scheduleRes, allScheduleRes] = await Promise.all([
+  const fetchScheduleAndProfile = useCallback(async (date?: string) => {
+    if (!authReady || !currentUser?.id) return;
+    const targetDate = date || plannerDateRef.current;
+    try {
+      const uid = currentUser.id;
+
+      const [profRes, allScheduleRes] = await Promise.all([
         supabase
           .from('profiles')
           .select('id, full_name, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes')
-          .eq('id', user.id)
+          .eq('id', uid)
           .maybeSingle(),
         supabase
           .from('daily_schedule_items')
           .select('id, user_id, task_id, date, start_time, end_time, duration_minutes, session_type, title, difficulty, is_completed, is_locked, actual_duration_minutes, sort_order, notes, created_at, updated_at')
-          .eq('user_id', user.id)
-          .eq('date', date)
-          .order('sort_order', { ascending: true })
-          .order('start_time', { ascending: true }),
-        supabase
-          .from('daily_schedule_items')
-          .select('id, user_id, task_id, date, start_time, end_time, duration_minutes, session_type, title, difficulty, is_completed, is_locked, actual_duration_minutes, sort_order, notes, created_at, updated_at')
-          .eq('user_id', user.id)
+          .eq('user_id', uid)
           .order('date', { ascending: true })
           .order('sort_order', { ascending: true })
           .order('start_time', { ascending: true }),
@@ -504,20 +498,23 @@ export default function TasksPage() {
       if (profRes.data) {
         setUserProfile(profRes.data);
       }
-      if (scheduleRes.data) {
-        setScheduleItems(scheduleRes.data as DailyScheduleItem[]);
-      }
       if (allScheduleRes.data) {
-        setAllScheduleItems(allScheduleRes.data as DailyScheduleItem[]);
+        const allItems = allScheduleRes.data as DailyScheduleItem[];
+        setAllScheduleItems(allItems);
+        setScheduleItems(allItems.filter((item) => item.date === targetDate));
       }
     } catch (e) {
       console.error('fetchScheduleAndProfile error:', e);
     }
-  }, [supabase]);
+  }, [supabase, authReady, currentUser?.id]);
 
   useEffect(() => {
-    fetchScheduleAndProfile(plannerDate);
-  }, [fetchScheduleAndProfile, plannerDate]);
+    fetchScheduleAndProfile();
+  }, [fetchScheduleAndProfile]);
+
+  useEffect(() => {
+    setScheduleItems(allScheduleItems.filter((item) => item.date === plannerDate));
+  }, [plannerDate, allScheduleItems]);
 
   // ---------------------------------------------------------------------------
   // Supabase Realtime Subscriptions (100% Live Updates for Tasks & Schedules)

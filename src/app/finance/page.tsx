@@ -131,18 +131,15 @@ export default function FinancePage() {
   // Data Fetching
   // ---------------------------------------------------------------------------
 
-  const fetchSalaryData = useCallback(async () => {
+  const fetchSalaryData = useCallback(async (explicitUserId?: string) => {
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) return;
+      const uid = explicitUserId || (await supabase.auth.getUser()).data.user?.id;
+      if (!uid) return;
 
       const { data: plan } = await supabase
         .from('salary_distribution_plans')
         .select('id, user_id, salary_amount, currency, frequency, schedule_config, timezone, is_active, allocations, created_at, updated_at')
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .maybeSingle();
 
       if (plan) {
@@ -154,7 +151,7 @@ export default function FinancePage() {
       const { data: cycle } = await supabase
         .from('salary_distribution_cycles')
         .select('id, user_id, plan_id, source_transaction_id, occurrence_key, cycle_date, cycle_label, salary_amount, status, checklist, created_at, completed_at')
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .eq('status', 'in_progress')
         .maybeSingle();
 
@@ -168,14 +165,12 @@ export default function FinancePage() {
     }
   }, [supabase]);
 
-  const fetchTransactions = useCallback(async () => {
+  const fetchTransactions = useCallback(async (explicitUserId?: string) => {
     try {
       setError(null);
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const uid = explicitUserId || (await supabase.auth.getUser()).data.user?.id;
 
-      if (!user) {
+      if (!uid) {
         setTransactions([]);
         setLoading(false);
         return;
@@ -184,7 +179,7 @@ export default function FinancePage() {
       const { data, error: err } = await supabase
         .from('transactions')
         .select('id, user_id, amount, type, category, description, receipt_url, date, created_at')
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .order('date', { ascending: false })
         .order('created_at', { ascending: false });
 
@@ -201,46 +196,52 @@ export default function FinancePage() {
     }
   }, [supabase]);
 
-  useEffect(() => {
-    fetchTransactions();
-    fetchSalaryData();
-  }, [fetchTransactions, fetchSalaryData]);
-
   // ---------------------------------------------------------------------------
-  // Supabase Realtime Subscriptions for Transactions & Salary Distribution
+  // Single Mount Auth + Data Load + Supabase Realtime Subscriptions
   // ---------------------------------------------------------------------------
   useEffect(() => {
+    let active = true;
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
-    async function setupRealtime() {
+    async function initFinance() {
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!active) return;
+
+      if (!user) {
+        setTransactions([]);
+        setLoading(false);
+        return;
+      }
+
+      fetchTransactions(user.id);
+      fetchSalaryData(user.id);
 
       channel = supabase
         .channel(`finance-live-${user.id}`)
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` },
-          () => fetchTransactions()
+          () => fetchTransactions(user.id)
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'salary_distribution_plans', filter: `user_id=eq.${user.id}` },
-          () => fetchSalaryData()
+          () => fetchSalaryData(user.id)
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'salary_distribution_cycles', filter: `user_id=eq.${user.id}` },
-          () => fetchSalaryData()
+          () => fetchSalaryData(user.id)
         )
         .subscribe();
     }
 
-    setupRealtime();
+    initFinance();
 
     return () => {
+      active = false;
       if (channel) supabase.removeChannel(channel);
     };
   }, [supabase, fetchTransactions, fetchSalaryData]);

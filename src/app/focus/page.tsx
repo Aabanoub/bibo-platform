@@ -228,11 +228,11 @@ export default function FocusPage() {
 
     if (data) {
       setTasks(data);
-      if (data.length > 0 && !selectedTaskId) {
-        setSelectedTaskId(data[0].id);
+      if (data.length > 0) {
+        setSelectedTaskId((prev) => prev || data[0].id);
       }
     }
-  }, [supabase, selectedTaskId]);
+  }, [supabase]);
 
   useEffect(() => {
     loadTasks();
