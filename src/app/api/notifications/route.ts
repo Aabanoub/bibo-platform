@@ -198,12 +198,18 @@ export async function PUT(req: NextRequest) {
 
     const supabase = getSupabaseAdmin();
 
-    // Check user preferences before sending push
-    const { data: pref } = await supabase
-      .from('notification_preferences')
-      .select('push_enabled, task_reminders, countdown_reminders, finance_alerts, salary_reminders, habit_reminders, ai_notifications')
-      .eq('user_id', userId)
-      .maybeSingle();
+    // Check user preferences and fetch push subscriptions in parallel
+    const [{ data: pref }, { data: subscriptions, error: fetchErr }] = await Promise.all([
+      supabase
+        .from('notification_preferences')
+        .select('push_enabled, task_reminders, countdown_reminders, finance_alerts, salary_reminders, habit_reminders, ai_notifications')
+        .eq('user_id', userId)
+        .maybeSingle(),
+      supabase
+        .from('push_subscriptions')
+        .select('id, subscription')
+        .eq('user_id', userId),
+    ]);
 
     if (pref) {
       if (!pref.push_enabled) {
@@ -233,12 +239,6 @@ export async function PUT(req: NextRequest) {
         return NextResponse.json({ skipped: true, reason: 'ai_notifications_disabled' });
       }
     }
-
-    // Fetch all active push subscriptions for the user
-    const { data: subscriptions, error: fetchErr } = await supabase
-      .from('push_subscriptions')
-      .select('id, subscription')
-      .eq('user_id', userId);
 
     if (fetchErr) {
       console.error('[PUT /api/notifications] Fetch error:', fetchErr);

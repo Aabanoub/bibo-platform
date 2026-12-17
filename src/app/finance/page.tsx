@@ -136,30 +136,22 @@ export default function FinancePage() {
       const uid = explicitUserId || (await supabase.auth.getUser()).data.user?.id;
       if (!uid) return;
 
-      const { data: plan } = await supabase
-        .from('salary_distribution_plans')
-        .select('id, user_id, salary_amount, currency, frequency, schedule_config, timezone, is_active, allocations, created_at, updated_at')
-        .eq('user_id', uid)
-        .maybeSingle();
+      const [{ data: plan }, { data: cycle }] = await Promise.all([
+        supabase
+          .from('salary_distribution_plans')
+          .select('id, user_id, salary_amount, currency, frequency, schedule_config, timezone, is_active, allocations, created_at, updated_at')
+          .eq('user_id', uid)
+          .maybeSingle(),
+        supabase
+          .from('salary_distribution_cycles')
+          .select('id, user_id, plan_id, source_transaction_id, occurrence_key, cycle_date, cycle_label, salary_amount, status, checklist, created_at, completed_at')
+          .eq('user_id', uid)
+          .eq('status', 'in_progress')
+          .maybeSingle(),
+      ]);
 
-      if (plan) {
-        setSalaryPlan(plan as SalaryPlan);
-      } else {
-        setSalaryPlan(null);
-      }
-
-      const { data: cycle } = await supabase
-        .from('salary_distribution_cycles')
-        .select('id, user_id, plan_id, source_transaction_id, occurrence_key, cycle_date, cycle_label, salary_amount, status, checklist, created_at, completed_at')
-        .eq('user_id', uid)
-        .eq('status', 'in_progress')
-        .maybeSingle();
-
-      if (cycle) {
-        setActiveSalaryCycle(cycle as SalaryCycle);
-      } else {
-        setActiveSalaryCycle(null);
-      }
+      setSalaryPlan((plan as SalaryPlan) ?? null);
+      setActiveSalaryCycle((cycle as SalaryCycle) ?? null);
     } catch (e) {
       console.error('fetchSalaryData error:', e);
     }
@@ -376,17 +368,19 @@ export default function FinancePage() {
         throw new Error('Please sign in to manage transactions.');
       }
 
-      // Ensure profile row exists
-      try {
-        await supabase.from('profiles').upsert(
-          {
-            id: user.id,
-            full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'id' }
-        );
-      } catch {}
+      // Ensure profile row exists on first transaction creation
+      if (!editingTransaction && transactions.length === 0) {
+        try {
+          await supabase.from('profiles').upsert(
+            {
+              id: user.id,
+              full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'id' }
+          );
+        } catch {}
+      }
 
       if (editingTransaction) {
         // --- UPDATE EXISTING TRANSACTION ---
@@ -438,9 +432,10 @@ export default function FinancePage() {
 
         setTransactions((prev) => [newRow, ...prev]);
 
-        // Create in-app notification
-        try {
-          await supabase.from('notifications').insert({
+        // Create in-app notification without blocking save completion
+        void supabase
+          .from('notifications')
+          .insert({
             user_id: user.id,
             title: formType === 'income' ? '💰 Income Recorded' : '💸 Expense Recorded',
             message: `${formType === 'income' ? 'Received' : 'Spent'} $${amount.toFixed(2)} on ${formCategory}${
@@ -449,8 +444,11 @@ export default function FinancePage() {
             type: 'info',
             is_read: false,
             action_url: '/finance',
-          });
-        } catch {}
+          })
+          .then(
+            () => {},
+            () => {}
+          );
 
         // Check if this newly recorded income matches salary distribution trigger
         if (

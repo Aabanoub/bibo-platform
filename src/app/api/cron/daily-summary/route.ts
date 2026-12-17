@@ -112,29 +112,27 @@ export async function GET(req: NextRequest) {
         const userId = profile.id;
         const name = profile.full_name || 'Abanoub';
 
-        // -- Fetch completed tasks (done) --
-        const { data: tasks } = await supabase
-          .from('tasks')
-          .select('title, updated_at')
-          .eq('user_id', userId)
-          .eq('status', 'done')
-          .gte('updated_at', startISO)
-          .lt('updated_at', endISO);
-
-        // -- Fetch transactions --
-        const { data: transactions } = await supabase
-          .from('transactions')
-          .select('description, amount, type, category')
-          .eq('user_id', userId)
-          .gte('created_at', startISO)
-          .lt('created_at', endISO);
-
-        // -- Fetch habit completions --
-        const { data: habits } = await supabase
-          .from('habit_logs')
-          .select('habit_id, completed_at, habits(name)')
-          .eq('user_id', userId)
-          .eq('completed_at', dateLabel);
+        // -- Fetch tasks, transactions, and habit completions in parallel --
+        const [{ data: tasks }, { data: transactions }, { data: habits }] = await Promise.all([
+          supabase
+            .from('tasks')
+            .select('title, updated_at')
+            .eq('user_id', userId)
+            .eq('status', 'done')
+            .gte('updated_at', startISO)
+            .lt('updated_at', endISO),
+          supabase
+            .from('transactions')
+            .select('description, amount, type, category')
+            .eq('user_id', userId)
+            .gte('created_at', startISO)
+            .lt('created_at', endISO),
+          supabase
+            .from('habit_logs')
+            .select('habit_id, completed_at, habits(name)')
+            .eq('user_id', userId)
+            .eq('completed_at', dateLabel),
+        ]);
 
         // -- Build prompt --
         const taskList =

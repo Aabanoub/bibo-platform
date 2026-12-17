@@ -1092,42 +1092,45 @@ export default function TasksPage() {
     );
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const uid = currentUser?.id ?? (await supabase.auth.getUser()).data.user?.id;
+      const nowIso = new Date().toISOString();
 
-      const { error: err } = await supabase
+      const updateTaskPromise = supabase
         .from('tasks')
         .update({
           status: nextStatus,
-          completed_at: isCompleted ? new Date().toISOString() : null,
-          updated_at: new Date().toISOString(),
+          completed_at: isCompleted ? nowIso : null,
+          updated_at: nowIso,
         })
         .eq('id', task.id);
 
-      if (err) throw err;
+      const syncSchedulePromise = uid
+        ? supabase
+            .from('daily_schedule_items')
+            .update({
+              is_completed: isCompleted,
+              updated_at: nowIso,
+            })
+            .eq('task_id', task.id)
+            .eq('user_id', uid)
+        : Promise.resolve({ error: null });
 
-      // Sync daily_schedule_items in database
-      if (user) {
-        await supabase
-          .from('daily_schedule_items')
-          .update({
-            is_completed: isCompleted,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('task_id', task.id)
-          .eq('user_id', user.id);
-      }
+      const syncReminderPromise =
+        nextStatus === 'done' && task.reminder_at
+          ? supabase
+              .from('scheduled_notifications')
+              .update({ status: 'delivered', updated_at: nowIso })
+              .eq('status', 'pending')
+              .like('idempotency_key', `task_reminder_${task.id}_%`)
+          : Promise.resolve({ error: null });
 
-      if (nextStatus === 'done' && task.reminder_at) {
-        try {
-          await supabase
-            .from('scheduled_notifications')
-            .update({ status: 'delivered', updated_at: new Date().toISOString() })
-            .eq('status', 'pending')
-            .like('idempotency_key', `task_reminder_${task.id}_%`);
-        } catch {}
-      }
+      const [taskRes] = await Promise.all([
+        updateTaskPromise,
+        syncSchedulePromise,
+        syncReminderPromise.then(() => null, () => null),
+      ]);
+
+      if (taskRes.error) throw taskRes.error;
     } catch (e: unknown) {
       console.error('toggleTaskDone error:', e);
       // Rollback on error

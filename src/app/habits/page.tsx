@@ -256,16 +256,18 @@ export default function HabitsPage() {
         return;
       }
 
-      // Ensure profile row exists
-      try {
-        await supabase.from('profiles').upsert(
-          {
-            id: user.id,
-            full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
-          },
-          { onConflict: 'id' }
-        );
-      } catch {}
+      // Ensure profile row exists when creating first habit
+      if (habits.length === 0) {
+        try {
+          await supabase.from('profiles').upsert(
+            {
+              id: user.id,
+              full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
+            },
+            { onConflict: 'id' }
+          );
+        } catch {}
+      }
 
       const { data, error: err } = await supabase
         .from('habits')
