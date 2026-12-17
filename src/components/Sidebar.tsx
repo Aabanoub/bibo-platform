@@ -30,13 +30,11 @@ import NotificationBell from '@/components/NotificationBell';
 import GlobalAiCommandModal from '@/components/GlobalAiCommandModal';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigation } from '@/context/NavigationContext';
-import { isMobileUserAgent } from '@/lib/device-utils';
 
 interface NavItem {
   label: string;
   href: string;
   icon: React.ReactNode;
-  desktopOnly?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -49,7 +47,7 @@ const navItems: NavItem[] = [
   { label: 'QR Studio', href: '/qr', icon: <QrCode size={20} /> },
   { label: 'Photo Enhancer', href: '/enhance', icon: <Wand2 size={20} /> },
   { label: 'WiFi Speed', href: '/speed', icon: <Wifi size={20} /> },
-  { label: 'Auto Sender', href: '/auto-sender', icon: <Send size={20} />, desktopOnly: true },
+  { label: 'Auto Sender', href: '/auto-sender', icon: <Send size={20} /> },
   { label: 'Weekly Review', href: '/review', icon: <Award size={20} /> },
   { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
@@ -70,12 +68,6 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [aiCommandOpen, setAiCommandOpen] = useState(false);
-  const [isDesktopDevice, setIsDesktopDevice] = useState(false);
-
-  // Detect desktop PC browsers so PC-only links stay hidden on mobile devices
-  useEffect(() => {
-    setIsDesktopDevice(!isMobileUserAgent());
-  }, []);
 
   // Global Cmd/Ctrl + K shortcut & custom trigger for Quick AI Omni-Bar
   useEffect(() => {
@@ -227,17 +219,13 @@ export default function Sidebar() {
           isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
         }`}
       >
-        {navItems
-          .filter((item) => !item.desktopOnly || isDesktopDevice)
-          .map((item) => {
+        {navItems.map((item) => {
           const isActive = pathname === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`group ${
-                item.desktopOnly ? 'hidden lg:flex' : 'flex'
-              } items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+              className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
                 isActive
                   ? isGirly
                     ? 'bg-pink-500/15 text-pink-400 shadow-sm shadow-pink-500/5 font-semibold'
