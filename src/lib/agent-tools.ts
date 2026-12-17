@@ -935,15 +935,18 @@ export async function executeAgentTool(
       }
 
       const plan = calculateSmartDistribution(folderTasks, targetDeadline);
-      for (const item of plan.schedule) {
-        await supabase
-          .from('tasks')
-          .update({
-            due_date: new Date(item.suggestedDueDate).toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', item.task.id);
-      }
+      const nowIso = new Date().toISOString();
+      await Promise.all(
+        plan.schedule.map((item) =>
+          supabase
+            .from('tasks')
+            .update({
+              due_date: new Date(item.suggestedDueDate).toISOString(),
+              updated_at: nowIso,
+            })
+            .eq('id', item.task.id)
+        )
+      );
 
       const ok: ActionExecuted = {
         type: 'smart_distribute_folder',

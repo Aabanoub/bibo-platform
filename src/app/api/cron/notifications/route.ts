@@ -112,15 +112,52 @@ async function processDueNotifications(req: NextRequest) {
 
   const results: { id: string; status: 'sent' | 'skipped' | 'failed'; error?: string }[] = [];
 
+  // 2.5 Prefetch preferences, subscriptions, and existing idempotency keys in 1 parallel batch (eliminates 3xN queries)
+  const uniqueUserIds = Array.from(new Set(dueItems.map((item) => item.user_id)));
+  const idempotencyKeys = Array.from(
+    new Set(dueItems.map((item) => item.idempotency_key).filter(Boolean))
+  );
+
+  const [prefsRes, subsRes, existingNotifsRes] = await Promise.all([
+    supabase
+      .from('notification_preferences')
+      .select('user_id, in_app_enabled, push_enabled, task_reminders, countdown_reminders, finance_alerts, salary_reminders, habit_reminders, ai_notifications')
+      .in('user_id', uniqueUserIds),
+    vapidReady
+      ? supabase
+          .from('push_subscriptions')
+          .select('id, user_id, subscription')
+          .in('user_id', uniqueUserIds)
+      : Promise.resolve({ data: [] as any[] }),
+    idempotencyKeys.length > 0
+      ? supabase
+          .from('notifications')
+          .select('user_id, event_id')
+          .in('user_id', uniqueUserIds)
+          .in('event_id', idempotencyKeys)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  const prefMap = new Map<string, any>();
+  for (const p of prefsRes.data ?? []) {
+    prefMap.set(p.user_id, p);
+  }
+
+  const subMap = new Map<string, { id: string; subscription: unknown }[]>();
+  for (const s of subsRes.data ?? []) {
+    const arr = subMap.get(s.user_id) ?? [];
+    arr.push({ id: s.id, subscription: s.subscription });
+    subMap.set(s.user_id, arr);
+  }
+
+  const deliveredEventSet = new Set<string>(
+    (existingNotifsRes.data ?? []).map((n: any) => `${n.user_id}:${n.event_id}`)
+  );
+
   // 3. Process each due notification
   for (const item of dueItems) {
     try {
-      // Check user preferences
-      const { data: pref } = await supabase
-        .from('notification_preferences')
-        .select('in_app_enabled, push_enabled, task_reminders, countdown_reminders, finance_alerts, salary_reminders, habit_reminders, ai_notifications')
-        .eq('user_id', item.user_id)
-        .maybeSingle();
+      const pref = prefMap.get(item.user_id) ?? null;
 
       const inAppAllowed = pref ? pref.in_app_enabled : true;
       const pushAllowed = pref ? pref.push_enabled : true;
@@ -150,35 +187,25 @@ async function processDueNotifications(req: NextRequest) {
       }
 
       // A. Deliver In-App Notification (Idempotent by event_id)
-      if (inAppAllowed) {
-        const { data: existingNotif } = await supabase
-          .from('notifications')
-          .select('id')
-          .eq('user_id', item.user_id)
-          .eq('event_id', item.idempotency_key)
-          .maybeSingle();
-
-        if (!existingNotif) {
-          await supabase.from('notifications').insert({
-            user_id: item.user_id,
-            title: item.title,
-            message: item.message,
-            type: item.category === 'ai' ? 'ai' : 'reminder',
-            action_url: item.action_url || '/',
-            event_id: item.idempotency_key,
-            is_read: false,
-            created_at: new Date().toISOString(),
-          });
-        }
+      const eventKey = `${item.user_id}:${item.idempotency_key}`;
+      if (inAppAllowed && !deliveredEventSet.has(eventKey)) {
+        await supabase.from('notifications').insert({
+          user_id: item.user_id,
+          title: item.title,
+          message: item.message,
+          type: item.category === 'ai' ? 'ai' : 'reminder',
+          action_url: item.action_url || '/',
+          event_id: item.idempotency_key,
+          is_read: false,
+          created_at: new Date().toISOString(),
+        });
+        deliveredEventSet.add(eventKey);
       }
 
       // B. Deliver Web Push Notification to active devices
       let pushSent = false;
       if (pushAllowed && vapidReady) {
-        const { data: subscriptions } = await supabase
-          .from('push_subscriptions')
-          .select('id, subscription')
-          .eq('user_id', item.user_id);
+        const subscriptions = subMap.get(item.user_id);
 
         if (subscriptions && subscriptions.length > 0) {
           const payload = JSON.stringify({
@@ -190,22 +217,29 @@ async function processDueNotifications(req: NextRequest) {
           });
 
           const staleIds: string[] = [];
-          for (const sub of subscriptions) {
-            try {
-              await webpush.sendNotification(sub.subscription as webpush.PushSubscription, payload, {
-                urgency: 'high',
-                TTL: 86400,
-              });
-              pushSent = true;
-            } catch (pErr: unknown) {
-              const code = pErr instanceof webpush.WebPushError ? pErr.statusCode : undefined;
-              if (code === 410 || code === 404) {
-                staleIds.push(sub.id);
+          await Promise.all(
+            subscriptions.map(async (sub) => {
+              try {
+                await webpush.sendNotification(sub.subscription as webpush.PushSubscription, payload, {
+                  urgency: 'high',
+                  TTL: 86400,
+                });
+                pushSent = true;
+              } catch (pErr: unknown) {
+                const code = pErr instanceof webpush.WebPushError ? pErr.statusCode : undefined;
+                if (code === 410 || code === 404) {
+                  staleIds.push(sub.id);
+                }
               }
-            }
-          }
+            })
+          );
 
           if (staleIds.length > 0) {
+            const staleSet = new Set(staleIds);
+            subMap.set(
+              item.user_id,
+              subscriptions.filter((s) => !staleSet.has(s.id))
+            );
             await supabase.from('push_subscriptions').delete().in('id', staleIds);
           }
         }

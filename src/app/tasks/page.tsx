@@ -1278,13 +1278,19 @@ export default function TasksPage() {
           setScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
           setAllScheduleItems((prev) => prev.filter((s) => !s.task_id || !deletedTaskIds.has(s.task_id)));
           const reminderTasks = folderTasks.filter((t) => Boolean(t.reminder_at));
-          for (const rt of reminderTasks) {
-            try {
-              await supabase
-                .from('scheduled_notifications')
-                .delete()
-                .like('idempotency_key', `task_reminder_${rt.id}_%`);
-            } catch {}
+          if (reminderTasks.length > 0) {
+            await Promise.all(
+              reminderTasks.map((rt) =>
+                supabase
+                  .from('scheduled_notifications')
+                  .delete()
+                  .like('idempotency_key', `task_reminder_${rt.id}_%`)
+                  .then(
+                    () => {},
+                    () => {}
+                  )
+              )
+            );
           }
         }
       } else {
@@ -2100,13 +2106,16 @@ export default function TasksPage() {
                 updates.push({ id: t.id, due_date: dateStr });
               }
             });
-            for (const u of updates) {
-              await supabase
-                .from('tasks')
-                .update({ due_date: u.due_date, updated_at: new Date().toISOString() })
-                .eq('id', u.id)
-                .eq('user_id', user.id);
-            }
+            const nowIso = new Date().toISOString();
+            await Promise.all(
+              updates.map((u) =>
+                supabase
+                  .from('tasks')
+                  .update({ due_date: u.due_date, updated_at: nowIso })
+                  .eq('id', u.id)
+                  .eq('user_id', user.id)
+              )
+            );
             const mapUpdates = new Map(updates.map((u) => [u.id, u.due_date]));
             setTasks((prev) =>
               prev.map((t) => (mapUpdates.has(t.id) ? { ...t, due_date: mapUpdates.get(t.id)! } : t))

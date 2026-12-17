@@ -393,17 +393,22 @@ export default function CountdownWidget() {
           localStorage.setItem(storageKey, JSON.stringify(updatedEvents));
         } catch { }
 
-        // Sync to Supabase if available
+        // Sync only modified events to Supabase concurrently
         if (currentUser?.id) {
-          try {
-            for (const ev of updatedEvents) {
-              await supabase
-                .from('countdown_events')
-                .update({ triggered_reminders: ev.triggered_reminders })
-                .eq('id', ev.id)
-                .eq('user_id', currentUser.id);
-            }
-          } catch { }
+          const changedEvents = updatedEvents.filter((ev, idx) => ev !== events[idx]);
+          if (changedEvents.length > 0) {
+            try {
+              await Promise.all(
+                changedEvents.map((ev) =>
+                  supabase
+                    .from('countdown_events')
+                    .update({ triggered_reminders: ev.triggered_reminders })
+                    .eq('id', ev.id)
+                    .eq('user_id', currentUser.id)
+                )
+              );
+            } catch { }
+          }
         }
       }
     }
