@@ -370,7 +370,12 @@ async function runOpenAiCompatToolLoop(
   messages: ChatTurnMessage[],
   tools: AgentToolSpec[],
   executeTool: (name: string, args: Record<string, any>) => Promise<any>,
-  options: { maxSteps: number; temperature: number; onStatus?: (msg: string) => void }
+  options: {
+    maxSteps: number;
+    temperature: number;
+    onStatus?: (msg: string) => void;
+    onDelta?: (delta: string) => void;
+  }
 ): Promise<AgentToolLoopResult | null> {
   const openAiTools = tools.map((t) => ({
     type: 'function' as const,
@@ -395,6 +400,7 @@ async function runOpenAiCompatToolLoop(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 18_000);
 
+    const shouldStream = Boolean(options.onDelta);
     let res: Response;
     try {
       res = await fetch(OPENAI_COMPAT_URLS[provider], {
@@ -408,6 +414,7 @@ async function runOpenAiCompatToolLoop(
           tool_choice: 'auto',
           temperature: options.temperature,
           max_tokens: 2048,
+          ...(shouldStream ? { stream: true } : {}),
         }),
       });
     } finally {
@@ -420,19 +427,80 @@ async function runOpenAiCompatToolLoop(
       return null;
     }
 
-    const data = await res.json();
-    const msg = data.choices?.[0]?.message;
-    if (!msg) return null;
+    let msgContent = '';
+    let toolCalls: any[] = [];
 
-    const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    if (shouldStream && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      const toolCallMap = new Map<
+        number,
+        { id: string; type: 'function'; function: { name: string; arguments: string } }
+      >();
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split('\n');
+        sseBuffer = lines.pop() || '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta;
+            if (!delta) continue;
+
+            if (typeof delta.content === 'string' && delta.content.length > 0) {
+              msgContent += delta.content;
+              options.onDelta?.(delta.content);
+            }
+
+            if (Array.isArray(delta.tool_calls)) {
+              for (const tc of delta.tool_calls) {
+                const idx = typeof tc.index === 'number' ? tc.index : 0;
+                const prev = toolCallMap.get(idx) ?? {
+                  id: tc.id || `call_${idx}_${Date.now()}`,
+                  type: 'function' as const,
+                  function: { name: '', arguments: '' },
+                };
+                if (tc.id) prev.id = tc.id;
+                if (tc.function?.name) prev.function.name += tc.function.name;
+                if (tc.function?.arguments) prev.function.arguments += tc.function.arguments;
+                toolCallMap.set(idx, prev);
+              }
+            }
+          } catch {
+            // Skip malformed SSE line
+          }
+        }
+      }
+
+      toolCalls = Array.from(toolCallMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, v]) => v);
+    } else {
+      const data = await res.json();
+      const msg = data.choices?.[0]?.message;
+      if (!msg) return null;
+      msgContent = typeof msg.content === 'string' ? msg.content : '';
+      toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    }
+
     if (toolCalls.length === 0) {
-      const content = typeof msg.content === 'string' ? msg.content.trim() : '';
+      const content = msgContent.trim();
       return content ? { reply: content, provider, model, toolSteps } : null;
     }
 
     convMessages.push({
       role: 'assistant',
-      content: msg.content || null,
+      content: msgContent || null,
       tool_calls: toolCalls,
     });
 
@@ -475,7 +543,12 @@ async function runGeminiToolLoop(
   messages: ChatTurnMessage[],
   tools: AgentToolSpec[],
   executeTool: (name: string, args: Record<string, any>) => Promise<any>,
-  options: { maxSteps: number; temperature: number; onStatus?: (msg: string) => void }
+  options: {
+    maxSteps: number;
+    temperature: number;
+    onStatus?: (msg: string) => void;
+    onDelta?: (delta: string) => void;
+  }
 ): Promise<AgentToolLoopResult | null> {
   const ai = new GoogleGenAI({ apiKey });
   const functionDeclarations = convertToolsToGeminiDeclarations(tools);
@@ -494,28 +567,67 @@ async function runGeminiToolLoop(
   let toolSteps = 0;
 
   for (let step = 0; step < options.maxSteps; step++) {
-    const response = await Promise.race([
-      ai.models.generateContent({
-        model,
-        contents,
-        config: {
-          systemInstruction: systemPrompt,
-          tools: [{ functionDeclarations }],
-          temperature: options.temperature,
-        },
-      }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Timeout on Gemini ${model}`)), 16_000)
-      ),
-    ]);
+    let calls: any[] | undefined;
+    let modelContent: Content | undefined;
+    let collectedText = '';
 
-    const calls = response.functionCalls;
-    if (!calls || calls.length === 0) {
-      const text = response.text?.trim();
-      return text ? { reply: text, provider: 'gemini', model, toolSteps } : null;
+    if (options.onDelta) {
+      const stream = await Promise.race([
+        ai.models.generateContentStream({
+          model,
+          contents,
+          config: {
+            systemInstruction: systemPrompt,
+            tools: [{ functionDeclarations }],
+            temperature: options.temperature,
+          },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout on Gemini ${model}`)), 16_000)
+        ),
+      ]);
+
+      const collectedCalls: any[] = [];
+      for await (const chunk of stream) {
+        if (chunk.functionCalls && chunk.functionCalls.length > 0) {
+          collectedCalls.push(...chunk.functionCalls);
+        }
+        if (chunk.text) {
+          collectedText += chunk.text;
+          options.onDelta(chunk.text);
+        }
+        if (chunk.candidates?.[0]?.content && !modelContent) {
+          modelContent = chunk.candidates[0].content;
+        }
+      }
+      calls = collectedCalls.length > 0 ? collectedCalls : undefined;
+      if (calls && modelContent) {
+        modelContent = { role: 'model', parts: calls.map((c) => ({ functionCall: c })) };
+      }
+    } else {
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction: systemPrompt,
+            tools: [{ functionDeclarations }],
+            temperature: options.temperature,
+          },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout on Gemini ${model}`)), 16_000)
+        ),
+      ]);
+      calls = response.functionCalls;
+      modelContent = response.candidates?.[0]?.content;
+      collectedText = response.text || '';
     }
 
-    const modelContent = response.candidates?.[0]?.content;
+    if (!calls || calls.length === 0) {
+      const text = collectedText.trim();
+      return text ? { reply: text, provider: 'gemini', model, toolSteps } : null;
+    }
     if (modelContent) {
       contents.push(modelContent);
     } else {
@@ -560,10 +672,11 @@ export async function runAgentWithTools(
     maxSteps?: number;
     temperature?: number;
     onStatus?: (msg: string) => void;
+    onDelta?: (delta: string) => void;
   } = {}
 ): Promise<AgentToolLoopResult | null> {
   const keys = getProviderKeys();
-  const { strategy = 'speed', maxSteps = 4, temperature = 0.65, onStatus } = options;
+  const { strategy = 'speed', maxSteps = 4, temperature = 0.65, onStatus, onDelta } = options;
 
   for (const provider of getProviderOrder(strategy)) {
     const apiKey = keys[provider];
@@ -583,7 +696,7 @@ export async function runAgentWithTools(
             messages,
             tools,
             executeTool,
-            { maxSteps, temperature, onStatus }
+            { maxSteps, temperature, onStatus, onDelta }
           );
           if (result) return result;
         } else {
@@ -595,7 +708,7 @@ export async function runAgentWithTools(
             messages,
             tools,
             executeTool,
-            { maxSteps, temperature, onStatus }
+            { maxSteps, temperature, onStatus, onDelta }
           );
           if (result) return result;
         }

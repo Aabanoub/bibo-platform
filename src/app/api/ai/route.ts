@@ -284,6 +284,8 @@ export async function POST(req: NextRequest) {
           try {
             sendEvent({ type: 'status', text: 'Analyzing context & tools...' });
 
+            let streamedTokens = 0;
+
             const loopResult = await runAgentWithTools(
               fullSystemPrompt,
               cleanTurns,
@@ -294,6 +296,10 @@ export async function POST(req: NextRequest) {
                 maxSteps: 4,
                 temperature: 0.65,
                 onStatus: (text) => sendEvent({ type: 'status', text }),
+                onDelta: (delta) => {
+                  streamedTokens++;
+                  sendEvent({ type: 'delta', text: delta });
+                },
               }
             );
 
@@ -325,10 +331,12 @@ export async function POST(req: NextRequest) {
                   }
                 : allActions[0] || null;
 
-            // Stream word/chunk deltas cleanly for responsive progressive UI
-            const chunks = cleanReply.match(/\S+\s*/g) || [cleanReply];
-            for (let i = 0; i < chunks.length; i += 3) {
-              sendEvent({ type: 'delta', text: chunks.slice(i, i + 3).join('') });
+            // Fallback chunk streaming only if upstream returned a non-streamed reply
+            if (streamedTokens === 0) {
+              const chunks = cleanReply.match(/\S+\s*/g) || [cleanReply];
+              for (let i = 0; i < chunks.length; i += 3) {
+                sendEvent({ type: 'delta', text: chunks.slice(i, i + 3).join('') });
+              }
             }
 
             sendEvent({
