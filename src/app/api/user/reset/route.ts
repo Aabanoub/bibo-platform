@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
+import { validatePlainTextField } from '@/lib/input-validation';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -40,6 +41,11 @@ export async function POST(req: NextRequest) {
         { error: 'Account password is required to authorize data reset.' },
         { status: 400 }
       );
+    }
+
+    const passwordError = validatePlainTextField(password, 'Password');
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
     // Verify the account password against Supabase Auth
@@ -170,7 +176,6 @@ export async function POST(req: NextRequest) {
           .update({
             avatar_url: null,
             gender: 'default',
-            is_locked: false,
             focus_duration: 25,
             short_break_duration: 5,
             long_break_duration: 15,

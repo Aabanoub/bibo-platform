@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import QRCode from 'qrcode';
 import { createClient } from '@/lib/supabase';
+import { sanitizeSvgMarkup } from '@/lib/url-safety';
 import {
   QrCode,
   Link as LinkIcon,
@@ -234,16 +235,30 @@ export default function QrGeneratorPage() {
       alert('Please select a valid image file (PNG, JPG, SVG, WebP).');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setLogoImage(result);
-        setErrorLevel('H');
-        setIsLogoSectionExpanded(true);
+    /** Loads and sanitizes the uploaded raster or SVG image into `logoImage` state. */
+    const loadSafeLogo = (targetFile: File) => {
+      if (targetFile.type === 'image/svg+xml') {
+        targetFile.text().then((svgText) => {
+          const cleanSvg = sanitizeSvgMarkup(svgText);
+          const safeDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg)}`;
+          setLogoImage(safeDataUrl);
+          setErrorLevel('H');
+          setIsLogoSectionExpanded(true);
+        });
+        return;
       }
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const result = event.target?.result as string;
+        if (result) {
+          setLogoImage(result);
+          setErrorLevel('H');
+          setIsLogoSectionExpanded(true);
+        }
+      };
+      reader.readAsDataURL(targetFile);
     };
-    reader.readAsDataURL(file);
+    loadSafeLogo(file);
   };
 
   /**
@@ -256,6 +271,16 @@ export default function QrGeneratorPage() {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (file && file.type.startsWith('image/')) {
+      if (file.type === 'image/svg+xml') {
+        file.text().then((svgText) => {
+          const cleanSvg = sanitizeSvgMarkup(svgText);
+          const safeDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg)}`;
+          setLogoImage(safeDataUrl);
+          setErrorLevel('H');
+          setIsLogoSectionExpanded(true);
+        });
+        return;
+      }
       const reader = new FileReader();
       reader.onload = (event) => {
         const result = event.target?.result as string;

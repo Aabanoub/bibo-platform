@@ -43,6 +43,9 @@ export async function POST(req: NextRequest) {
     if (!file) {
       return NextResponse.json({ error: 'No audio file provided.' }, { status: 400 });
     }
+    if (file.size > 25 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Audio clip exceeds 25 MB limit.' }, { status: 413 });
+    }
 
     // Prepare FormData for Groq Whisper
     const groqFormData = new FormData();

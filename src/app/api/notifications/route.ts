@@ -3,6 +3,11 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
+import {
+  parseSubscriptionSafe,
+  safeSecretEqual,
+  sanitizeRedirectPath,
+} from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,13 +46,24 @@ function getSupabaseAdmin() {
  */
 export async function GET() {
   const status = checkVapidStatus();
+  let isAuthenticated = false;
+  try {
+    const sessionClient = await createServerClient();
+    const {
+      data: { user },
+    } = await sessionClient.auth.getUser();
+    isAuthenticated = Boolean(user);
+  } catch {}
+
   return NextResponse.json({
     status: status.isConfigured ? 'healthy' : 'misconfigured',
     vapid: {
       isConfigured: status.isConfigured,
       publicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || null,
-      subject: status.subject,
-      error: status.error || null,
+      // Only expose internal VAPID contact email & diagnostic error details to signed-in users
+      ...(isAuthenticated
+        ? { subject: status.subject, error: status.error || null }
+        : {}),
     },
     timestamp: new Date().toISOString(),
   });
@@ -128,7 +144,7 @@ export async function POST(req: NextRequest) {
        * @returns `true` if the parsed subscription endpoint matches `subscription.endpoint`.
        */
       (row: any) => {
-        const subObj = typeof row.subscription === 'string' ? JSON.parse(row.subscription) : row.subscription;
+        const subObj = parseSubscriptionSafe(row.subscription);
         return subObj?.endpoint === subscription.endpoint;
       }
     );
@@ -222,7 +238,9 @@ export async function PUT(req: NextRequest) {
 
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.get('authorization');
-    const isCronAuthorized = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+    const isCronAuthorized = Boolean(
+      cronSecret && safeSecretEqual(`Bearer ${cronSecret}`, authHeader)
+    );
 
     if (!isCronAuthorized) {
       const sessionClient = await createServerClient();
@@ -304,7 +322,7 @@ export async function PUT(req: NextRequest) {
     const payload = JSON.stringify({
       title,
       body: message,
-      url: actionUrl ?? '/',
+      url: sanitizeRedirectPath(actionUrl, '/'),
       tag: tag || 'evolve-general',
       timestamp: Date.now(),
     });
@@ -417,7 +435,7 @@ export async function DELETE(req: NextRequest) {
          * @returns `true` if the row's subscription endpoint equals `endpoint`.
          */
         (r: any) => {
-          const sub = typeof r.subscription === 'string' ? JSON.parse(r.subscription) : r.subscription;
+          const sub = parseSubscriptionSafe(r.subscription);
           return sub?.endpoint === endpoint;
         }
       );

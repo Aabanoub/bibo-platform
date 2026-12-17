@@ -50,7 +50,8 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}));
     const mode = body?.mode === 'grade' ? 'grade' : 'generate';
-    const taskTitle = typeof body?.taskTitle === 'string' ? body.taskTitle.trim() : '';
+    const rawTitle = typeof body?.taskTitle === 'string' ? body.taskTitle.trim() : '';
+    const taskTitle = rawTitle.slice(0, 500);
 
     if (!taskTitle) {
       return NextResponse.json({ error: '`taskTitle` is required.' }, { status: 400 });
@@ -83,8 +84,8 @@ Return JSON:
       });
     }
 
-    const questions = Array.isArray(body?.questions) ? body.questions : [];
-    const answers = Array.isArray(body?.answers) ? body.answers : [];
+    const questions = Array.isArray(body?.questions) ? body.questions.slice(0, 5) : [];
+    const answers = Array.isArray(body?.answers) ? body.answers.slice(0, 5) : [];
 
     const grading = await generateStructuredJson<GradedQuiz>(
       `You are an encouraging study coach grading an active-recall check.
@@ -96,7 +97,12 @@ Return JSON:
   "follow_up_task_title": "Optional crisp review task title ONLY if score_pct < 70, else null"
 }`,
       `Topic: "${taskTitle}"\nNotes Context:\n${notesContext}\n\nQ&A:\n${questions
-        .map((q: any, idx: number) => `Q${idx + 1}: ${q.question}\nStudent Answer: ${answers[idx] || '(skipped)'}`)
+        .map(
+          (q: any, idx: number) =>
+            `Q${idx + 1}: ${String(q?.question || '').slice(0, 500)}\nStudent Answer: ${String(
+              answers[idx] || '(skipped)'
+            ).slice(0, 2000)}`
+        )
         .join('\n\n')}`
     );
 

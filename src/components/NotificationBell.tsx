@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useNavigation } from '@/context/NavigationContext';
 import { requestNotificationPermission } from '@/lib/notifications';
+import { sanitizeRedirectPath } from '@/lib/url-safety';
 import type { Notification } from '@/types';
 
 interface NotificationBellProps {
@@ -261,7 +262,7 @@ export default function NotificationBell({
                     if (!item.is_read) markAsRead(item.id);
                     if (item.action_url) {
                       setOpen(false);
-                      router.push(item.action_url);
+                      router.push(sanitizeRedirectPath(item.action_url, '/'));
                     }
                   }}
                   className={`group flex items-start gap-3 p-3.5 text-left transition-colors cursor-pointer hover:bg-slate-800/80 ${

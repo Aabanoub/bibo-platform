@@ -45,6 +45,16 @@ export async function POST(req: NextRequest) {
 
     const contentType = req.headers.get('content-type') || '';
 
+    const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+    const ALLOWED_IMAGE_MIME = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'image/heic',
+      'image/heif',
+    ]);
+
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       const file = formData.get('image') as Blob | null;
@@ -53,15 +63,27 @@ export async function POST(req: NextRequest) {
       if (!file) {
         return NextResponse.json({ error: 'No image file uploaded.' }, { status: 400 });
       }
+      if (file.size > MAX_IMAGE_BYTES) {
+        return NextResponse.json({ error: 'Image exceeds 10 MB limit.' }, { status: 413 });
+      }
 
       mimeType = file.type || 'image/jpeg';
+      if (!ALLOWED_IMAGE_MIME.has(mimeType.toLowerCase())) {
+        return NextResponse.json({ error: 'Unsupported image MIME type.' }, { status: 400 });
+      }
       const buffer = Buffer.from(await file.arrayBuffer());
       base64Data = buffer.toString('base64');
     } else {
       const body = await req.json();
-      base64Data = body.image;
-      mimeType = body.mimeType || 'image/jpeg';
+      base64Data = typeof body.image === 'string' ? body.image : '';
+      mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'image/jpeg';
       mode = body.mode || 'receipt';
+      if (!ALLOWED_IMAGE_MIME.has(mimeType.toLowerCase())) {
+        return NextResponse.json({ error: 'Unsupported image MIME type.' }, { status: 400 });
+      }
+      if (base64Data.length > Math.ceil(MAX_IMAGE_BYTES * 1.4)) {
+        return NextResponse.json({ error: 'Image payload exceeds 10 MB limit.' }, { status: 413 });
+      }
     }
 
     if (!base64Data) {

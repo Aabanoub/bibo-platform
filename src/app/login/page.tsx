@@ -18,6 +18,8 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
+import { validatePlainTextField } from '@/lib/input-validation';
+import { sanitizeRedirectPath } from '@/lib/url-safety';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -133,8 +135,9 @@ export default function LoginPage() {
     setMessage(null);
 
     const cleanEmail = email.trim();
-    if (!cleanEmail) {
-      setMessage({ type: 'error', text: 'Please enter an email address.' });
+    const emailError = validatePlainTextField(cleanEmail, 'Email address');
+    if (emailError) {
+      setMessage({ type: 'error', text: emailError });
       setLoading(false);
       return;
     }
@@ -163,7 +166,21 @@ export default function LoginPage() {
 
       // 2. Sign Up Mode
       if (mode === 'signup') {
-        if (!password || password.length < 6) {
+        const nameError = validatePlainTextField(fullName, 'Full name', { allowEmpty: true });
+        if (nameError) {
+          setMessage({ type: 'error', text: nameError });
+          setLoading(false);
+          return;
+        }
+
+        const passwordError = validatePlainTextField(password, 'Password');
+        if (passwordError) {
+          setMessage({ type: 'error', text: passwordError });
+          setLoading(false);
+          return;
+        }
+
+        if (password.length < 6) {
           setMessage({ type: 'error', text: 'Password must be at least 6 characters long.' });
           setLoading(false);
           return;
@@ -223,6 +240,13 @@ export default function LoginPage() {
 
       // 3. Sign In Mode
       if (mode === 'signin') {
+        const passwordError = validatePlainTextField(password, 'Password');
+        if (passwordError) {
+          setMessage({ type: 'error', text: passwordError });
+          setLoading(false);
+          return;
+        }
+
         const { error } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
@@ -231,7 +255,7 @@ export default function LoginPage() {
         if (!error) {
           setMessage({ type: 'success', text: 'Signed in successfully! Redirecting...' });
           const params = new URLSearchParams(window.location.search);
-          const redirectTo = params.get('redirectTo') || '/';
+          const redirectTo = sanitizeRedirectPath(params.get('redirectTo'), '/');
           router.push(redirectTo);
           return;
         }
@@ -275,8 +299,9 @@ export default function LoginPage() {
    */
   async function handleResendConfirmation() {
     const cleanEmail = email.trim();
-    if (!cleanEmail) {
-      setMessage({ type: 'error', text: 'Please enter your email address to resend confirmation.' });
+    const emailError = validatePlainTextField(cleanEmail, 'Email address');
+    if (emailError) {
+      setMessage({ type: 'error', text: emailError });
       return;
     }
 

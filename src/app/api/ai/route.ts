@@ -12,6 +12,7 @@ import {
   executeAgentTool,
   type ActionExecuted,
 } from '@/lib/agent-tools';
+import { safeSecretEqual } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -219,9 +220,9 @@ export async function POST(req: NextRequest) {
 
     const { messages, persona, userContext, userName, stream = false } = body;
 
-    if (!Array.isArray(messages) || messages.length === 0) {
+    if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50) {
       return NextResponse.json(
-        { error: '`messages` must be a non-empty array of {role, content}.' },
+        { error: '`messages` must be an array of 1 to 50 {role, content} entries.' },
         { status: 400 }
       );
     }
@@ -229,20 +230,24 @@ export async function POST(req: NextRequest) {
     for (const msg of messages) {
       if (
         typeof msg.role !== 'string' ||
+        (msg.role !== 'user' && msg.role !== 'assistant') ||
         typeof msg.content !== 'string' ||
-        !msg.content.trim()
+        !msg.content.trim() ||
+        msg.content.length > 24_000
       ) {
         return NextResponse.json(
-          { error: 'Each message must have a non-empty `role` and `content` string.' },
+          { error: 'Each message must have a valid role and content under 24,000 characters.' },
           { status: 400 }
         );
       }
     }
 
-    const expectedInternalSecret = process.env.CRON_SECRET || process.env.TELEGRAM_BOT_TOKEN;
+    const expectedInternalSecret =
+      process.env.CRON_SECRET || process.env.TELEGRAM_WEBHOOK_SECRET || null;
     const incomingInternalSecret = req.headers.get('x-internal-secret');
-    const isInternalWebhookCall = Boolean(
-      expectedInternalSecret && incomingInternalSecret === expectedInternalSecret
+    const isInternalWebhookCall = safeSecretEqual(
+      expectedInternalSecret,
+      incomingInternalSecret
     );
 
     let authenticatedUser: any = null;
@@ -271,7 +276,7 @@ export async function POST(req: NextRequest) {
           user.email?.split('@')[0] ||
           'User';
         liveContextPrompt = formatContextPrompt(platformData, resolvedName, { compact: true });
-      } else if (userContext) {
+      } else if (isInternalWebhookCall && userContext) {
         liveContextPrompt = formatContextPrompt(userContext, resolvedName, { compact: true });
       }
     } catch (err) {

@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
  * @returns JSON `{ ok: true, receivedBytes, ts }`, or `400` `{ ok: false, error }` if the stream aborts.
  */
 export async function POST(request: NextRequest) {
+  const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
   let receivedBytes = 0;
 
   try {
@@ -121,11 +122,24 @@ export async function POST(request: NextRequest) {
         if (done) break;
         if (value) {
           receivedBytes += value.byteLength;
+          if (receivedBytes > MAX_UPLOAD_BYTES) {
+            await reader.cancel().catch(() => {});
+            return NextResponse.json(
+              { ok: false, error: 'Upload probe exceeds 20 MB limit' },
+              { status: 413, headers: NO_CACHE_HEADERS }
+            );
+          }
         }
       }
     } else {
       const buf = await request.arrayBuffer();
       receivedBytes = buf.byteLength;
+      if (receivedBytes > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { ok: false, error: 'Upload probe exceeds 20 MB limit' },
+          { status: 413, headers: NO_CACHE_HEADERS }
+        );
+      }
     }
   } catch {
     return NextResponse.json(

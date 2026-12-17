@@ -1,8 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { safeSecretEqual } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+/**
+ * Resolves a trusted same-origin base URL strictly from verified server environment variables
+ * (never from the untrusted client `Host` header) to prevent SSRF and secret leakage.
+ */
+function getTrustedInternalOrigin(): string | null {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (siteUrl && /^https?:\/\//i.test(siteUrl)) {
+    return siteUrl.replace(/\/+$/, '');
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return `https://${vercelUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    return `http://127.0.0.1:${process.env.PORT || 3000}`;
+  }
+  return null;
+}
 
 /**
  * Sends a Markdown-formatted reply message to a Telegram chat via the Telegram Bot API.
@@ -58,23 +77,28 @@ export async function POST(req: NextRequest) {
     }
 
     const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-    if (webhookSecret) {
-      const incomingSecret = req.headers.get('x-telegram-bot-api-secret-token');
-      if (incomingSecret !== webhookSecret) {
-        return NextResponse.json({ error: 'Unauthorized Telegram webhook.' }, { status: 401 });
-      }
+    if (!webhookSecret) {
+      return NextResponse.json(
+        { error: 'TELEGRAM_WEBHOOK_SECRET is not configured.' },
+        { status: 503 }
+      );
+    }
+
+    const incomingSecret = req.headers.get('x-telegram-bot-api-secret-token');
+    if (!safeSecretEqual(webhookSecret, incomingSecret)) {
+      return NextResponse.json({ error: 'Unauthorized Telegram webhook.' }, { status: 401 });
     }
 
     const body = await req.json();
     const message = body?.message;
 
-    if (!message || !message.text) {
+    if (!message || typeof message.text !== 'string' || !message.text.trim()) {
       return NextResponse.json({ status: 'ignored' });
     }
 
     const chatId = message.chat.id;
-    const text = message.text.trim();
-    const senderName = message.from?.first_name || 'User';
+    const text = message.text.trim().slice(0, 4000);
+    const senderName = String(message.from?.first_name || 'User').slice(0, 80);
 
     // Handle commands
     if (text === '/start') {
@@ -83,12 +107,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'ok' });
     }
 
-    // Call internal AI engine
-    const host = req.headers.get('host') || 'localhost:3000';
-    const protocol = host.includes('localhost') ? 'http' : 'https';
+    // Call internal AI engine strictly via verified server origin (blocks Host-header SSRF)
+    const trustedOrigin = getTrustedInternalOrigin();
+    const internalSecret = process.env.CRON_SECRET || process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (!trustedOrigin || !internalSecret) {
+      return NextResponse.json({ error: 'Internal AI bridge misconfigured.' }, { status: 500 });
+    }
 
-    const internalSecret = process.env.CRON_SECRET || token;
-    const aiRes = await fetch(`${protocol}://${host}/api/ai`, {
+    const aiRes = await fetch(`${trustedOrigin}/api/ai`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

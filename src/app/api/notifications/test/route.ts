@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
+import { parseSubscriptionSafe } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,7 +123,7 @@ export async function POST(req: NextRequest) {
          * @returns `true` when the subscription endpoint matches `targetEndpoint`.
          */
         (s: any) => {
-          const sub = typeof s.subscription === 'string' ? JSON.parse(s.subscription) : s.subscription;
+          const sub = parseSubscriptionSafe(s.subscription);
           return sub?.endpoint === targetEndpoint;
         }
       );

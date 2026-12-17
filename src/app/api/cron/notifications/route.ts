@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
+import { safeSecretEqual, sanitizeRedirectPath } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -55,7 +56,9 @@ async function processDueNotifications(req: NextRequest) {
 
   // Authorize either cron secret (all users) OR authenticated browser session (own notifications only)
   const authHeader = req.headers.get('authorization');
-  const isCronSecretValid = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+  const isCronSecretValid = Boolean(
+    cronSecret && safeSecretEqual(`Bearer ${cronSecret}`, authHeader)
+  );
 
   let scopedUserId: string | null = null;
   if (!isCronSecretValid) {
@@ -217,7 +220,7 @@ async function processDueNotifications(req: NextRequest) {
           title: item.title,
           message: item.message,
           type: item.category === 'ai' ? 'ai' : 'reminder',
-          action_url: item.action_url || '/',
+          action_url: sanitizeRedirectPath(item.action_url, '/'),
           event_id: item.idempotency_key,
           is_read: false,
           created_at: new Date().toISOString(),
@@ -234,7 +237,7 @@ async function processDueNotifications(req: NextRequest) {
           const payload = JSON.stringify({
             title: item.title,
             body: item.message,
-            url: item.action_url || '/',
+            url: sanitizeRedirectPath(item.action_url, '/'),
             tag: `evolve-${item.category}-${item.idempotency_key}`,
             timestamp: Date.now(),
           });
