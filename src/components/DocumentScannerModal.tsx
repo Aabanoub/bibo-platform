@@ -183,6 +183,8 @@ export default function DocumentScannerModal({
                 <img
                   src={imagePreview}
                   alt="Doc Preview"
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-48 object-contain"
                 />
                 <button

@@ -1040,6 +1040,8 @@ export default function QrGeneratorPage() {
                         <img
                           src={logoImage}
                           alt="Center Logo Preview"
+                          loading="lazy"
+                          decoding="async"
                           className="h-10 w-10 object-contain rounded-md"
                         />
                       </div>

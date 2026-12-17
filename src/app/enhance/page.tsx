@@ -1184,6 +1184,8 @@ export default function PhotoEnhancerPage() {
                     <img
                       src={originalImage || ''}
                       alt="Original"
+                      loading="lazy"
+                      decoding="async"
                       className="max-w-none object-contain transition-transform duration-75"
                       style={{
                         transform: `scale(${zoomLevel}) translate(${panPos.x / zoomLevel}px, ${panPos.y / zoomLevel}px)`,
@@ -1205,6 +1207,8 @@ export default function PhotoEnhancerPage() {
                       <img
                         src={enhancedUrl}
                         alt="Enhanced"
+                        loading="lazy"
+                        decoding="async"
                         className="max-w-none object-contain transition-transform duration-75"
                         style={{
                           transform: `scale(${zoomLevel}) translate(${panPos.x / zoomLevel}px, ${panPos.y / zoomLevel}px)`,
@@ -1236,6 +1240,8 @@ export default function PhotoEnhancerPage() {
                     <img
                       src={enhancedUrl}
                       alt="Enhanced Result"
+                      loading="lazy"
+                      decoding="async"
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                     />
                   )}
@@ -1250,6 +1256,8 @@ export default function PhotoEnhancerPage() {
                       <img
                         src={originalImage}
                         alt="Original"
+                        loading="lazy"
+                        decoding="async"
                         className="absolute inset-0 w-full h-full object-contain max-w-none"
                         style={{
                           width: containerRef.current?.clientWidth || '100%',
@@ -1265,6 +1273,8 @@ export default function PhotoEnhancerPage() {
                     <img
                       src={originalImage}
                       alt="Original"
+                      loading="lazy"
+                      decoding="async"
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none z-10"
                     />
                   )}

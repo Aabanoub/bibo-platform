@@ -243,6 +243,8 @@ export default function ReceiptScannerModal({
                 <img
                   src={imagePreview}
                   alt="Receipt Preview"
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-56 object-contain"
                 />
                 <button

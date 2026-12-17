@@ -256,6 +256,8 @@ export default function Sidebar() {
                 <img
                   src={user.avatar}
                   alt="Avatar"
+                  loading="lazy"
+                  decoding="async"
                   className="h-9 w-9 rounded-full object-cover"
                 />
               ) : (
