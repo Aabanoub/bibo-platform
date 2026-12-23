@@ -3,6 +3,11 @@ import { generatePlainText, getProviderKeys } from '@/lib/ai-providers';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import {
+  buildLiveChiefOfStaffBriefing,
+  getConfiguredTelegramChatId,
+  sendTelegramMarkdown,
+} from '@/lib/telegram-actions';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -301,9 +306,44 @@ Keep it warm, structured, and concise.
 
     const succeeded = results.filter((r) => r.status === 'success').length;
 
+    // Optional Morning / Evening Telegram Chief of Staff broadcast when configured
+    let telegramDispatched = false;
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    const tgChatId = getConfiguredTelegramChatId();
+    if (tgToken && tgChatId && profiles.length > 0) {
+      try {
+        const modeParam = req.nextUrl.searchParams.get('mode');
+        const cairoHour = Number(
+          new Intl.DateTimeFormat('en-US', {
+            timeZone: 'Africa/Cairo',
+            hour: 'numeric',
+            hour12: false,
+          }).format(new Date())
+        );
+        const mode: 'morning' | 'evening' =
+          modeParam === 'morning' || modeParam === 'evening'
+            ? modeParam
+            : cairoHour >= 16
+            ? 'evening'
+            : 'morning';
+        const ownerId = process.env.TELEGRAM_OWNER_USER_ID?.trim() || profiles[0].id;
+        const ownerProfile = profiles.find((p: any) => p.id === ownerId) || profiles[0];
+        const digest = await buildLiveChiefOfStaffBriefing(
+          supabase,
+          ownerId,
+          mode,
+          ownerProfile?.full_name || 'Boss'
+        );
+        telegramDispatched = await sendTelegramMarkdown(tgToken, tgChatId, digest);
+      } catch (tgErr) {
+        console.warn('[daily-summary] Telegram broadcast warning:', tgErr);
+      }
+    }
+
     return NextResponse.json({
       message: `Daily summaries generated for ${succeeded}/${profiles.length} users.`,
       date: dateLabel,
+      telegramDispatched,
       results,
     });
   } catch (err: unknown) {

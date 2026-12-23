@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase';
 import ResetDataModal from '@/components/ResetDataModal';
+import TelegramChiefCard from '@/components/TelegramChiefCard';
 import { useTheme, THEMES, ThemeId } from '@/context/ThemeContext';
 import {
   Settings,
@@ -1222,6 +1223,9 @@ export default function SettingsPage() {
               </div>
             )}
           </div>
+
+          {/* Telegram Chief of Staff (Collapsible) */}
+          <TelegramChiefCard />
 
           {/* Reset Data (Collapsible) */}
           <div className="rounded-2xl border border-red-500/30 bg-red-950/10 overflow-hidden transition-all duration-200">

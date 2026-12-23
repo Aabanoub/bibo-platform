@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeSecretEqual } from '@/lib/security-utils';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { fetchUserPlatformData } from '@/lib/user-context';
+import {
+  handleFastTelegramCommand,
+  isTelegramChatAllowed,
+  resolveTelegramOwnerUserId,
+  sendTelegramMarkdown,
+} from '@/lib/telegram-actions';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -24,45 +32,15 @@ function getTrustedInternalOrigin(): string | null {
 }
 
 /**
- * Sends a Markdown-formatted reply message to a Telegram chat via the Telegram Bot API.
- *
- * Side effects:
- * - Makes an HTTP POST request to `https://api.telegram.org/bot<token>/sendMessage`.
- * - Logs any network or API error to the server console without throwing.
- *
- * @param token - Telegram bot authentication token.
- * @param chatId - Target Telegram chat ID.
- * @param text - Message body formatted with Telegram Markdown.
- * @returns Resolves when the Telegram API request completes.
- */
-async function sendTelegramMessage(token: string, chatId: number | string, text: string) {
-  try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        parse_mode: 'Markdown',
-      }),
-    });
-  } catch (err) {
-    console.error('Failed to send Telegram message:', err);
-  }
-}
-
-/**
  * Handles `POST /api/telegram`, the incoming Telegram Bot webhook endpoint.
  *
- * Verifies `TELEGRAM_BOT_TOKEN` and optional `TELEGRAM_WEBHOOK_SECRET`, handles `/start`
- * with a welcome message, and forwards any other text message to the internal `/api/ai`
- * endpoint using `x-internal-secret`, then relays the AI reply (and executed action notice)
- * back to the Telegram user.
+ * Verifies `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and optional
+ * `TELEGRAM_ALLOWED_CHAT_IDS`, executes deterministic 2-way Chief of Staff commands
+ * (`spent`, `earned`, `done`, `add`, `/status`, `/tasks`, `/balance`, `/briefing`)
+ * directly against Supabase, and forwards open-ended messages to `/api/ai` hydrated
+ * with the owner's live platform context.
  *
- * Side effects:
- * - Calls `/api/ai` internally and sends replies via the Telegram Bot API.
- *
- * @param req - Incoming Telegram webhook `NextRequest` containing an update payload.
+ * @param req - Incoming Telegram webhook `NextRequest`.
  * @returns JSON status `{ status: 'ok' | 'ignored' | 'warning' }` or an error response.
  */
 export async function POST(req: NextRequest) {
@@ -97,21 +75,54 @@ export async function POST(req: NextRequest) {
     }
 
     const chatId = message.chat.id;
+    if (!isTelegramChatAllowed(chatId)) {
+      return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
+    }
+
     const text = message.text.trim().slice(0, 4000);
     const senderName = String(message.from?.first_name || 'User').slice(0, 80);
 
-    // Handle commands
-    if (text === '/start') {
-      const welcome = `👋 Hello ${senderName}!\n\nWelcome to your **EVOLVE Life OS Assistant**.\n\nYou can chat with me or send commands:\n- /balance — Check your current net balance\n- /tasks — View your open tasks\n- Or simply type: *"Spent $15 on lunch"* or *"Add task to call doctor"* and I will automatically update your platform database!`;
-      await sendTelegramMessage(token, chatId, welcome);
+    let supabaseAdmin: any = null;
+    let ownerUserId: string | null = null;
+    try {
+      supabaseAdmin = getSupabaseAdmin({ requireServiceRole: true });
+      ownerUserId = await resolveTelegramOwnerUserId(supabaseAdmin);
+    } catch (err) {
+      console.warn('[/api/telegram] Admin client unavailable:', err);
+    }
+
+    // 1. Fast deterministic 2-way Chief of Staff command path (0 AI cost)
+    if (supabaseAdmin && ownerUserId) {
+      const fastReply = await handleFastTelegramCommand(
+        supabaseAdmin,
+        ownerUserId,
+        text,
+        senderName
+      );
+      if (fastReply) {
+        await sendTelegramMarkdown(token, chatId, fastReply);
+        return NextResponse.json({ status: 'ok', mode: 'fast-command' });
+      }
+    } else if (text === '/start') {
+      const welcome = `👋 Hello ${senderName}!\n\nWelcome to your *EVOLVE Life OS Assistant*.\nReply \`/status\`, \`spent 45 food\`, \`done 1\`, or ask me any question!`;
+      await sendTelegramMarkdown(token, chatId, welcome);
       return NextResponse.json({ status: 'ok' });
     }
 
-    // Call internal AI engine strictly via verified server origin (blocks Host-header SSRF)
+    // 2. Open-ended AI fallback with hydrated live user context
     const trustedOrigin = getTrustedInternalOrigin();
     const internalSecret = process.env.CRON_SECRET || process.env.TELEGRAM_WEBHOOK_SECRET;
     if (!trustedOrigin || !internalSecret) {
       return NextResponse.json({ error: 'Internal AI bridge misconfigured.' }, { status: 500 });
+    }
+
+    let userContext: any = undefined;
+    if (supabaseAdmin && ownerUserId) {
+      try {
+        userContext = await fetchUserPlatformData(supabaseAdmin, ownerUserId, text);
+      } catch (ctxErr) {
+        console.warn('[/api/telegram] Context load warning:', ctxErr);
+      }
     }
 
     const aiRes = await fetch(`${trustedOrigin}/api/ai`, {
@@ -124,6 +135,7 @@ export async function POST(req: NextRequest) {
         messages: [{ role: 'user', content: text }],
         persona: 'executive-assistant',
         userName: senderName,
+        userContext,
       }),
     });
 
@@ -133,9 +145,9 @@ export async function POST(req: NextRequest) {
       if (aiData.action?.message) {
         replyText += `\n\n✅ *${aiData.action.message}*`;
       }
-      await sendTelegramMessage(token, chatId, replyText);
+      await sendTelegramMarkdown(token, chatId, replyText);
     } else {
-      await sendTelegramMessage(
+      await sendTelegramMarkdown(
         token,
         chatId,
         '⚠️ Sorry, I could not process your request at the moment. Please check your web dashboard.'
@@ -157,6 +169,6 @@ export async function POST(req: NextRequest) {
 export async function GET() {
   return NextResponse.json({
     status: 'online',
-    description: 'Bibo Platform Telegram Webhook endpoint is live.',
+    description: 'Evolve Platform Telegram Chief of Staff webhook is live.',
   });
 }
