@@ -23,6 +23,7 @@ import {
   type SpendFocusCorrelationMatrix,
 } from '@/lib/spend-focus-correlation';
 import SpendFocusHeatmapCard from '@/components/SpendFocusHeatmapCard';
+import LifeWallCard from '@/components/LifeWallCard';
 import {
   Sparkles,
   CheckCircle2,
@@ -590,6 +591,9 @@ Score out of 10 with brief justification based specifically on this 7-day window
 
         {/* 30-Day Spend & Focus Correlation Heatmap */}
         <SpendFocusHeatmapCard matrix={spendFocusMatrix} />
+
+        {/* 365-Day Visual Study & Life Wall + Shareable Snapshot Card */}
+        <LifeWallCard userName={userName} />
 
         {/* Cross-Domain Life Correlations */}
         {correlations && correlations.bullets.length > 0 && (
