@@ -30,6 +30,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { CATEGORIES, CATEGORY_EMOJI, QUICK_AMOUNTS } from '@/lib/finance-constants';
+import DopamineEconomyCard from '@/components/DopamineEconomyCard';
 import PaydayChecklistCard from '@/components/PaydayChecklistCard';
 import {
   SalaryPlan,
@@ -319,6 +320,21 @@ export default function FinancePage() {
     setFormType('expense');
     setFormCategory('Food');
     setFormDesc('');
+    setFormDate(toLocalDateStr());
+    setError(null);
+    setModalOpen(true);
+  };
+
+  /**
+   * Opens the Add Transaction modal pre-filled as a guilt-free Entertainment
+   * expense funded by earned Dopamine Economy XP.
+   */
+  const openTreatRedeemModal = (suggestedAmount: number) => {
+    setEditingTransaction(null);
+    setFormAmount(suggestedAmount > 0 ? String(suggestedAmount) : '');
+    setFormType('expense');
+    setFormCategory('Entertainment');
+    setFormDesc('Dopamine Reward Treat');
     setFormDate(toLocalDateStr());
     setError(null);
     setModalOpen(true);
@@ -847,6 +863,13 @@ export default function FinancePage() {
             </div>
           </div>
         )}
+
+        {/* ── DOPAMINE ECONOMY (STUDY & HABITS REWARD BUDGET) ── */}
+        <DopamineEconomyCard
+          transactions={transactions}
+          currency={salaryPlan?.currency || 'EGP'}
+          onRedeemTreat={openTreatRedeemModal}
+        />
 
         {/* Filters Bar: Opens directly below the Scope & Filters bar */}
         {showFilters && (

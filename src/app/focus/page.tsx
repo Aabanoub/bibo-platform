@@ -7,6 +7,7 @@ import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
 } from '@/lib/study-sound';
+import { recordPomodoroFocusMinutes } from '@/lib/dopamine-economy';
 import {
   Timer,
   Play,
@@ -369,6 +370,7 @@ export default function FocusPage() {
 
     if (mode === 'focus') {
       playStudyFinishedAlarm();
+      recordPomodoroFocusMinutes(Math.max(1, Math.round(durations.focus / 60)));
       setCompletedSessions((c) => c + 1);
       const nextMode = (completedSessions + 1) % 4 === 0 ? 'longBreak' : 'shortBreak';
       setMode(nextMode);
