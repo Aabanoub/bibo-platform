@@ -23,6 +23,7 @@ export default function TelegramChiefCard() {
   const [sendingTest, setSendingTest] = useState(false);
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [tokenConfigured, setTokenConfigured] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   /** Loads a live Chief of Staff briefing preview from `/api/telegram/briefing`. */
@@ -35,6 +36,7 @@ export default function TelegramChiefCard() {
       if (!res.ok) throw new Error(json.error || 'Could not load briefing preview');
       setPreviewText(json.briefing);
       setConfigured(Boolean(json.telegramConfigured));
+      setTokenConfigured(Boolean(json.tokenConfigured));
     } catch (err: unknown) {
       setFeedback(err instanceof Error ? err.message : 'Preview error');
     } finally {
@@ -169,9 +171,21 @@ export default function TelegramChiefCard() {
 
           {configured === false && (
             <p className="text-[11px] text-amber-300/90">
-              Tip: Add <code className="text-amber-200">TELEGRAM_BOT_TOKEN</code>,{' '}
-              <code className="text-amber-200">TELEGRAM_WEBHOOK_SECRET</code>, and{' '}
-              <code className="text-amber-200">TELEGRAM_DEFAULT_CHAT_ID</code> in Vercel env vars to deliver automatic 8 AM &amp; 9 PM Telegram digests.
+              {tokenConfigured ? (
+                <>
+                  Bot token is connected! Add{' '}
+                  <code className="text-amber-200">TELEGRAM_DEFAULT_CHAT_ID</code> (send{' '}
+                  <code className="text-amber-200">/start</code> to your bot to get your Chat ID) to
+                  deliver Settings tests &amp; 8 AM / 9 PM digests.
+                </>
+              ) : (
+                <>
+                  Tip: Add <code className="text-amber-200">TELEGRAM_BOT_TOKEN</code>,{' '}
+                  <code className="text-amber-200">TELEGRAM_WEBHOOK_SECRET</code>, and{' '}
+                  <code className="text-amber-200">TELEGRAM_DEFAULT_CHAT_ID</code> in Vercel env
+                  vars to deliver automatic 8 AM &amp; 9 PM Telegram digests.
+                </>
+              )}
             </p>
           )}
 

@@ -97,13 +97,17 @@ export async function POST(req: NextRequest) {
     const chatId = getConfiguredTelegramChatId();
 
     if (!token || !chatId) {
+      const missing: string[] = [];
+      if (!token) missing.push('TELEGRAM_BOT_TOKEN');
+      if (!chatId) missing.push('TELEGRAM_DEFAULT_CHAT_ID');
       return NextResponse.json(
         {
           sent: false,
           mode,
           briefing,
-          error:
-            'Telegram bot credentials (`TELEGRAM_BOT_TOKEN` & `TELEGRAM_DEFAULT_CHAT_ID`) are not configured on the server yet.',
+          error: !token
+            ? `Missing ${missing.join(' and ')} on the server.`
+            : 'TELEGRAM_DEFAULT_CHAT_ID is not configured yet. Send /start to your bot to get your Chat ID.',
         },
         { status: 400 }
       );
