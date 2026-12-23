@@ -56,8 +56,31 @@ describe('telegram-chief', () => {
   it('routes slash commands and falls back to AI chat for freeform questions', () => {
     expect(parseTelegramCommand('/status')).toEqual({ kind: 'status' });
     expect(parseTelegramCommand('/tasks')).toEqual({ kind: 'tasks' });
+    expect(parseTelegramCommand('/habits')).toEqual({ kind: 'habits' });
     expect(parseTelegramCommand('/balance')).toEqual({ kind: 'balance' });
+    expect(parseTelegramCommand('/exams')).toEqual({ kind: 'exams' });
+    expect(parseTelegramCommand('/dopamine')).toEqual({ kind: 'dopamine' });
+    expect(parseTelegramCommand('/plan')).toEqual({ kind: 'plan', generate: false });
+    expect(parseTelegramCommand('/genplan')).toEqual({ kind: 'plan', generate: true });
     expect(parseTelegramCommand('/briefing')).toEqual({ kind: 'briefing' });
+    expect(parseTelegramCommand('habit Deep Reading')).toEqual({
+      kind: 'check_habit',
+      habitName: 'Deep Reading',
+    });
+    expect(parseTelegramCommand('note Benzene reacts with Br2 using FeBr3')).toEqual({
+      kind: 'save_note',
+      title: 'Benzene reacts with Br2 using FeBr3',
+      content: 'Benzene reacts with Br2 using FeBr3',
+    });
+    expect(parseTelegramCommand('remind 30m check oven')).toEqual({
+      kind: 'remind',
+      delayMinutes: 30,
+      message: 'check oven',
+    });
+    expect(parseTelegramCommand('/notes organic')).toEqual({
+      kind: 'notes_list',
+      query: 'organic',
+    });
     expect(parseTelegramCommand('What should I focus on first today?')).toEqual({
       kind: 'chat',
       prompt: 'What should I focus on first today?',

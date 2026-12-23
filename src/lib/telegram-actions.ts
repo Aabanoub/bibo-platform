@@ -4,16 +4,57 @@ import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { fetchDashboardSummary } from '@/lib/dashboard-stats';
 import { computeExamSurvivalState } from '@/lib/exam-survival';
 import { calculateTaskScore } from '@/lib/task-utils';
+import { calculateDopamineEconomy } from '@/lib/dopamine-economy';
+import { getWeeklyReviewWindow } from '@/lib/review-stats';
+import { parseBrainDump } from '@/lib/brain-dump';
+import { executeAgentTool } from '@/lib/agent-tools';
+import {
+  analyzeImageWithGeminiVision,
+  transcribeAudioWithGroq,
+  type VisionAnalysisMode,
+} from '@/lib/ai-media-server';
 import {
   formatChiefOfStaffBriefing,
   parseTelegramCommand,
 } from '@/lib/telegram-chief';
 
+export interface TelegramInlineButton {
+  text: string;
+  callback_data: string;
+}
+
+export interface TelegramReplyMarkup {
+  inline_keyboard: TelegramInlineButton[][];
+}
+
+export interface TelegramRichResponse {
+  text: string;
+  replyMarkup?: TelegramReplyMarkup;
+}
+
+const DEFAULT_HOME_KEYBOARD: TelegramReplyMarkup = {
+  inline_keyboard: [
+    [
+      { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
+      { text: '🔥 Habits', callback_data: 'cmd:/habits' },
+      { text: '💰 Balance', callback_data: 'cmd:/balance' },
+    ],
+    [
+      { text: '🧪 XP & Budget', callback_data: 'cmd:/dopamine' },
+      { text: '🚨 Exams', callback_data: 'cmd:/exams' },
+      { text: '📅 Plan', callback_data: 'cmd:/plan' },
+    ],
+  ],
+};
+
+/** Strips Telegram Markdown special characters so dynamic user strings never break formatting. */
+function cleanMd(raw: string): string {
+  return String(raw || '').replace(/[*_`[\]]/g, '');
+}
+
 /**
  * Resolves the target Telegram chat ID from environment variables
  * (`TELEGRAM_DEFAULT_CHAT_ID` or the first entry in `TELEGRAM_ALLOWED_CHAT_IDS`).
- *
- * @returns Chat ID string or `null` when none is configured.
  */
 export function getConfiguredTelegramChatId(): string | null {
   const direct = process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim();
@@ -30,9 +71,6 @@ export function getConfiguredTelegramChatId(): string | null {
 /**
  * Checks whether an incoming Telegram `chatId` is permitted when
  * `TELEGRAM_ALLOWED_CHAT_IDS` is configured.
- *
- * @param chatId - Incoming Telegram chat identifier.
- * @returns `true` if unrestricted or explicitly present in `TELEGRAM_ALLOWED_CHAT_IDS`.
  */
 export function isTelegramChatAllowed(chatId: string | number): boolean {
   const allowlist = process.env.TELEGRAM_ALLOWED_CHAT_IDS?.trim();
@@ -45,17 +83,14 @@ export function isTelegramChatAllowed(chatId: string | number): boolean {
 }
 
 /**
- * Sends a Markdown-formatted message via the Telegram Bot API.
- *
- * @param token - Telegram Bot token.
- * @param chatId - Target Telegram chat ID.
- * @param text - Message content formatted with Telegram Markdown.
- * @returns `true` when Telegram accepted the delivery request.
+ * Sends a Markdown-formatted message (with optional Inline Keyboard buttons) via
+ * the Telegram Bot API.
  */
 export async function sendTelegramMarkdown(
   token: string,
   chatId: number | string,
-  text: string
+  text: string,
+  replyMarkup?: TelegramReplyMarkup
 ): Promise<boolean> {
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -65,6 +100,7 @@ export async function sendTelegramMarkdown(
         chat_id: chatId,
         text,
         parse_mode: 'Markdown',
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     });
     return res.ok;
@@ -74,12 +110,54 @@ export async function sendTelegramMarkdown(
   }
 }
 
+/** Acknowledges a Telegram inline button tap so the client spinner clears immediately. */
+export async function answerTelegramCallbackQuery(
+  token: string,
+  callbackQueryId: string,
+  text?: string
+): Promise<void> {
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        callback_query_id: callbackQueryId,
+        ...(text ? { text: text.slice(0, 180) } : {}),
+      }),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+/** Downloads a Telegram-hosted file (voice note or photo) via Bot API `getFile`. */
+async function downloadTelegramFile(
+  token: string,
+  fileId: string
+): Promise<{ buffer: Buffer; filePath: string }> {
+  const metaRes = await fetch(
+    `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Telegram getFile failed (${metaRes.status})`);
+  }
+  const metaJson = await metaRes.json();
+  const filePath = metaJson?.result?.file_path;
+  if (!filePath) {
+    throw new Error('Telegram file_path missing from getFile response.');
+  }
+
+  const dlRes = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
+  if (!dlRes.ok) {
+    throw new Error(`Telegram file download failed (${dlRes.status})`);
+  }
+  const arrayBuf = await dlRes.arrayBuffer();
+  return { buffer: Buffer.from(arrayBuf), filePath };
+}
+
 /**
  * Resolves the platform owner's Supabase `user_id` for personal single-user
  * Telegram webhook automations.
- *
- * @param supabase - Admin Supabase client.
- * @returns Resolved UUID or `null` if no profile exists.
  */
 export async function resolveTelegramOwnerUserId(
   supabase: SupabaseClient
@@ -97,14 +175,7 @@ export async function resolveTelegramOwnerUserId(
   return data?.id || null;
 }
 
-/**
- * Loads open tasks ordered identically to the Smart Priority list so numbered
- * Telegram replies (`done 1`, `done 2`) map deterministically to `/tasks` / `/status`.
- *
- * @param supabase - Privileged or session Supabase client.
- * @param userId - Owner user UUID.
- * @returns Ordered open task records and active folders.
- */
+/** Loads open tasks ordered identically to the Smart Priority list. */
 async function loadPrioritizedOpenTasks(
   supabase: SupabaseClient,
   userId: string
@@ -112,12 +183,16 @@ async function loadPrioritizedOpenTasks(
   const [{ data: tasks }, { data: folders }] = await Promise.all([
     supabase
       .from('tasks')
-      .select('id, user_id, folder_id, title, description, priority, status, due_date, reminder_at, reminder_sent, difficulty, estimated_duration, completed_at, created_at, updated_at')
+      .select(
+        'id, user_id, folder_id, title, description, priority, status, due_date, reminder_at, reminder_sent, difficulty, estimated_duration, completed_at, created_at, updated_at'
+      )
       .eq('user_id', userId)
       .neq('status', 'done'),
     supabase
       .from('task_folders')
-      .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
+      .select(
+        'id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at'
+      )
       .eq('user_id', userId)
       .eq('is_archived', false),
   ]);
@@ -135,14 +210,7 @@ async function loadPrioritizedOpenTasks(
 }
 
 /**
- * Builds the live Morning or Evening Chief of Staff digest for a given user
- * by combining `fetchDashboardSummary`, prioritized open tasks, and Exam Survival status.
- *
- * @param supabase - Authenticated Supabase client.
- * @param userId - Target user UUID.
- * @param mode - `'morning'` or `'evening'` framing.
- * @param userName - Optional display name override.
- * @returns Formatted Telegram Markdown string.
+ * Builds the live Morning or Evening Chief of Staff digest for a given user.
  */
 export async function buildLiveChiefOfStaffBriefing(
   supabase: SupabaseClient,
@@ -178,16 +246,93 @@ export async function buildLiveChiefOfStaffBriefing(
   });
 }
 
+/** Inserts parsed brain-dump items directly into Supabase and formats summary + undo buttons. */
+async function executeTelegramBrainDump(
+  supabase: SupabaseClient,
+  userId: string,
+  text: string
+): Promise<TelegramRichResponse> {
+  const { data: foldersData } = await supabase
+    .from('task_folders')
+    .select('id, name')
+    .eq('user_id', userId)
+    .eq('is_archived', false);
+
+  const parsed = parseBrainDump(text, (foldersData as Array<{ id: string; name: string }>) || []);
+  if (parsed.items.length === 0) {
+    return {
+      text: '⚠️ Could not detect tasks, expenses, or notes in that brain dump. Try: `spent 45 coffee, remind me to revise Ch.4 tomorrow, save note formula X`',
+    };
+  }
+
+  const lines: string[] = [];
+  const undoButtons: TelegramInlineButton[] = [];
+
+  for (const item of parsed.items.slice(0, 8)) {
+    if (item.target === 'task') {
+      const { data } = await supabase
+        .from('tasks')
+        .insert({
+          user_id: userId,
+          title: item.title,
+          priority: item.priority,
+          status: 'todo',
+          due_date: item.dueDate,
+          folder_id: item.folderId,
+        })
+        .select('id')
+        .single();
+      if (data?.id) {
+        lines.push(`🎯 *Task:* ${cleanMd(item.title)}${item.dueDate ? ` (${item.dueDate})` : ''}`);
+        undoButtons.push({ text: '🗑 Undo Task', callback_data: `undo:tasks:${data.id}` });
+      }
+    } else if (item.target === 'finance') {
+      const { data } = await supabase
+        .from('transactions')
+        .insert({
+          user_id: userId,
+          amount: item.amount,
+          type: item.txType,
+          category: item.category,
+          description: item.description,
+          date: item.date,
+        })
+        .select('id')
+        .single();
+      if (data?.id) {
+        const sign = item.txType === 'income' ? '+' : '-';
+        lines.push(`💰 *Finance:* ${sign}$${item.amount.toFixed(2)} (${cleanMd(item.category)})`);
+        undoButtons.push({ text: '🗑 Undo Tx', callback_data: `undo:transactions:${data.id}` });
+      }
+    } else if (item.target === 'note') {
+      const { data } = await supabase
+        .from('notes')
+        .insert({
+          user_id: userId,
+          title: item.title,
+          content: item.content,
+          tags: ['telegram', 'brain-dump'],
+        })
+        .select('id')
+        .single();
+      if (data?.id) {
+        lines.push(`📝 *Note:* ${cleanMd(item.title)}`);
+        undoButtons.push({ text: '🗑 Undo Note', callback_data: `undo:notes:${data.id}` });
+      }
+    }
+  }
+
+  return {
+    text: `⚡ *Routed ${lines.length} item${lines.length === 1 ? '' : 's'} into Evolve:*\n\n${lines.join('\n')}`,
+    replyMarkup:
+      undoButtons.length > 0 ? { inline_keyboard: [undoButtons.slice(0, 3)] } : undefined,
+  };
+}
+
 /**
- * Executes a deterministic fast-path Telegram command against the user's Supabase
- * database (`spent`, `earned`, `done`, `add`, `/status`, `/tasks`, `/balance`, `/briefing`).
- * Returns `null` when the message should be escalated to the LLM chat endpoint.
- *
- * @param supabase - Privileged Supabase admin client.
- * @param userId - Target owner user UUID.
- * @param rawText - Incoming Telegram text message.
- * @param senderName - Display name fallback.
- * @returns Markdown reply string if handled deterministically, or `null` for AI chat.
+ * Executes a deterministic fast-path Telegram command across ALL Evolve modules
+ * (`tasks`, `habits`, `finance`, `notes`, `exams`, `dopamine`, `planner`, `reminders`).
+ * Returns `null` when the message should be escalated to the full AI Assistant.
  */
 export async function handleFastTelegramCommand(
   supabase: SupabaseClient,
@@ -195,49 +340,345 @@ export async function handleFastTelegramCommand(
   rawText: string,
   senderName: string,
   chatId?: string | number
-): Promise<string | null> {
+): Promise<TelegramRichResponse | null> {
   const cmd = parseTelegramCommand(rawText);
 
   if (cmd.kind === 'start' || cmd.kind === 'help') {
-    return [
-      `👋 *Evolve Chief of Staff* (${senderName})`,
-      ...(chatId !== undefined ? [`🆔 *Your Chat ID:* \`${chatId}\``] : []),
-      '',
-      '*Instant 2-Way Commands:*',
-      '• `/status` or `status` — Live balance, habits, exam countdown & top tasks',
-      '• `/tasks` — Numbered priority task list',
-      '• `/balance` — Net balance, income, today & monthly spend',
-      '• `/briefing` — Full Morning/Evening executive digest',
-      '• `spent 45 food` or `earned 500 freelance` — Log a transaction',
-      '• `done 1` or `done Task Name` — Complete an open task',
-      '• `add Study chapter 4` — Add a new task',
-      '',
-      'Or ask any open question and I will reply with full context!',
-    ].join('\n');
+    return {
+      text: [
+        `👋 *Evolve Life OS — ${cleanMd(senderName)}*`,
+        ...(chatId !== undefined ? [`🆔 *Your Chat ID:* \`${chatId}\``] : []),
+        '',
+        '*All Modules Connected:*',
+        '• `/status` or `/briefing` — Executive dashboard overview',
+        '• `/tasks` · `add <title>` · `done 1` — Tasks + tap buttons',
+        '• `/habits` · `habit <name>` — Track & tap daily habits',
+        '• `/balance` · `spent 45 food` · `earned 500` — Finance',
+        '• `/exams` — Exam Survival countdowns & critical lessons',
+        '• `/dopamine` — 7-day XP, tier & guilt-free treat budget',
+        '• `/plan` — Today AI study blocks',
+        '• `/notes [search]` · `note <text>` — Second Brain notes',
+        '• `/dump <text>` — Route Task + Expense + Note at once',
+        '• `remind 30m <text>` — Schedule WebPush & in-app alert',
+        '• 🎤 *Voice Note* or 📸 *Receipt / Page / Syllabus Photo*!',
+      ].join('\n'),
+      replyMarkup: DEFAULT_HOME_KEYBOARD,
+    };
   }
 
   if (cmd.kind === 'balance') {
     const s = await fetchDashboardSummary(supabase, userId);
     const sign = s.netBalance >= 0 ? '' : '-';
-    return [
-      '💰 *Financial Snapshot*',
-      `• Net Balance: *${sign}$${Math.abs(s.netBalance).toFixed(2)}*`,
-      `• Spent Today: *$${s.todaySpending.toFixed(2)}*`,
-      `• Spent This Month: *$${s.monthlySpending.toFixed(2)}*`,
-      `• Total Income: *$${s.totalIncome.toFixed(2)}*`,
-    ].join('\n');
+    return {
+      text: [
+        '💰 *Financial Snapshot*',
+        `• Net Balance: *${sign}$${Math.abs(s.netBalance).toFixed(2)}*`,
+        `• Spent Today: *$${s.todaySpending.toFixed(2)}*`,
+        `• Spent This Month: *$${s.monthlySpending.toFixed(2)}*`,
+        `• Total Income: *$${s.totalIncome.toFixed(2)}*`,
+        '',
+        '_Tip: Send a photo of any receipt or type_ `spent 45 food`.',
+      ].join('\n'),
+      replyMarkup: {
+        inline_keyboard: [[{ text: '🧪 XP Treat Budget', callback_data: 'cmd:/dopamine' }, { text: '📊 Status', callback_data: 'cmd:/status' }]],
+      },
+    };
   }
 
   if (cmd.kind === 'tasks') {
     const { openTasks } = await loadPrioritizedOpenTasks(supabase, userId);
     if (openTasks.length === 0) {
-      return '🎉 Zero open tasks right now! Reply `add <title>` to capture a new one.';
+      return {
+        text: '🎉 Zero open tasks right now! Reply `add <title>` to capture a new one.',
+        replyMarkup: DEFAULT_HOME_KEYBOARD,
+      };
     }
-    const list = openTasks
-      .slice(0, 8)
-      .map((t, i) => `${i + 1}. ${t.title.replace(/[*_`[\]]/g, '')} _(${t.priority})_`)
+    const top = openTasks.slice(0, 6);
+    const list = top
+      .map((t, i) => `${i + 1}. ${cleanMd(t.title)} _(${t.priority})_`)
       .join('\n');
-    return `🎯 *Top Open Tasks:*\n\n${list}\n\n_Reply_ \`done 1\` _to check one off._`;
+    const actionRow: TelegramInlineButton[] = top.slice(0, 4).map((t, i) => ({
+      text: `✅ #${i + 1}`,
+      callback_data: `done_id:${t.id}`,
+    }));
+    return {
+      text: `🎯 *Top Open Tasks (${openTasks.length} total):*\n\n${list}\n\n_Tap a button below or reply_ \`done 1\`.`,
+      replyMarkup: {
+        inline_keyboard: [
+          actionRow,
+          [{ text: '📅 Today Plan', callback_data: 'cmd:/plan' }, { text: '🚨 Exams', callback_data: 'cmd:/exams' }],
+        ],
+      },
+    };
+  }
+
+  if (cmd.kind === 'habits') {
+    const todayStr = getDateStrInTimeZone('Africa/Cairo');
+    const [{ data: habits }, { data: todayLogs }] = await Promise.all([
+      supabase
+        .from('habits')
+        .select('id, name, icon')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('habit_logs')
+        .select('habit_id')
+        .eq('user_id', userId)
+        .eq('completed_at', todayStr),
+    ]);
+
+    const allHabits = (habits as Array<{ id: string; name: string; icon?: string | null }>) || [];
+    if (allHabits.length === 0) {
+      return {
+        text: '🌱 No habits yet. Reply `habit Drink Water` to start and log your first habit!',
+        replyMarkup: DEFAULT_HOME_KEYBOARD,
+      };
+    }
+
+    const doneSet = new Set(((todayLogs as Array<{ habit_id: string }>) || []).map((l) => l.habit_id));
+    const lines = allHabits.map((h) => {
+      const done = doneSet.has(h.id);
+      return `${done ? '✅' : '⬜'} ${h.icon || '🎯'} ${cleanMd(h.name)}`;
+    });
+
+    const toggleButtons: TelegramInlineButton[][] = [];
+    const pending = allHabits.filter((h) => !doneSet.has(h.id)).slice(0, 6);
+    for (let i = 0; i < pending.length; i += 2) {
+      toggleButtons.push(
+        pending.slice(i, i + 2).map((h) => ({
+          text: `✅ ${h.name.slice(0, 18)}`,
+          callback_data: `habit_id:${h.id}`,
+        }))
+      );
+    }
+    toggleButtons.push([{ text: '📊 Status', callback_data: 'cmd:/status' }]);
+
+    return {
+      text: `🔥 *Habits Today (${doneSet.size}/${allHabits.length}):*\n\n${lines.join('\n')}`,
+      replyMarkup: { inline_keyboard: toggleButtons },
+    };
+  }
+
+  if (cmd.kind === 'exams') {
+    const { openTasks, folders } = await loadPrioritizedOpenTasks(supabase, userId);
+    const survival = computeExamSurvivalState({ folders, tasks: openTasks });
+    if (survival.urgentExams.length === 0) {
+      return {
+        text: '😌 No exams within the next 5 days! All clear on the Exam Survival radar.',
+        replyMarkup: DEFAULT_HOME_KEYBOARD,
+      };
+    }
+
+    const lines = survival.urgentExams.slice(0, 4).map((e) => {
+      const when = e.daysLeft === 0 ? 'TODAY' : e.daysLeft === 1 ? 'TOMORROW' : `${e.daysLeft}d left`;
+      return `• *${cleanMd(e.folder.name)}* (${when}) — ${e.remainingTasks.length} remaining`;
+    });
+
+    if (survival.criticalLessons.length > 0) {
+      lines.push('', '🎯 *Critical Next Lessons:*');
+      survival.criticalLessons.forEach((l, i) => lines.push(`${i + 1}. ${cleanMd(l.title)}`));
+    }
+
+    return {
+      text: `🚨 *Exam Survival Radar:*\n\n${lines.join('\n')}`,
+      replyMarkup: {
+        inline_keyboard: [[{ text: '🎯 Open Tasks', callback_data: 'cmd:/tasks' }, { text: '📅 Today Plan', callback_data: 'cmd:/plan' }]],
+      },
+    };
+  }
+
+  if (cmd.kind === 'dopamine') {
+    const win = getWeeklyReviewWindow();
+    const [{ data: tasks }, { data: schedule }, { data: logs }, { data: txs }] = await Promise.all([
+      supabase
+        .from('tasks')
+        .select('status, priority, completed_at, updated_at')
+        .eq('user_id', userId)
+        .eq('status', 'done')
+        .gte('updated_at', win.weekStartIso),
+      supabase
+        .from('daily_schedule_items')
+        .select('is_completed, session_type, date, actual_duration_minutes, duration_minutes')
+        .eq('user_id', userId)
+        .eq('is_completed', true)
+        .gte('date', win.startDateStr)
+        .lte('date', win.endDateStr),
+      supabase
+        .from('habit_logs')
+        .select('completed_at')
+        .eq('user_id', userId)
+        .gte('completed_at', win.startDateStr)
+        .lte('completed_at', win.endDateStr),
+      supabase
+        .from('transactions')
+        .select('type, category, amount, date')
+        .eq('user_id', userId)
+        .gte('date', win.startDateStr)
+        .lte('date', win.endDateStr),
+    ]);
+
+    const summary = calculateDopamineEconomy({
+      tasks: (tasks as any[]) || [],
+      scheduleItems: (schedule as any[]) || [],
+      habitLogs: (logs as any[]) || [],
+      transactions: (txs as any[]) || [],
+    });
+
+    return {
+      text: [
+        `🧪 *Dopamine Economy (7-Day Score)*`,
+        `🏆 *Tier:* ${summary.tier.name} (*${summary.totalXp} XP*)`,
+        `🎁 *Remaining Fun Budget:* *$${summary.remainingFunAmount.toFixed(2)}* _(Earned $${summary.unlockedAmount.toFixed(2)} − Spent $${summary.spentFunAmount.toFixed(2)})_`,
+        '',
+        `• Tasks Done: ${summary.tasksCompletedCount} (+${summary.tasksXp} XP)`,
+        `• Deep Focus: ${summary.focusMinutes}m (+${summary.focusXp} XP)`,
+        `• Habits Kept: ${summary.habitCheckinsCount} (+${summary.habitsXp} XP)`,
+      ].join('\n'),
+      replyMarkup: DEFAULT_HOME_KEYBOARD,
+    };
+  }
+
+  if (cmd.kind === 'plan') {
+    const todayStr = getDateStrInTimeZone('Africa/Cairo');
+    if (cmd.generate) {
+      const { toolResult } = await executeAgentTool(
+        supabase,
+        userId,
+        senderName,
+        'generate_daily_plan',
+        { date: todayStr }
+      );
+      if (!toolResult?.success) {
+        return { text: `⚠️ ${toolResult?.message || 'Could not generate today plan.'}` };
+      }
+    }
+
+    const { data: blocks } = await supabase
+      .from('daily_schedule_items')
+      .select('start_time, end_time, title, session_type, is_completed')
+      .eq('user_id', userId)
+      .eq('date', todayStr)
+      .order('start_time', { ascending: true });
+
+    const list = (blocks as any[]) || [];
+    if (list.length === 0) {
+      return {
+        text: `📅 *No study blocks planned yet for ${todayStr}.*`,
+        replyMarkup: {
+          inline_keyboard: [[{ text: '⚡ Auto-Generate Today Plan', callback_data: 'gen_plan' }]],
+        },
+      };
+    }
+
+    const lines = list.slice(0, 10).map((b) => {
+      const icon = b.is_completed ? '✅' : b.session_type === 'break' ? '☕' : '📘';
+      return `${icon} \`${b.start_time}-${b.end_time}\` ${cleanMd(b.title)}`;
+    });
+
+    return {
+      text: `📅 *Schedule for ${todayStr}:*\n\n${lines.join('\n')}`,
+      replyMarkup: {
+        inline_keyboard: [
+          [
+            { text: '⚡ Re-Plan Day', callback_data: 'gen_plan' },
+            { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
+          ],
+        ],
+      },
+    };
+  }
+
+  if (cmd.kind === 'notes_list') {
+    let query = supabase
+      .from('notes')
+      .select('id, title, content, updated_at')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false })
+      .limit(6);
+
+    if (cmd.query) {
+      query = supabase
+        .from('notes')
+        .select('id, title, content, updated_at')
+        .eq('user_id', userId)
+        .or(`title.ilike.%${cmd.query}%,content.ilike.%${cmd.query}%`)
+        .order('updated_at', { ascending: false })
+        .limit(5);
+    }
+
+    const { data: notes } = await query;
+    const rows = (notes as Array<{ id: string; title: string; content?: string }>) || [];
+    if (rows.length === 0) {
+      return {
+        text: cmd.query
+          ? `🔍 No notes found matching "${cleanMd(cmd.query)}".`
+          : '📝 No notes saved yet. Reply `note <text>` to create one!',
+      };
+    }
+
+    const lines = rows.map(
+      (n) => `• *${cleanMd(n.title)}* — _${cleanMd((n.content || '').slice(0, 70)).replace(/\n/g, ' ')}_`
+    );
+    return {
+      text: `📝 *${cmd.query ? `Notes matching "${cleanMd(cmd.query)}"` : 'Recent Notes'}:*\n\n${lines.join('\n')}`,
+      replyMarkup: DEFAULT_HOME_KEYBOARD,
+    };
+  }
+
+  if (cmd.kind === 'save_note') {
+    const { data, error } = await supabase
+      .from('notes')
+      .insert({
+        user_id: userId,
+        title: cmd.title,
+        content: cmd.content,
+        tags: ['telegram'],
+      })
+      .select('id')
+      .single();
+    if (error) return { text: `⚠️ Could not save note: ${error.message}` };
+    return {
+      text: `📝 *Saved Note:* ${cleanMd(cmd.title)}\n_${cleanMd(cmd.content.slice(0, 140))}_`,
+      replyMarkup: data?.id
+        ? { inline_keyboard: [[{ text: '🗑 Undo Note', callback_data: `undo:notes:${data.id}` }]] }
+        : undefined,
+    };
+  }
+
+  if (cmd.kind === 'check_habit') {
+    const { toolResult } = await executeAgentTool(supabase, userId, senderName, 'complete_habit', {
+      habit_name: cmd.habitName,
+    });
+    if (!toolResult?.success) {
+      return { text: `⚠️ ${toolResult?.error || 'Could not log habit.'}` };
+    }
+    return {
+      text: `✅ *${cleanMd(toolResult.message || `Logged ${cmd.habitName}`)}*`,
+      replyMarkup: { inline_keyboard: [[{ text: '🔥 View Habits', callback_data: 'cmd:/habits' }]] },
+    };
+  }
+
+  if (cmd.kind === 'brain_dump') {
+    return executeTelegramBrainDump(supabase, userId, cmd.text);
+  }
+
+  if (cmd.kind === 'remind') {
+    const fireAt = new Date(Date.now() + cmd.delayMinutes * 60_000).toISOString();
+    const key = `tg_reminder_${userId}_${Date.now()}`;
+    const { error } = await supabase.from('scheduled_notifications').insert({
+      user_id: userId,
+      idempotency_key: key,
+      title: `⏰ Reminder: ${cmd.message}`,
+      message: `Scheduled via Telegram`,
+      category: 'ai',
+      action_url: '/tasks',
+      scheduled_for: fireAt,
+      status: 'pending',
+    });
+    if (error) return { text: `⚠️ Could not schedule reminder: ${error.message}` };
+    return {
+      text: `⏰ *Reminder Set!* In ${cmd.delayMinutes} minute(s) I'll alert you:\n_${cleanMd(cmd.message)}_`,
+    };
   }
 
   if (cmd.kind === 'status' || cmd.kind === 'briefing') {
@@ -254,43 +695,76 @@ export async function handleFastTelegramCommand(
         : hourCairo >= 16
         ? 'evening'
         : 'morning';
-    return buildLiveChiefOfStaffBriefing(supabase, userId, mode, senderName);
+    const text = await buildLiveChiefOfStaffBriefing(supabase, userId, mode, senderName);
+    return { text, replyMarkup: DEFAULT_HOME_KEYBOARD };
   }
 
   if (cmd.kind === 'log_transaction') {
     const dateStr = getDateStrInTimeZone('Africa/Cairo');
-    const { error } = await supabase.from('transactions').insert({
-      user_id: userId,
-      amount: cmd.amount,
-      type: cmd.txType,
-      category: cmd.category,
-      description: cmd.description,
-      date: dateStr,
-    });
+    const { data, error } = await supabase
+      .from('transactions')
+      .insert({
+        user_id: userId,
+        amount: cmd.amount,
+        type: cmd.txType,
+        category: cmd.category,
+        description: cmd.description,
+        date: dateStr,
+      })
+      .select('id')
+      .single();
     if (error) {
-      return `⚠️ Could not log transaction: ${error.message}`;
+      return { text: `⚠️ Could not log transaction: ${error.message}` };
     }
     const verb = cmd.txType === 'income' ? 'Logged Income' : 'Logged Expense';
-    return `✅ *${verb}:* $${cmd.amount.toFixed(2)} under *${cmd.category}*\n_${cmd.description}_ (${dateStr})`;
+    return {
+      text: `✅ *${verb}:* $${cmd.amount.toFixed(2)} under *${cmd.category}*\n_${cleanMd(cmd.description)}_ (${dateStr})`,
+      replyMarkup: data?.id
+        ? {
+            inline_keyboard: [
+              [
+                { text: '🗑 Undo', callback_data: `undo:transactions:${data.id}` },
+                { text: '💰 Balance', callback_data: 'cmd:/balance' },
+              ],
+            ],
+          }
+        : undefined,
+    };
   }
 
   if (cmd.kind === 'add_task') {
-    const { error } = await supabase.from('tasks').insert({
-      user_id: userId,
-      title: cmd.title,
-      priority: 'medium',
-      status: 'todo',
-    });
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert({
+        user_id: userId,
+        title: cmd.title,
+        priority: 'medium',
+        status: 'todo',
+      })
+      .select('id')
+      .single();
     if (error) {
-      return `⚠️ Could not add task: ${error.message}`;
+      return { text: `⚠️ Could not add task: ${error.message}` };
     }
-    return `✅ *Added task:* ${cmd.title.replace(/[*_`[\]]/g, '')}`;
+    return {
+      text: `✅ *Added task:* ${cleanMd(cmd.title)}`,
+      replyMarkup: data?.id
+        ? {
+            inline_keyboard: [
+              [
+                { text: '🗑 Undo', callback_data: `undo:tasks:${data.id}` },
+                { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
+              ],
+            ],
+          }
+        : undefined,
+    };
   }
 
   if (cmd.kind === 'complete_task') {
     const { openTasks } = await loadPrioritizedOpenTasks(supabase, userId);
     if (openTasks.length === 0) {
-      return '✅ You already have no open tasks left!';
+      return { text: '✅ You already have no open tasks left!' };
     }
 
     let target: Task | undefined;
@@ -302,7 +776,9 @@ export async function handleFastTelegramCommand(
     }
 
     if (!target) {
-      return `⚠️ Could not find open task matching "${cmd.selector}". Send \`/tasks\` to see numbered items.`;
+      return {
+        text: `⚠️ Could not find open task matching "${cleanMd(cmd.selector)}". Send \`/tasks\` to see numbered items.`,
+      };
     }
 
     const nowIso = new Date().toISOString();
@@ -313,10 +789,306 @@ export async function handleFastTelegramCommand(
       .eq('user_id', userId);
 
     if (error) {
-      return `⚠️ Could not complete task: ${error.message}`;
+      return { text: `⚠️ Could not complete task: ${error.message}` };
     }
-    return `✅ *Completed:* ${target.title.replace(/[*_`[\]]/g, '')}`;
+    return {
+      text: `✅ *Completed:* ${cleanMd(target.title)}`,
+      replyMarkup: { inline_keyboard: [[{ text: '🎯 Remaining Tasks', callback_data: 'cmd:/tasks' }]] },
+    };
   }
 
   return null;
+}
+
+/** Handles interactive inline keyboard button taps (`callback_query`) in Telegram. */
+export async function handleTelegramCallbackQuery(
+  token: string,
+  supabase: SupabaseClient,
+  userId: string,
+  callbackQuery: any,
+  senderName: string
+): Promise<void> {
+  const cbId = String(callbackQuery.id || '');
+  const data = String(callbackQuery.data || '');
+  const chatId = callbackQuery.message?.chat?.id;
+  if (!chatId || !data) {
+    if (cbId) await answerTelegramCallbackQuery(token, cbId);
+    return;
+  }
+
+  if (data.startsWith('cmd:')) {
+    const commandText = data.slice(4);
+    await answerTelegramCallbackQuery(token, cbId);
+    const resp = await handleFastTelegramCommand(supabase, userId, commandText, senderName, chatId);
+    if (resp) {
+      await sendTelegramMarkdown(token, chatId, resp.text, resp.replyMarkup);
+    }
+    return;
+  }
+
+  if (data.startsWith('done_id:')) {
+    const taskId = data.slice(8);
+    const nowIso = new Date().toISOString();
+    const { data: taskRow } = await supabase
+      .from('tasks')
+      .update({ status: 'done', completed_at: nowIso, updated_at: nowIso })
+      .eq('id', taskId)
+      .eq('user_id', userId)
+      .select('title')
+      .maybeSingle();
+
+    await answerTelegramCallbackQuery(
+      token,
+      cbId,
+      taskRow ? `Completed: ${taskRow.title}` : 'Task updated'
+    );
+    const nextTasks = await handleFastTelegramCommand(supabase, userId, '/tasks', senderName, chatId);
+    if (nextTasks) {
+      await sendTelegramMarkdown(
+        token,
+        chatId,
+        `✅ *Completed:* ${cleanMd(taskRow?.title || 'Task')}\n\n${nextTasks.text}`,
+        nextTasks.replyMarkup
+      );
+    }
+    return;
+  }
+
+  if (data.startsWith('habit_id:')) {
+    const habitId = data.slice(9);
+    const todayStr = getDateStrInTimeZone('Africa/Cairo');
+    const { error } = await supabase.from('habit_logs').insert({
+      habit_id: habitId,
+      user_id: userId,
+      completed_at: todayStr,
+    });
+    await answerTelegramCallbackQuery(token, cbId, error ? 'Already logged' : 'Habit checked!');
+    const habitsResp = await handleFastTelegramCommand(supabase, userId, '/habits', senderName, chatId);
+    if (habitsResp) {
+      await sendTelegramMarkdown(token, chatId, habitsResp.text, habitsResp.replyMarkup);
+    }
+    return;
+  }
+
+  if (data === 'gen_plan') {
+    await answerTelegramCallbackQuery(token, cbId, 'Generating AI study plan...');
+    const planResp = await handleFastTelegramCommand(supabase, userId, '/genplan', senderName, chatId);
+    if (planResp) {
+      await sendTelegramMarkdown(token, chatId, planResp.text, planResp.replyMarkup);
+    }
+    return;
+  }
+
+  if (data.startsWith('undo:')) {
+    const [, table, recordId] = data.split(':');
+    const allowed = new Set(['tasks', 'transactions', 'notes']);
+    if (allowed.has(table) && recordId) {
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .eq('id', recordId)
+        .eq('user_id', userId);
+      await answerTelegramCallbackQuery(token, cbId, error ? 'Undo failed' : 'Undone & deleted!');
+      if (!error) {
+        await sendTelegramMarkdown(token, chatId, `🗑 *Undone:* Removed ${table} entry.`);
+      }
+      return;
+    }
+  }
+
+  await answerTelegramCallbackQuery(token, cbId);
+}
+
+/**
+ * Transcribes an incoming Telegram Voice/Audio note with Groq Whisper, checks for
+ * deterministic fast/multi-intent commands (or falls back to the full AI assistant).
+ */
+export async function handleTelegramVoiceMessage(
+  token: string,
+  supabase: SupabaseClient,
+  userId: string,
+  fileId: string,
+  senderName: string,
+  chatId: string | number
+): Promise<{ handled: boolean; transcript: string }> {
+  const { buffer, filePath } = await downloadTelegramFile(token, fileId);
+  const ext = filePath.split('.').pop() || 'ogg';
+  const blob = new Blob([new Uint8Array(buffer)], {
+    type: ext === 'mp3' ? 'audio/mpeg' : 'audio/ogg',
+  });
+  const transcript = await transcribeAudioWithGroq(blob, `voice.${ext}`);
+
+  if (!transcript) {
+    await sendTelegramMarkdown(token, chatId, '🎤 Could not hear clear speech in that voice note.');
+    return { handled: true, transcript: '' };
+  }
+
+  await sendTelegramMarkdown(token, chatId, `🎤 *Heard:* _"${cleanMd(transcript)}"_`);
+
+  const fastResp = await handleFastTelegramCommand(supabase, userId, transcript, senderName, chatId);
+  if (fastResp) {
+    await sendTelegramMarkdown(token, chatId, fastResp.text, fastResp.replyMarkup);
+    return { handled: true, transcript };
+  }
+
+  // Check if transcript looks like a multi-part brain dump (2+ structured routes)
+  const { data: foldersData } = await supabase
+    .from('task_folders')
+    .select('id, name')
+    .eq('user_id', userId)
+    .eq('is_archived', false);
+  const brainDump = parseBrainDump(
+    transcript,
+    (foldersData as Array<{ id: string; name: string }>) || []
+  );
+  if (brainDump.items.length >= 2) {
+    const bdResp = await executeTelegramBrainDump(supabase, userId, transcript);
+    await sendTelegramMarkdown(token, chatId, bdResp.text, bdResp.replyMarkup);
+    return { handled: true, transcript };
+  }
+
+  return { handled: false, transcript };
+}
+
+/**
+ * Analyzes an incoming Telegram photo (receipt by default, or study note/syllabus
+ * when captioned with `note`/`page`/`scan` or `syllabus`) via Gemini Vision and
+ * saves the structured result directly to Supabase with a 1-tap Undo button.
+ */
+export async function handleTelegramPhotoMessage(
+  token: string,
+  supabase: SupabaseClient,
+  userId: string,
+  fileId: string,
+  caption: string,
+  chatId: string | number
+): Promise<void> {
+  const lowerCap = caption.toLowerCase();
+  const mode: VisionAnalysisMode = /\b(syllabus|course|lessons|curriculum)\b/.test(lowerCap)
+    ? 'syllabus'
+    : /\b(note|notes|doc|document|page|whiteboard|summary|scan)\b/.test(lowerCap)
+    ? 'document'
+    : 'receipt';
+
+  const { buffer, filePath } = await downloadTelegramFile(token, fileId);
+  const ext = (filePath.split('.').pop() || 'jpg').toLowerCase();
+  const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  const data = await analyzeImageWithGeminiVision(buffer.toString('base64'), mimeType, mode);
+
+  if (mode === 'receipt') {
+    const amount = Math.abs(Number(data?.amount) || 0);
+    if (amount <= 0) {
+      await sendTelegramMarkdown(
+        token,
+        chatId,
+        '📸 Could not detect a valid total amount on that receipt. Try adding a clear photo or caption `note` to save it as a note!'
+      );
+      return;
+    }
+    const todayStr = getDateStrInTimeZone('Africa/Cairo');
+    const safeDate =
+      typeof data?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)
+        ? data.date
+        : todayStr;
+    const vendorDesc = [data?.vendor, data?.description].filter(Boolean).join(' — ') || 'Receipt';
+    const category = typeof data?.category === 'string' ? data.category : 'Other';
+
+    const { data: inserted } = await supabase
+      .from('transactions')
+      .insert({
+        user_id: userId,
+        amount,
+        type: 'expense',
+        category,
+        description: vendorDesc.slice(0, 120),
+        date: safeDate,
+      })
+      .select('id')
+      .single();
+
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      `🧾 *Receipt Scanned & Logged!*\n• *Amount:* -$${amount.toFixed(2)}\n• *Category:* ${cleanMd(category)}\n• *Details:* ${cleanMd(vendorDesc)}\n• *Date:* ${safeDate}`,
+      inserted?.id
+        ? {
+            inline_keyboard: [
+              [
+                { text: '🗑 Undo Receipt', callback_data: `undo:transactions:${inserted.id}` },
+                { text: '💰 Balance', callback_data: 'cmd:/balance' },
+              ],
+            ],
+          }
+        : undefined
+    );
+    return;
+  }
+
+  if (mode === 'document') {
+    const title = String(data?.title || 'Scanned Telegram Note').slice(0, 100);
+    const content = [data?.summary, data?.markdown_content].filter(Boolean).join('\n\n') || 'Scanned image note.';
+    const tags = Array.isArray(data?.tags) ? data.tags.slice(0, 5) : ['telegram-scan'];
+
+    const { data: inserted } = await supabase
+      .from('notes')
+      .insert({
+        user_id: userId,
+        title,
+        content,
+        tags,
+      })
+      .select('id')
+      .single();
+
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      `📄 *Document Scanned to Notes!*\n*${cleanMd(title)}*\n\n_${cleanMd(String(data?.summary || '').slice(0, 220))}_`,
+      inserted?.id
+        ? { inline_keyboard: [[{ text: '🗑 Undo Note', callback_data: `undo:notes:${inserted.id}` }]] }
+        : undefined
+    );
+    return;
+  }
+
+  // Syllabus photo mode
+  const lessons = Array.isArray(data?.lessons) ? data.lessons.slice(0, 25) : [];
+  if (lessons.length === 0) {
+    await sendTelegramMarkdown(token, chatId, '📸 Could not extract structured lessons from that syllabus photo.');
+    return;
+  }
+
+  const folderName = String(data?.folder_name || 'Scanned Course').slice(0, 80);
+  const { data: folderRow } = await supabase
+    .from('task_folders')
+    .insert({
+      user_id: userId,
+      name: folderName,
+      due_date: typeof data?.deadline === 'string' ? data.deadline : null,
+      color: 'purple',
+      icon: 'book',
+    })
+    .select('id')
+    .single();
+
+  if (folderRow?.id) {
+    await supabase.from('tasks').insert(
+      lessons.map((l: any) => ({
+        user_id: userId,
+        folder_id: folderRow.id,
+        title: String(l.title || 'Lesson').slice(0, 180),
+        priority: l.priority || 'medium',
+        difficulty: l.difficulty || 'medium',
+        estimated_duration: Number(l.estimated_duration) || 30,
+        status: 'todo',
+      }))
+    );
+  }
+
+  await sendTelegramMarkdown(
+    token,
+    chatId,
+    `🎓 *Syllabus Imported!*\nCreated folder *${cleanMd(folderName)}* with *${lessons.length} lessons*!`,
+    { inline_keyboard: [[{ text: '🎯 View Tasks', callback_data: 'cmd:/tasks' }]] }
+  );
 }

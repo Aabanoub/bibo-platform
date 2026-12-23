@@ -110,13 +110,15 @@ export default function TelegramChiefCard() {
           <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
               <Sparkles size={13} className="text-sky-400" />
-              <span>Instant Zero-Cost Telegram Commands</span>
+              <span>Telegram Bot Superpowers (Text, Tap Buttons, Voice &amp; Photos)</span>
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-zinc-300">
-              <div><code className="text-sky-300">spent 45 food</code> — Log an expense</div>
-              <div><code className="text-sky-300">done 1</code> — Check off top priority task #1</div>
-              <div><code className="text-sky-300">add Study Ch.3</code> — Create a new task</div>
-              <div><code className="text-sky-300">/status</code> or <code className="text-sky-300">/briefing</code> — Live overview</div>
+              <div><code className="text-sky-300">/tasks</code> · <code className="text-sky-300">/habits</code> — Tap-to-complete menus</div>
+              <div><code className="text-sky-300">/exams</code> · <code className="text-sky-300">/dopamine</code> · <code className="text-sky-300">/plan</code> — Life OS views</div>
+              <div><code className="text-sky-300">spent 45 food</code> · <code className="text-sky-300">habit Water</code> — Instant log</div>
+              <div><code className="text-sky-300">remind 30m ...</code> · <code className="text-sky-300">/dump ...</code> — Alerts &amp; batch</div>
+              <div>🎤 <strong>Voice Note</strong> — Auto-transcribed &amp; executed</div>
+              <div>📸 <strong>Photo</strong> — Auto receipt / <code className="text-sky-300">note</code> / <code className="text-sky-300">syllabus</code> OCR</div>
             </div>
           </div>
 

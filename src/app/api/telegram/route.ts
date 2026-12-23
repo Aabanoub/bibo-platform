@@ -4,6 +4,9 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { fetchUserPlatformData } from '@/lib/user-context';
 import {
   handleFastTelegramCommand,
+  handleTelegramCallbackQuery,
+  handleTelegramPhotoMessage,
+  handleTelegramVoiceMessage,
   isTelegramChatAllowed,
   resolveTelegramOwnerUserId,
   sendTelegramMarkdown,
@@ -32,16 +35,78 @@ function getTrustedInternalOrigin(): string | null {
 }
 
 /**
- * Handles `POST /api/telegram`, the incoming Telegram Bot webhook endpoint.
- *
- * Verifies `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and optional
- * `TELEGRAM_ALLOWED_CHAT_IDS`, executes deterministic 2-way Chief of Staff commands
- * (`spent`, `earned`, `done`, `add`, `/status`, `/tasks`, `/balance`, `/briefing`)
- * directly against Supabase, and forwards open-ended messages to `/api/ai` hydrated
- * with the owner's live platform context.
+ * Forwards an open-ended natural language request (typed or voice transcript)
+ * to the internal `/api/ai` endpoint with full owner `userId` and live platform
+ * context so every database tool (`create_task`, `complete_habit`, etc.) works cleanly.
+ */
+async function forwardToInternalAi(
+  token: string,
+  chatId: number | string,
+  text: string,
+  senderName: string,
+  supabaseAdmin: any,
+  ownerUserId: string | null
+): Promise<boolean> {
+  const trustedOrigin = getTrustedInternalOrigin();
+  const internalSecret = process.env.CRON_SECRET || process.env.TELEGRAM_WEBHOOK_SECRET;
+  if (!trustedOrigin || !internalSecret) {
+    await sendTelegramMarkdown(token, chatId, '⚠️ Internal AI bridge is not configured.');
+    return false;
+  }
+
+  let userContext: any = undefined;
+  if (supabaseAdmin && ownerUserId) {
+    try {
+      userContext = await fetchUserPlatformData(supabaseAdmin, ownerUserId, text);
+    } catch (ctxErr) {
+      console.warn('[/api/telegram] Context load warning:', ctxErr);
+    }
+  }
+
+  const aiRes = await fetch(`${trustedOrigin}/api/ai`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-internal-secret': internalSecret,
+    },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: text }],
+      persona: 'executive-assistant',
+      userName: senderName,
+      userId: ownerUserId || undefined,
+      userContext,
+    }),
+  });
+
+  if (aiRes.ok) {
+    const aiData = await aiRes.json();
+    let replyText = aiData.reply || 'Action processed.';
+    if (aiData.action?.message) {
+      replyText += `\n\n✅ *${aiData.action.message}*`;
+    }
+    await sendTelegramMarkdown(token, chatId, replyText);
+    return true;
+  }
+
+  await sendTelegramMarkdown(
+    token,
+    chatId,
+    '⚠️ Sorry, I could not process your request right now. Please try again in a moment.'
+  );
+  return false;
+}
+
+/**
+ * Handles `POST /api/telegram`, the upgraded 2-way Telegram Chief of Staff webhook.
+ * Supports:
+ * - Interactive inline button taps (`callback_query`)
+ * - Voice messages (`message.voice` / `message.audio`) transcribed via Groq Whisper
+ * - Photo scans (`message.photo`) for receipts, study notes, or syllabi via Gemini Vision
+ * - Fast deterministic commands across Tasks, Habits, Finance, Exams, Dopamine XP, Planner, Notes & Reminders
+ * - Open-ended AI Assistant fallback with full autonomous DB tool execution
  *
  * @param req - Incoming Telegram webhook `NextRequest`.
- * @returns JSON status `{ status: 'ok' | 'ignored' | 'warning' }` or an error response.
+ * @returns JSON status response.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -68,19 +133,6 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const message = body?.message;
-
-    if (!message || typeof message.text !== 'string' || !message.text.trim()) {
-      return NextResponse.json({ status: 'ignored' });
-    }
-
-    const chatId = message.chat.id;
-    if (!isTelegramChatAllowed(chatId)) {
-      return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
-    }
-
-    const text = message.text.trim().slice(0, 4000);
-    const senderName = String(message.from?.first_name || 'User').slice(0, 80);
 
     let supabaseAdmin: any = null;
     let ownerUserId: string | null = null;
@@ -91,72 +143,110 @@ export async function POST(req: NextRequest) {
       console.warn('[/api/telegram] Admin client unavailable:', err);
     }
 
-    // 1. Fast deterministic 2-way Chief of Staff command path (0 AI cost)
+    // 1. Handle Inline Keyboard button taps (callback_query)
+    if (body?.callback_query) {
+      const cb = body.callback_query;
+      const cbChatId = cb.message?.chat?.id;
+      if (cbChatId && !isTelegramChatAllowed(cbChatId)) {
+        return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
+      }
+      if (supabaseAdmin && ownerUserId) {
+        const senderName = String(cb.from?.first_name || 'User').slice(0, 80);
+        await handleTelegramCallbackQuery(token, supabaseAdmin, ownerUserId, cb, senderName);
+      }
+      return NextResponse.json({ status: 'ok', mode: 'callback_query' });
+    }
+
+    const message = body?.message;
+    if (!message || !message.chat?.id) {
+      return NextResponse.json({ status: 'ignored' });
+    }
+
+    const chatId = message.chat.id;
+    if (!isTelegramChatAllowed(chatId)) {
+      return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
+    }
+    const senderName = String(message.from?.first_name || 'User').slice(0, 80);
+
+    // 2. Handle Voice / Audio messages via Groq Whisper + Brain-Dump / AI
+    const voiceObj = message.voice || message.audio;
+    if (voiceObj?.file_id && supabaseAdmin && ownerUserId) {
+      try {
+        const { handled, transcript } = await handleTelegramVoiceMessage(
+          token,
+          supabaseAdmin,
+          ownerUserId,
+          voiceObj.file_id,
+          senderName,
+          chatId
+        );
+        if (!handled && transcript) {
+          await forwardToInternalAi(token, chatId, transcript, senderName, supabaseAdmin, ownerUserId);
+        }
+      } catch (voiceErr: any) {
+        await sendTelegramMarkdown(
+          token,
+          chatId,
+          `⚠️ Voice processing error: ${voiceErr?.message || 'Could not transcribe audio.'}`
+        );
+      }
+      return NextResponse.json({ status: 'ok', mode: 'voice' });
+    }
+
+    // 3. Handle Photo uploads (Receipt OCR / Note Scan / Syllabus Import)
+    if (Array.isArray(message.photo) && message.photo.length > 0 && supabaseAdmin && ownerUserId) {
+      const bestPhoto = message.photo[message.photo.length - 1];
+      const caption = typeof message.caption === 'string' ? message.caption : '';
+      try {
+        await handleTelegramPhotoMessage(
+          token,
+          supabaseAdmin,
+          ownerUserId,
+          bestPhoto.file_id,
+          caption,
+          chatId
+        );
+      } catch (photoErr: any) {
+        await sendTelegramMarkdown(
+          token,
+          chatId,
+          `⚠️ Photo scan error: ${photoErr?.message || 'Could not analyze image.'}`
+        );
+      }
+      return NextResponse.json({ status: 'ok', mode: 'photo' });
+    }
+
+    // 4. Handle Text messages & Commands
+    if (typeof message.text !== 'string' || !message.text.trim()) {
+      return NextResponse.json({ status: 'ignored' });
+    }
+
+    const text = message.text.trim().slice(0, 4000);
+
     if (supabaseAdmin && ownerUserId) {
-      const fastReply = await handleFastTelegramCommand(
+      const fastResp = await handleFastTelegramCommand(
         supabaseAdmin,
         ownerUserId,
         text,
         senderName,
         chatId
       );
-      if (fastReply) {
-        await sendTelegramMarkdown(token, chatId, fastReply);
+      if (fastResp) {
+        await sendTelegramMarkdown(token, chatId, fastResp.text, fastResp.replyMarkup);
         return NextResponse.json({ status: 'ok', mode: 'fast-command' });
       }
     } else if (text === '/start') {
-      const welcome = `👋 Hello ${senderName}!\n\nWelcome to your *EVOLVE Life OS Assistant*.\nReply \`/status\`, \`spent 45 food\`, \`done 1\`, or ask me any question!`;
-      await sendTelegramMarkdown(token, chatId, welcome);
-      return NextResponse.json({ status: 'ok' });
-    }
-
-    // 2. Open-ended AI fallback with hydrated live user context
-    const trustedOrigin = getTrustedInternalOrigin();
-    const internalSecret = process.env.CRON_SECRET || process.env.TELEGRAM_WEBHOOK_SECRET;
-    if (!trustedOrigin || !internalSecret) {
-      return NextResponse.json({ error: 'Internal AI bridge misconfigured.' }, { status: 500 });
-    }
-
-    let userContext: any = undefined;
-    if (supabaseAdmin && ownerUserId) {
-      try {
-        userContext = await fetchUserPlatformData(supabaseAdmin, ownerUserId, text);
-      } catch (ctxErr) {
-        console.warn('[/api/telegram] Context load warning:', ctxErr);
-      }
-    }
-
-    const aiRes = await fetch(`${trustedOrigin}/api/ai`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-internal-secret': internalSecret,
-      },
-      body: JSON.stringify({
-        messages: [{ role: 'user', content: text }],
-        persona: 'executive-assistant',
-        userName: senderName,
-        userId: ownerUserId || undefined,
-        userContext,
-      }),
-    });
-
-    if (aiRes.ok) {
-      const aiData = await aiRes.json();
-      let replyText = aiData.reply || 'Action processed.';
-      if (aiData.action?.message) {
-        replyText += `\n\n✅ *${aiData.action.message}*`;
-      }
-      await sendTelegramMarkdown(token, chatId, replyText);
-    } else {
       await sendTelegramMarkdown(
         token,
         chatId,
-        '⚠️ Sorry, I could not process your request at the moment. Please check your web dashboard.'
+        `👋 Hello ${senderName}! Your Chat ID: \`${chatId}\`\nReply \`/status\`, \`spent 45 food\`, \`done 1\`, or send a voice note / receipt photo!`
       );
+      return NextResponse.json({ status: 'ok' });
     }
 
-    return NextResponse.json({ status: 'ok' });
+    // 5. Open-ended AI Assistant fallback with full platform context + write tools
+    await forwardToInternalAi(token, chatId, text, senderName, supabaseAdmin, ownerUserId);
+    return NextResponse.json({ status: 'ok', mode: 'ai-chat' });
   } catch (err: unknown) {
     console.error('[/api/telegram] Error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -165,8 +255,6 @@ export async function POST(req: NextRequest) {
 
 /**
  * Handles `GET /api/telegram` as a health-check endpoint confirming the webhook route is active.
- *
- * @returns JSON `{ status: 'online', description }`.
  */
 export async function GET() {
   return NextResponse.json({

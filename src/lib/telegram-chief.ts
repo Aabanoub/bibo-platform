@@ -6,7 +6,12 @@ export type TelegramCommand =
   | { kind: 'help' }
   | { kind: 'status' }
   | { kind: 'tasks' }
+  | { kind: 'habits' }
   | { kind: 'balance' }
+  | { kind: 'exams' }
+  | { kind: 'dopamine' }
+  | { kind: 'plan'; generate?: boolean }
+  | { kind: 'notes_list'; query?: string }
   | { kind: 'briefing'; mode?: 'morning' | 'evening' }
   | {
       kind: 'log_transaction';
@@ -17,7 +22,26 @@ export type TelegramCommand =
     }
   | { kind: 'complete_task'; selector: string; indexNumber: number | null }
   | { kind: 'add_task'; title: string }
+  | { kind: 'check_habit'; habitName: string }
+  | { kind: 'save_note'; title: string; content: string }
+  | { kind: 'brain_dump'; text: string }
+  | { kind: 'remind'; delayMinutes: number; message: string }
   | { kind: 'chat'; prompt: string };
+
+/** Canonical slash command list registered with Telegram `setMyCommands`. */
+export const TELEGRAM_BOT_COMMANDS = [
+  { command: 'status', description: 'Live balance, habits, exam & top tasks' },
+  { command: 'tasks', description: 'Interactive task list with 1-tap complete buttons' },
+  { command: 'habits', description: 'Today habits with 1-tap check-in buttons' },
+  { command: 'balance', description: 'Net balance, income & daily/monthly spend' },
+  { command: 'exams', description: 'Exam Survival deadlines & critical lessons' },
+  { command: 'dopamine', description: '7-day XP, discipline tier & treat budget' },
+  { command: 'plan', description: 'Today AI study schedule (or generate one)' },
+  { command: 'notes', description: 'Recent Second Brain notes (or search)' },
+  { command: 'dump', description: 'Route 1 sentence -> Tasks + Finance + Notes' },
+  { command: 'briefing', description: 'Morning or evening Chief of Staff digest' },
+  { command: 'help', description: 'Show all text, voice, and photo commands' },
+];
 
 const CATEGORY_ALIASES: Record<string, (typeof CATEGORIES)[number]> = {
   food: 'Food',
@@ -96,10 +120,11 @@ export function inferTelegramCategory(note: string, txType: 'expense' | 'income'
 }
 
 /**
- * Deterministically parses structured quick-reply commands from Telegram text
- * (e.g. `spent 45 food`, `earned 500 freelance`, `done 1`, `add Call advisor`,
- * `/status`, `/tasks`, `/balance`, `/briefing`), falling back to `'chat'` for
- * open-ended AI questions.
+ * Deterministically parses structured quick-reply commands across all Evolve
+ * modules from Telegram text (`/status`, `/tasks`, `/habits`, `/balance`,
+ * `/exams`, `/dopamine`, `/plan`, `/notes`, `/dump`, `spent ...`, `done ...`,
+ * `add ...`, `habit ...`, `note ...`, `remind 30m ...`), falling back to `'chat'`
+ * for open-ended AI agent execution.
  *
  * @param rawText - Incoming Telegram message string.
  * @returns Parsed {@link TelegramCommand} discriminated union.
@@ -114,10 +139,76 @@ export function parseTelegramCommand(rawText: string): TelegramCommand {
   if (lower === '/help' || lower === 'help') return { kind: 'help' };
   if (lower === '/status' || lower === 'status') return { kind: 'status' };
   if (lower === '/tasks' || lower === 'tasks') return { kind: 'tasks' };
+  if (lower === '/habits' || lower === 'habits') return { kind: 'habits' };
   if (lower === '/balance' || lower === 'balance') return { kind: 'balance' };
+  if (lower === '/exams' || lower === 'exams') return { kind: 'exams' };
+  if (lower === '/dopamine' || lower === '/xp' || lower === 'xp' || lower === 'dopamine') {
+    return { kind: 'dopamine' };
+  }
+  if (lower === '/plan' || lower === 'plan' || lower === '/schedule' || lower === 'schedule') {
+    return { kind: 'plan', generate: false };
+  }
+  if (lower === '/genplan' || lower === 'plan today' || lower === 'generate plan') {
+    return { kind: 'plan', generate: true };
+  }
   if (lower === '/briefing' || lower === 'briefing') return { kind: 'briefing' };
   if (lower === '/morning' || lower === 'morning') return { kind: 'briefing', mode: 'morning' };
   if (lower === '/evening' || lower === 'evening') return { kind: 'briefing', mode: 'evening' };
+
+  // Notes search or list: "/notes" or "/notes chemistry"
+  const notesQueryMatch = text.match(/^\/?notes(?:\s+(.+))?$/i);
+  if (notesQueryMatch) {
+    return {
+      kind: 'notes_list',
+      query: notesQueryMatch[1]?.trim() || undefined,
+    };
+  }
+
+  // Brain-dump explicit command: "/dump ..." or "dump ..."
+  const dumpMatch = text.match(/^\/?dump\s+(.+)$/i);
+  if (dumpMatch) {
+    return { kind: 'brain_dump', text: dumpMatch[1].trim() };
+  }
+
+  // Reminder command: "remind 30m check oven" or "remind me in 2h call Ahmed"
+  const remindMatch = text.match(
+    /^\/?remind(?:\s+me)?(?:\s+in)?\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+(?:to\s+)?(.+)$/i
+  );
+  if (remindMatch) {
+    const qty = Number(remindMatch[1]);
+    const unit = remindMatch[2].toLowerCase();
+    const msg = remindMatch[3].trim().slice(0, 180);
+    if (Number.isFinite(qty) && qty > 0 && msg) {
+      const delayMinutes = unit.startsWith('h') ? qty * 60 : qty;
+      return {
+        kind: 'remind',
+        delayMinutes: Math.min(delayMinutes, 7 * 24 * 60),
+        message: msg,
+      };
+    }
+  }
+
+  // Save note command: "note <content>" or "/note <content>"
+  const noteMatch = text.match(/^\/?note[:\s]+(.+)$/i);
+  if (noteMatch) {
+    const content = noteMatch[1].trim();
+    if (content) {
+      const firstSentence = content.split(/[:\n.]/)[0]?.trim() || content;
+      const words = firstSentence.split(/\s+/).slice(0, 6).join(' ');
+      return {
+        kind: 'save_note',
+        title: words.slice(0, 80),
+        content,
+      };
+    }
+  }
+
+  // Check habit command: "habit Drink Water" or "/habit Reading"
+  const habitMatch = text.match(/^\/?habit\s+(.+)$/i);
+  if (habitMatch) {
+    const habitName = habitMatch[1].trim().slice(0, 120);
+    if (habitName) return { kind: 'check_habit', habitName };
+  }
 
   // Expense/income quick log: "spent 45 food", "log a $1 food expense", "earned 1500 freelance"
   const txMatch = text.match(
@@ -237,7 +328,7 @@ export function formatChiefOfStaffBriefing(input: ChiefOfStaffBriefingInput): st
   }
 
   lines.push('');
-  lines.push('💬 _Quick replies:_ `done 1` · `spent 45 food` · `add Study ch.2` · `/status`');
+  lines.push('💬 _Try:_ `done 1` · `spent 45 food` · `habit Water` · 🎤 Voice · 📸 Receipt');
 
   return lines.join('\n');
 }
