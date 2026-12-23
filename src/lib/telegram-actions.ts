@@ -13,6 +13,7 @@ import {
   transcribeAudioWithGroq,
   type VisionAnalysisMode,
 } from '@/lib/ai-media-server';
+import { normalizeExamTableResult } from '@/lib/exam-table';
 import {
   formatChiefOfStaffBriefing,
   parseTelegramCommand,
@@ -961,9 +962,9 @@ export async function handleTelegramVoiceMessage(
 }
 
 /**
- * Analyzes an incoming Telegram photo (receipt by default, or study note/syllabus
- * when captioned with `note`/`page`/`scan` or `syllabus`) via Gemini Vision and
- * saves the structured result directly to Supabase with a 1-tap Undo button.
+ * Analyzes an incoming Telegram photo (automatically detecting Exam Tables,
+ * Receipts, Notes/Documents, or Syllabi — or forced via caption keywords) using
+ * Gemini Vision and saves structured items directly into Supabase.
  */
 export async function handleTelegramPhotoMessage(
   token: string,
@@ -974,18 +975,150 @@ export async function handleTelegramPhotoMessage(
   chatId: string | number
 ): Promise<void> {
   const lowerCap = caption.toLowerCase();
-  const mode: VisionAnalysisMode = /\b(syllabus|course|lessons|curriculum)\b/.test(lowerCap)
+  const requestedMode: VisionAnalysisMode = /(?:exam|exams|timetable|table|schedule|جدول|امتحان|امتحانات)/i.test(
+    lowerCap
+  )
+    ? 'exam_table'
+    : /\b(syllabus|course|lessons|curriculum)\b|منهج/i.test(lowerCap)
     ? 'syllabus'
-    : /\b(note|notes|doc|document|page|whiteboard|summary|scan)\b/.test(lowerCap)
+    : /\b(note|notes|doc|document|page|whiteboard|summary|scan)\b|ملخص|ورقة/i.test(lowerCap)
     ? 'document'
-    : 'receipt';
+    : /\b(receipt|bill|invoice)\b|فاتورة|وصل/i.test(lowerCap)
+    ? 'receipt'
+    : 'auto';
 
   const { buffer, filePath } = await downloadTelegramFile(token, fileId);
   const ext = (filePath.split('.').pop() || 'jpg').toLowerCase();
   const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-  const data = await analyzeImageWithGeminiVision(buffer.toString('base64'), mimeType, mode);
+  const data = await analyzeImageWithGeminiVision(buffer.toString('base64'), mimeType, requestedMode);
 
-  if (mode === 'receipt') {
+  const resolvedMode: Exclude<VisionAnalysisMode, 'auto'> =
+    requestedMode !== 'auto'
+      ? requestedMode
+      : data?.detected_type === 'exam_table' || Array.isArray(data?.exams)
+      ? 'exam_table'
+      : data?.detected_type === 'syllabus' || Array.isArray(data?.lessons)
+      ? 'syllabus'
+      : data?.detected_type === 'receipt' || Number(data?.amount) > 0
+      ? 'receipt'
+      : 'document';
+
+  if (resolvedMode === 'exam_table') {
+    const parsed = normalizeExamTableResult(data);
+    if (parsed.exams.length === 0) {
+      await sendTelegramMarkdown(
+        token,
+        chatId,
+        '📸 Detected an exam schedule, but no clear subject + date rows could be read. Try taking a closer horizontal photo of the table!'
+      );
+      return;
+    }
+
+    const { data: existingFolders } = await supabase
+      .from('task_folders')
+      .select('id, name')
+      .eq('user_id', userId)
+      .eq('is_archived', false);
+
+    const existingMap = new Map<string, string>(
+      ((existingFolders as Array<{ id: string; name: string }>) || []).map((f) => [
+        f.name.trim().toLowerCase(),
+        f.id,
+      ])
+    );
+
+    const formattedRows: string[] = [];
+
+    for (const exam of parsed.exams) {
+      const folderKey = exam.subject.trim().toLowerCase();
+      let folderId = existingMap.get(folderKey) || null;
+
+      if (folderId) {
+        await supabase
+          .from('task_folders')
+          .update({ due_date: exam.date, updated_at: new Date().toISOString() })
+          .eq('id', folderId)
+          .eq('user_id', userId);
+      } else {
+        const { data: createdFolder } = await supabase
+          .from('task_folders')
+          .insert({
+            user_id: userId,
+            name: exam.subject,
+            description: exam.location ? `Exam Location: ${exam.location}` : null,
+            due_date: exam.date,
+            color: exam.daysLeft <= 5 ? 'rose' : 'amber',
+            icon: 'graduation-cap',
+          })
+          .select('id')
+          .single();
+        if (createdFolder?.id) {
+          folderId = createdFolder.id;
+          existingMap.set(folderKey, createdFolder.id);
+        }
+      }
+
+      const taskDesc = [
+        `Time: ${exam.startTime} (${exam.durationMinutes}m)`,
+        exam.location ? `Location: ${exam.location}` : null,
+        exam.notes || null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      await Promise.all([
+        supabase.from('tasks').insert({
+          user_id: userId,
+          folder_id: folderId,
+          title: `Exam: ${exam.subject} (${exam.startTime})`,
+          description: taskDesc || null,
+          priority: exam.daysLeft >= 0 && exam.daysLeft <= 5 ? 'urgent' : 'high',
+          difficulty: 'hard',
+          estimated_duration: exam.durationMinutes,
+          due_date: exam.date,
+          status: 'todo',
+        }),
+        supabase.from('countdown_events').insert({
+          user_id: userId,
+          title: `${exam.subject} Exam`,
+          target_date: exam.targetIso,
+          category: 'exam',
+          emoji: '🎓',
+          color: exam.daysLeft <= 5 ? 'rose' : 'amber',
+        }),
+      ]);
+
+      const countdownTag =
+        exam.daysLeft < 0
+          ? 'Past'
+          : exam.daysLeft === 0
+          ? 'TODAY'
+          : exam.daysLeft === 1
+          ? 'TOMORROW'
+          : `${exam.daysLeft}d left`;
+      const locTag = exam.location ? ` · 📍 ${cleanMd(exam.location)}` : '';
+      formattedRows.push(
+        `• *${cleanMd(exam.subject)}*\n  📅 \`${exam.date}\` ⏰ \`${exam.startTime}\` _(${countdownTag})_${locTag}`
+      );
+    }
+
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      `🎓 *${cleanMd(parsed.tableTitle)} — ${parsed.exams.length} Exam${parsed.exams.length === 1 ? '' : 's'} Synced!*\n\n${formattedRows.join('\n')}\n\n✅ _Created subject folders, exam tasks & dashboard countdowns._`,
+      {
+        inline_keyboard: [
+          [
+            { text: '🚨 Exam Radar', callback_data: 'cmd:/exams' },
+            { text: '🎯 Open Tasks', callback_data: 'cmd:/tasks' },
+          ],
+        ],
+      }
+    );
+    return;
+  }
+
+  if (resolvedMode === 'receipt') {
     const amount = Math.abs(Number(data?.amount) || 0);
     if (amount <= 0) {
       await sendTelegramMarkdown(
@@ -1034,7 +1167,7 @@ export async function handleTelegramPhotoMessage(
     return;
   }
 
-  if (mode === 'document') {
+  if (resolvedMode === 'document') {
     const title = String(data?.title || 'Scanned Telegram Note').slice(0, 100);
     const content = [data?.summary, data?.markdown_content].filter(Boolean).join('\n\n') || 'Scanned image note.';
     const tags = Array.isArray(data?.tags) ? data.tags.slice(0, 5) : ['telegram-scan'];

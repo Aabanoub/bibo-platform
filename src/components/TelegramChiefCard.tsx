@@ -118,7 +118,7 @@ export default function TelegramChiefCard() {
               <div><code className="text-sky-300">spent 45 food</code> · <code className="text-sky-300">habit Water</code> — Instant log</div>
               <div><code className="text-sky-300">remind 30m ...</code> · <code className="text-sky-300">/dump ...</code> — Alerts &amp; batch</div>
               <div>🎤 <strong>Voice Note</strong> — Auto-transcribed &amp; executed</div>
-              <div>📸 <strong>Photo</strong> — Auto receipt / <code className="text-sky-300">note</code> / <code className="text-sky-300">syllabus</code> OCR</div>
+              <div>📸 <strong>Photo</strong> — Auto reads Exam Tables, Receipts, <code className="text-sky-300">note</code> &amp; <code className="text-sky-300">syllabus</code></div>
             </div>
           </div>
 

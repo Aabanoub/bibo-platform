@@ -6,7 +6,7 @@ import {
   markModelCooldown,
 } from '@/lib/ai-providers';
 
-export type VisionAnalysisMode = 'receipt' | 'document' | 'syllabus';
+export type VisionAnalysisMode = 'receipt' | 'document' | 'syllabus' | 'exam_table' | 'auto';
 
 const GROQ_SUPPORTED_AUDIO_EXTS = new Set([
   'flac',
@@ -143,6 +143,48 @@ Return ONLY a valid JSON object without markdown backticks:
   ]
 }
 Keep lessons in strict natural ascending numerical order. Maximum 25 lessons.
+`;
+  } else if (mode === 'exam_table') {
+    systemPrompt = `
+You are an expert academic exam timetable & schedule OCR reader (English and Arabic supported).
+Carefully inspect this exam schedule image/table and extract EVERY exam row accurately.
+Return ONLY valid JSON without markdown backticks:
+{
+  "detected_type": "exam_table",
+  "table_title": "Detected schedule title (e.g. Final Exam Schedule)",
+  "exams": [
+    {
+      "subject": "Subject or course name",
+      "date": "YYYY-MM-DD",
+      "start_time": "09:00",
+      "duration_minutes": 120,
+      "location": "Room/Hall/Building or null",
+      "notes": "Seat number, paper code, or null"
+    }
+  ]
+}
+CRITICAL RULES:
+- Convert Arabic/Hindu numerals (٠١٢٣٤٥٦٧٨٩) and month names (English or Arabic) into strict YYYY-MM-DD dates and 24-hour HH:MM start_time (convert 1:00 PM or ١:٠٠ م to 13:00).
+- Preserve subject names accurately in the language written on the table.
+- Include every visible exam row cleanly.
+`;
+  } else if (mode === 'auto') {
+    systemPrompt = `
+Inspect this image carefully and determine what type of document it is:
+- "exam_table": An academic exam timetable, test schedule, or date/subject/time matrix (English or Arabic).
+- "receipt": A store bill, restaurant receipt, invoice, or payment proof.
+- "syllabus": A course syllabus, textbook table of contents, or list of chapters/lessons to study.
+- "document": A study page, handwritten notes, whiteboard, or general document.
+
+Return ONLY valid JSON without markdown backticks matching the schema for detected_type:
+1) If "exam_table":
+{ "detected_type": "exam_table", "table_title": "...", "exams": [{ "subject": "...", "date": "YYYY-MM-DD", "start_time": "HH:MM", "duration_minutes": 120, "location": null, "notes": null }] }
+2) If "receipt":
+{ "detected_type": "receipt", "vendor": "...", "amount": 25.50, "currency": "$", "date": "YYYY-MM-DD", "category": "Food|Transport|Shopping|Entertainment|Bills|Health|Education|Salary|Freelance|Other", "description": "...", "tax": null }
+3) If "syllabus":
+{ "detected_type": "syllabus", "folder_name": "...", "deadline": null, "lessons": [{ "title": "...", "priority": "high|medium|low", "difficulty": "easy|medium|hard", "estimated_duration": 30 }] }
+4) If "document":
+{ "detected_type": "document", "title": "...", "summary": "...", "action_items": [], "tags": [], "markdown_content": "..." }
 `;
   } else {
     systemPrompt = `
