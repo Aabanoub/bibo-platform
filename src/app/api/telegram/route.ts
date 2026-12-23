@@ -97,7 +97,8 @@ export async function POST(req: NextRequest) {
         supabaseAdmin,
         ownerUserId,
         text,
-        senderName
+        senderName,
+        chatId
       );
       if (fastReply) {
         await sendTelegramMarkdown(token, chatId, fastReply);

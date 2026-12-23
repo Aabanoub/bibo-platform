@@ -193,13 +193,15 @@ export async function handleFastTelegramCommand(
   supabase: SupabaseClient,
   userId: string,
   rawText: string,
-  senderName: string
+  senderName: string,
+  chatId?: string | number
 ): Promise<string | null> {
   const cmd = parseTelegramCommand(rawText);
 
   if (cmd.kind === 'start' || cmd.kind === 'help') {
     return [
       `👋 *Evolve Chief of Staff* (${senderName})`,
+      ...(chatId !== undefined ? [`🆔 *Your Chat ID:* \`${chatId}\``] : []),
       '',
       '*Instant 2-Way Commands:*',
       '• `/status` or `status` — Live balance, habits, exam countdown & top tasks',
