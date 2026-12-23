@@ -41,26 +41,14 @@ export default function PwaRegister() {
         .catch((err) => console.warn('PWA ServiceWorker registration error:', err));
     };
 
-    // Client heartbeat: dispatch due scheduled notifications every 60s while app is open
-    const heartbeat = setInterval(() => {
-      fetch('/api/cron/notifications').catch(() => {});
-    }, 60000);
-
-    // Initial check on page launch
-    fetch('/api/cron/notifications').catch(() => {});
-
     if (document.readyState === 'complete') {
       registerSW();
-    } else {
-      window.addEventListener('load', registerSW);
-      return () => {
-        clearInterval(heartbeat);
-        window.removeEventListener('load', registerSW);
-      };
+      return;
     }
 
+    window.addEventListener('load', registerSW);
     return () => {
-      clearInterval(heartbeat);
+      window.removeEventListener('load', registerSW);
     };
   }, []);
 

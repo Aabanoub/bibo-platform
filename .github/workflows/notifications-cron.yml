@@ -1,0 +1,24 @@
+name: Scheduled Push & Notification Dispatcher
+
+on:
+  schedule:
+    # Runs every 5 minutes without requiring Hobby-plan Vercel Cron frequency
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  dispatch-notifications:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/notifications
+        env:
+          APP_URL: ${{ secrets.EVOLVE_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Skipping dispatch: EVOLVE_APP_URL or CRON_SECRET repository secret is not configured."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/notifications"

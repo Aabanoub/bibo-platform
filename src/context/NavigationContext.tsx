@@ -164,6 +164,22 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     await loadNotificationsForUser(currentUser.id);
   }, [currentUser?.id, loadNotificationsForUser]);
 
+  // Authenticated, visibility-aware notification dispatch heartbeat (skips /login & hidden tabs)
+  useEffect(() => {
+    if (!authReady || !currentUser?.id) return;
+
+    /** Triggers scheduled notification processing only while the browser tab is visible. */
+    const dispatchIfVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        fetch('/api/cron/notifications').catch(() => {});
+      }
+    };
+
+    dispatchIfVisible();
+    const timer = setInterval(dispatchIfVisible, 60_000);
+    return () => clearInterval(timer);
+  }, [authReady, currentUser?.id]);
+
   // Single auth check + nav slots + single shared notifications subscription
   useEffect(() => {
     try {

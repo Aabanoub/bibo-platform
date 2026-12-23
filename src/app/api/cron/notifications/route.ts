@@ -1,34 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 import { safeSecretEqual, sanitizeRedirectPath } from '@/lib/security-utils';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
-
-/**
- * Creates a Supabase admin client using the service role key (when valid) or the anon key fallback.
- *
- * Throws if `NEXT_PUBLIC_SUPABASE_URL` or a valid key is unavailable.
- *
- * @returns A configured Supabase client for background notification dispatch.
- */
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const key =
-    serviceKey && serviceKey.startsWith('eyJ') && serviceKey !== 'placeholder-service-key'
-      ? serviceKey
-      : anonKey;
-
-  if (!url || !key) {
-    throw new Error('Missing Supabase admin environment variables.');
-  }
-  return createClient(url, key);
-}
 
 // ---------------------------------------------------------------------------
 // GET or POST /api/cron/notifications — Background Notification Dispatcher
@@ -78,7 +56,7 @@ async function processDueNotifications(req: NextRequest) {
 
   let supabase: any;
   try {
-    supabase = getSupabaseAdmin();
+    supabase = getSupabaseAdmin({ requireServiceRole: !scopedUserId });
   } catch (err: any) {
     console.warn('[cron/notifications] Supabase admin init warning:', err?.message);
     return NextResponse.json({ message: 'Cron skipped: Supabase credentials unavailable.', processed: 0 });

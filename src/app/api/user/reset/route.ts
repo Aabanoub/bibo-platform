@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { validatePlainTextField } from '@/lib/input-validation';
+import { hasValidServiceRoleKey } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -75,13 +76,7 @@ export async function POST(req: NextRequest) {
 
     // Password verified!
     // Check if the service role key is a genuine JWT key (starts with eyJ and not placeholder)
-    const isServiceRoleKeyValid =
-      Boolean(supabaseServiceKey) &&
-      typeof supabaseServiceKey === 'string' &&
-      supabaseServiceKey.startsWith('eyJ') &&
-      supabaseServiceKey !== 'placeholder-service-key';
-
-    const client = isServiceRoleKeyValid
+    const client = hasValidServiceRoleKey(supabaseServiceKey)
       ? createSupabaseClient(supabaseUrl, supabaseServiceKey!)
       : supabase;
 

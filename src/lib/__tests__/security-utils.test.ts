@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { parseSubscriptionSafe, safeSecretEqual } from '@/lib/security-utils';
+import { sanitizeRedirectPath, sanitizeSvgMarkup } from '@/lib/url-safety';
+
+describe('url-safety & security-utils', () => {
+  describe('sanitizeRedirectPath', () => {
+    it('allows clean internal relative paths with query and hash', () => {
+      expect(sanitizeRedirectPath('/tasks?filter=today#top')).toBe('/tasks?filter=today#top');
+      expect(sanitizeRedirectPath('  /finance  ')).toBe('/finance');
+    });
+
+    it('blocks open-redirect and protocol payloads', () => {
+      expect(sanitizeRedirectPath('//evil.com/phish')).toBe('/');
+      expect(sanitizeRedirectPath('/\\evil.com')).toBe('/');
+      expect(sanitizeRedirectPath('https://evil.com/tasks')).toBe('/');
+      expect(sanitizeRedirectPath('javascript:alert(1)')).toBe('/');
+      expect(sanitizeRedirectPath('/tasks\r\nSet-Cookie: a=b')).toBe('/');
+      expect(sanitizeRedirectPath('', '/home')).toBe('/home');
+    });
+  });
+
+  describe('sanitizeSvgMarkup', () => {
+    it('strips scripts, foreignObject, inline event handlers, and javascript URIs', () => {
+      const dirty =
+        '<svg onload="alert(1)"><script>fetch("/x")</script><foreignObject><div>hi</div></foreignObject><a href="javascript:alert(2)"><rect width="10" height="10" onclick=evil()/></a></svg>';
+      const clean = sanitizeSvgMarkup(dirty);
+      expect(clean).not.toContain('<script');
+      expect(clean).not.toContain('foreignObject');
+      expect(clean).not.toContain('onload');
+      expect(clean).not.toContain('onclick');
+      expect(clean.toLowerCase()).not.toContain('javascript:');
+      expect(clean).toContain('<rect');
+    });
+  });
+
+  describe('safeSecretEqual', () => {
+    it('matches identical non-empty secrets and rejects mismatches or empty values', () => {
+      expect(safeSecretEqual('Bearer secret-123', 'Bearer secret-123')).toBe(true);
+      expect(safeSecretEqual('Bearer secret-123', 'Bearer secret-124')).toBe(false);
+      expect(safeSecretEqual('Bearer secret-123', 'Bearer secret-12')).toBe(false);
+      expect(safeSecretEqual('', '')).toBe(false);
+      expect(safeSecretEqual('Bearer x', null)).toBe(false);
+    });
+  });
+
+  describe('parseSubscriptionSafe', () => {
+    it('parses valid JSON strings, passes through objects, and returns null on invalid input', () => {
+      expect(parseSubscriptionSafe('{"endpoint":"https://push.example/1"}')).toEqual({
+        endpoint: 'https://push.example/1',
+      });
+      expect(parseSubscriptionSafe({ endpoint: 'https://push.example/2' })).toEqual({
+        endpoint: 'https://push.example/2',
+      });
+      expect(parseSubscriptionSafe('{bad json')).toBeNull();
+      expect(parseSubscriptionSafe(null)).toBeNull();
+    });
+  });
+});

@@ -1,27 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase-server';
 import webpush from 'web-push';
 import { initWebPush, checkVapidStatus } from '@/lib/vapid';
 import { parseSubscriptionSafe } from '@/lib/security-utils';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
-
-/**
- * Creates a Supabase admin client using `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
- *
- * Throws if either required environment variable is missing.
- *
- * @returns A privileged Supabase client instance.
- */
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) {
-    throw new Error('Missing Supabase admin environment variables.');
-  }
-  return createClient(url, serviceKey);
-}
 
 // ---------------------------------------------------------------------------
 // POST /api/notifications/test — Comprehensive push diagnostics test trigger
@@ -87,7 +71,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
     }
 
-    const supabase = getSupabaseAdmin();
+    const supabase = getSupabaseAdmin({ requireServiceRole: true });
 
     const { data: subscriptions, error: subError } = await supabase
       .from('push_subscriptions')

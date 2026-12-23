@@ -1,15 +1,38 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import type { Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import TaskFolderModal, { FOLDER_COLORS, FOLDER_ICONS } from '@/components/TaskFolderModal';
-import DeleteFolderDialog, { type DeleteFolderMode } from '@/components/DeleteFolderDialog';
+import { type DeleteFolderMode } from '@/components/DeleteFolderDialog';
 import TaskFolderCard, { getFolderCountdown } from '@/components/TaskFolderCard';
-import DailyPlannerView from '@/components/DailyPlannerView';
-import WeeklyForecastView from '@/components/WeeklyForecastView';
-import SyllabusImportModal from '@/components/SyllabusImportModal';
+import TaskItem from '@/components/tasks/TaskItemRow';
+import {
+  PRIORITIES,
+  PRIORITY_CONFIG,
+  type SortOption,
+  type TabOption,
+  calculateTaskScore,
+  getDaysOverdue,
+  getEffectiveDueDate,
+  isTaskDueToday,
+  isTaskOverdue,
+} from '@/lib/task-utils';
+
+const DailyPlannerView = dynamic(() => import('@/components/DailyPlannerView'), {
+  ssr: false,
+});
+const WeeklyForecastView = dynamic(() => import('@/components/WeeklyForecastView'), {
+  ssr: false,
+});
+const SyllabusImportModal = dynamic(() => import('@/components/SyllabusImportModal'), {
+  ssr: false,
+});
+const DeleteFolderDialog = dynamic(() => import('@/components/DeleteFolderDialog'), {
+  ssr: false,
+});
 import { recoverUnfinishedTasks } from '@/lib/adaptive-scheduler';
 import { toLocalDateStr } from '@/lib/weekly-forecast';
 import { parseLocalDate } from '@/lib/date-utils';
@@ -57,192 +80,6 @@ import {
   createInAppNotification,
   scheduleBackgroundNotification,
 } from '@/lib/notifications';
-
-// ---------------------------------------------------------------------------
-// Constants & Types
-// ---------------------------------------------------------------------------
-
-type SortOption = 'smart' | 'due_date' | 'priority' | 'newest';
-type TabOption = 'all' | 'today' | 'upcoming' | 'done';
-
-const PRIORITIES: TaskPriority[] = ['urgent', 'high', 'medium', 'low'];
-
-const PRIORITY_CONFIG: Record<
-  TaskPriority,
-  { label: string; bg: string; text: string; border: string; badge: string }
-> = {
-  urgent: {
-    label: 'Urgent',
-    bg: 'bg-red-500/10',
-    text: 'text-red-400',
-    border: 'border-red-500/30',
-    badge: 'bg-red-500/20 text-red-300 border border-red-500/30',
-  },
-  high: {
-    label: 'High',
-    bg: 'bg-amber-500/10',
-    text: 'text-amber-400',
-    border: 'border-amber-500/30',
-    badge: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
-  },
-  medium: {
-    label: 'Medium',
-    bg: 'bg-blue-500/10',
-    text: 'text-blue-400',
-    border: 'border-blue-500/30',
-    badge: 'bg-blue-500/20 text-blue-300 border border-blue-500/30',
-  },
-  low: {
-    label: 'Low',
-    bg: 'bg-slate-500/10',
-    text: 'text-slate-400',
-    border: 'border-slate-500/30',
-    badge: 'bg-slate-500/20 text-slate-300 border border-slate-500/30',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// Smart Priority Scoring & Date Helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Resolves the effective `YYYY-MM-DD` due date for a task, falling back to its
- * parent folder's exam/due date when the task has no explicit deadline.
- *
- * @param task - Task record to inspect.
- * @param folder - Optional parent subject folder.
- * @returns Date string in `YYYY-MM-DD` format, or `null` if unscheduled.
- */
-function getEffectiveDueDate(task: Task, folder?: TaskFolder): string | null {
-  if (task.due_date) return task.due_date.slice(0, 10);
-  if (folder?.due_date) return folder.due_date.slice(0, 10);
-  return null;
-}
-
-/**
- * Calculates a numerical priority score for a task.
- * Higher score = higher ranking (displayed first).
- */
-function calculateTaskScore(task: Task, folder?: TaskFolder): number {
-  if (task.status === 'done') return -1;
-
-  let score = 0;
-  const now = new Date();
-  const todayStr = toLocalDateStr(now);
-
-  // 1. Base Priority
-  const priorityScores: Record<TaskPriority, number> = {
-    urgent: 1200,
-    high: 700,
-    medium: 300,
-    low: 100,
-  };
-  score += priorityScores[task.priority] || 300;
-
-  // 2. In Progress bonus
-  if (task.status === 'in_progress') {
-    score += 250;
-  }
-
-  // 3. Deadline / Due Date (Use task due date or folder exam date)
-  const effectiveDate = getEffectiveDueDate(task, folder);
-  if (effectiveDate) {
-    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const [y, m, d] = effectiveDate.split('-').map(Number);
-    const dueMidnight = new Date(y, m - 1, d).getTime();
-    const diffDays = Math.round((dueMidnight - todayMidnight) / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) {
-      // Overdue
-      const overdueDays = Math.abs(diffDays);
-      score += 5000 + Math.min(overdueDays * 150, 1500);
-    } else if (diffDays === 0 || effectiveDate === todayStr) {
-      // Due Today
-      score += 3500;
-    } else if (diffDays === 1) {
-      // Due Tomorrow
-      score += 2000;
-    } else if (diffDays <= 3) {
-      // Due in 2-3 days
-      score += 1000;
-    } else if (diffDays <= 7) {
-      // Due within a week
-      score += 500;
-    }
-  }
-
-  // 4. Upcoming Reminder Proximity
-  if (task.reminder_at && !task.reminder_sent) {
-    const reminderTime = new Date(task.reminder_at).getTime();
-    const timeUntilReminderMs = reminderTime - now.getTime();
-
-    if (timeUntilReminderMs <= 0) {
-      score += 2400; // Reminder fired or pending
-    } else if (timeUntilReminderMs <= 2 * 60 * 60 * 1000) {
-      score += 1800; // Within 2 hours
-    } else if (timeUntilReminderMs <= 24 * 60 * 60 * 1000) {
-      score += 900; // Reminder today
-    }
-  }
-
-  return score;
-}
-
-/**
- * Checks whether an unfinished task's effective deadline (task due date or
- * folder exam date) is strictly before today's local midnight.
- *
- * @param task - Task record to check.
- * @param folder - Optional parent subject folder.
- * @returns `true` if the task is not done and past due.
- */
-function isTaskOverdue(task: Task, folder?: TaskFolder): boolean {
-  if (task.status === 'done') return false;
-  const effectiveDate = getEffectiveDueDate(task, folder);
-  if (!effectiveDate) return false;
-  const now = new Date();
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const [y, m, d] = effectiveDate.split('-').map(Number);
-  const dueMidnight = new Date(y, m - 1, d).getTime();
-  return dueMidnight < todayMidnight;
-}
-
-/**
- * Checks whether an unfinished task's effective deadline matches today's local
- * date (`YYYY-MM-DD`).
- *
- * @param task - Task record to check.
- * @param folder - Optional parent subject folder.
- * @returns `true` if the task is not done and due today.
- */
-function isTaskDueToday(task: Task, folder?: TaskFolder): boolean {
-  if (task.status === 'done') return false;
-  const effectiveDate = getEffectiveDueDate(task, folder);
-  if (!effectiveDate) return false;
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-    now.getDate()
-  ).padStart(2, '0')}`;
-  return effectiveDate === todayStr;
-}
-
-/**
- * Computes how many days have elapsed since a task's effective deadline,
- * returning at least `1` when overdue or `0` if no effective due date exists.
- *
- * @param task - Overdue task record.
- * @param folder - Optional parent subject folder.
- * @returns Whole number of days overdue (minimum `1` when dated).
- */
-function getDaysOverdue(task: Task, folder?: TaskFolder): number {
-  const effectiveDate = getEffectiveDueDate(task, folder);
-  if (!effectiveDate) return 0;
-  const now = new Date();
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const [y, m, d] = effectiveDate.split('-').map(Number);
-  const dueMidnight = new Date(y, m - 1, d).getTime();
-  return Math.max(1, Math.round((todayMidnight - dueMidnight) / (1000 * 60 * 60 * 24)));
-}
 
 // ---------------------------------------------------------------------------
 // Main Component
@@ -3632,32 +3469,36 @@ export default function TasksPage() {
         initialFolder={editingFolder}
       />
 
-      <SyllabusImportModal
-        isOpen={isSyllabusModalOpen}
-        onClose={() => setIsSyllabusModalOpen(false)}
-        onImported={(newFolder, newTasks) => {
-          setFolders((prev) =>
-            prev.some((f) => f.id === newFolder.id) ? prev : [newFolder, ...prev]
-          );
-          setTasks((prev) => {
-            const existingIds = new Set(prev.map((t) => t.id));
-            const uniqueNew = newTasks.filter((t) => !existingIds.has(t.id));
-            return [...uniqueNew, ...prev];
-          });
-          setExpandedFolders((prev) => ({ ...prev, [newFolder.id]: true }));
-        }}
-      />
+      {isSyllabusModalOpen && (
+        <SyllabusImportModal
+          isOpen={isSyllabusModalOpen}
+          onClose={() => setIsSyllabusModalOpen(false)}
+          onImported={(newFolder, newTasks) => {
+            setFolders((prev) =>
+              prev.some((f) => f.id === newFolder.id) ? prev : [newFolder, ...prev]
+            );
+            setTasks((prev) => {
+              const existingIds = new Set(prev.map((t) => t.id));
+              const uniqueNew = newTasks.filter((t) => !existingIds.has(t.id));
+              return [...uniqueNew, ...prev];
+            });
+            setExpandedFolders((prev) => ({ ...prev, [newFolder.id]: true }));
+          }}
+        />
+      )}
 
       {/* ── FOLDER DELETE CONFIRMATION DIALOG ── */}
-      <DeleteFolderDialog
-        isOpen={Boolean(deletingFolder)}
-        folder={deletingFolder}
-        taskCount={
-          deletingFolder ? folderStatsMap.get(deletingFolder.id)?.total || 0 : 0
-        }
-        onClose={() => setDeletingFolder(null)}
-        onConfirm={handleDeleteFolder}
-      />
+      {deletingFolder && (
+        <DeleteFolderDialog
+          isOpen={Boolean(deletingFolder)}
+          folder={deletingFolder}
+          taskCount={
+            deletingFolder ? folderStatsMap.get(deletingFolder.id)?.total || 0 : 0
+          }
+          onClose={() => setDeletingFolder(null)}
+          onConfirm={handleDeleteFolder}
+        />
+      )}
 
       {/* ── NO SCHEDULE ALERT POPUP MODAL ── */}
       {isNoScheduleAlertOpen && (
@@ -3713,257 +3554,6 @@ export default function TasksPage() {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Sub-Component: Task Row Item (1-Tap Checkbox & Minimalist Row)
-// ---------------------------------------------------------------------------
-
-interface TaskItemProps {
-  task: Task;
-  folder?: TaskFolder;
-  isDeleting?: boolean;
-  onToggleDone: (task: Task) => void;
-  onToggleInProgress: (task: Task, e: React.MouseEvent) => void;
-  onEdit: (task: Task, e: React.MouseEvent) => void;
-  onDelete: (id: string, e: React.MouseEvent) => void;
-  onSelectFolder?: (folderId: string) => void;
-}
-
-/**
- * TaskItem
- *
- * Renders a single minimalist task/lesson row with a 1-tap completion toggle,
- * folder/priority/duration/due-date/reminder metadata chips, overdue styling,
- * and quick In-Progress, Edit, and Delete action buttons.
- *
- * @param props - Task item data and callback handlers.
- */
-function TaskItem({
-  task,
-  folder,
-  isDeleting,
-  onToggleDone,
-  onToggleInProgress,
-  onEdit,
-  onDelete,
-  onSelectFolder,
-}: TaskItemProps) {
-  const overdue = isTaskOverdue(task, folder);
-  const dueToday = isTaskDueToday(task, folder);
-  const isDone = task.status === 'done';
-  const isInProgress = task.status === 'in_progress';
-  const daysOverdue = overdue ? getDaysOverdue(task, folder) : 0;
-  const folderCountdown = folder?.due_date ? getFolderCountdown(folder.due_date) : null;
-
-  return (
-    <div
-      onClick={(e) => onEdit(task, e)}
-      className={`group relative flex items-start sm:items-center justify-between gap-3 p-3 sm:py-3 sm:px-3.5 rounded-xl border transition-all cursor-pointer ${isDone
-        ? 'bg-slate-900/40 border-slate-800/50 opacity-60 hover:opacity-90'
-        : overdue
-          ? 'bg-red-950/20 border-red-800/40 hover:border-red-700/60 shadow-sm shadow-red-950/20'
-          : isInProgress
-            ? 'bg-blue-950/15 border-blue-800/40 hover:border-blue-700/60'
-            : 'bg-slate-900/80 border-slate-800/80 hover:border-slate-700 hover:bg-slate-900 shadow-sm'
-        }`}
-    >
-      {/* LEFT: 1-Tap Checkbox & Content */}
-      <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-        {/* 1-Tap Circular Complete Button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleDone(task);
-          }}
-          className={`shrink-0 w-6 h-6 rounded-full border flex items-center justify-center transition-all mt-0.5 sm:mt-0 ${isDone
-            ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm shadow-emerald-500/30'
-            : overdue
-              ? 'border-red-500 hover:bg-red-500/20 text-transparent hover:text-red-300'
-              : 'border-slate-600 hover:border-blue-400 hover:bg-blue-500/10 text-transparent hover:text-blue-400'
-            }`}
-          title={isDone ? 'Mark as incomplete' : 'Mark as done'}
-        >
-          <Check className="w-3.5 h-3.5 stroke-[3]" />
-        </button>
-
-        {/* Task Details */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span
-              className={`text-sm sm:text-base font-medium break-words transition-all ${isDone
-                ? 'line-through text-slate-500'
-                : overdue
-                  ? 'text-red-200'
-                  : 'text-slate-100 group-hover:text-white'
-                }`}
-            >
-              {task.title}
-            </span>
-
-            {/* In Progress Badge */}
-            {isInProgress && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">
-                In Progress
-              </span>
-            )}
-          </div>
-
-          {/* Description Snippet (if any) */}
-          {task.description && (
-            <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{task.description}</p>
-          )}
-
-          {/* Metadata Chips Row */}
-          <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
-            {/* Folder Badge (if assigned to a folder/subject) */}
-            {folder && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectFolder?.(folder.id);
-                }}
-                className={`inline-flex items-center gap-1 min-h-[24px] text-[10px] font-semibold px-2 py-1 rounded-md border transition-all hover:scale-105 ${
-                  FOLDER_COLORS[folder.color]?.bg || 'bg-blue-500/15'
-                } ${FOLDER_COLORS[folder.color]?.text || 'text-blue-300'} ${
-                  FOLDER_COLORS[folder.color]?.border || 'border-blue-500/30'
-                }`}
-                title={`Filter by folder: ${folder.name}`}
-              >
-                {(() => {
-                  const IconComp = FOLDER_ICONS[folder.icon]?.icon || Folder;
-                  return <IconComp className="w-2.5 h-2.5" />;
-                })()}
-                <span className="truncate max-w-[120px]">{folder.name}</span>
-              </button>
-            )}
-
-            {/* Priority Chip */}
-            <span
-              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${PRIORITY_CONFIG[task.priority].badge
-                }`}
-            >
-              {PRIORITY_CONFIG[task.priority].label}
-            </span>
-
-            {/* Due Date Indicator (Individual task due date) */}
-            {task.due_date && (
-              <span
-                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md ${overdue
-                  ? 'bg-red-500/20 text-red-300 border border-red-500/30 font-semibold'
-                  : dueToday
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium'
-                    : 'bg-slate-800 text-slate-400'
-                  }`}
-              >
-                <Calendar className="w-3 h-3 shrink-0" />
-                {overdue
-                  ? `Overdue (${daysOverdue}d ago)`
-                  : dueToday
-                    ? 'Due Today'
-                    : parseLocalDate(task.due_date.slice(0, 10)).toLocaleDateString([], {
-                      month: 'short',
-                      day: 'numeric',
-                    })}
-              </span>
-            )}
-
-            {/* Estimated Duration Badge (when customized) */}
-            {task.estimated_duration && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/40">
-                <Clock className="w-2.5 h-2.5 shrink-0" />
-                {task.estimated_duration}m
-              </span>
-            )}
-
-            {/* Folder Exam Due Date Indicator (if task has no personal due date, but folder has exam date) */}
-            {!task.due_date && folder?.due_date && folderCountdown && (
-              <span
-                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border ${
-                  folderCountdown.isOverdue
-                    ? 'bg-red-500/15 text-red-300 border-red-500/30'
-                    : folderCountdown.isToday
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse'
-                    : 'bg-slate-800/90 text-slate-300 border-slate-700/60'
-                }`}
-                title={`Exam date for ${folder.name}`}
-              >
-                <Calendar className="w-3 h-3 text-blue-400 shrink-0" />
-                <span>Exam: {folderCountdown.formattedDate}</span>
-                <span className="text-[10px] opacity-80">({folderCountdown.label})</span>
-              </span>
-            )}
-
-            {/* Reminder Badge */}
-            {task.reminder_at && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 font-medium px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20">
-                <Bell className="w-3 h-3 shrink-0" />
-                {new Date(task.reminder_at).toLocaleString([], {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}
-                {task.reminder_sent && (
-                  <span className="text-[9px] text-slate-400 bg-slate-800 px-1 py-0.2 rounded border border-slate-700 ml-0.5">
-                    Sent
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* RIGHT: Quick Action Buttons */}
-      <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
-        {/* Toggle In Progress / Todo */}
-        {!isDone && (
-          <button
-            type="button"
-            onClick={(e) => onToggleInProgress(task, e)}
-            aria-label={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
-            className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-xs transition-colors ${isInProgress
-              ? 'bg-blue-600/30 text-blue-300 hover:bg-blue-600/50'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            title={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
-          >
-            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        )}
-
-        {/* Edit Button */}
-        <button
-          type="button"
-          onClick={(e) => onEdit(task, e)}
-          aria-label="Edit task"
-          className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-          title="Edit task"
-        >
-          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-
-        {/* Delete Button */}
-        <button
-          type="button"
-          disabled={isDeleting}
-          onClick={(e) => onDelete(task.id, e)}
-          aria-label="Delete task"
-          className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-          title="Delete task"
-        >
-          {isDeleting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-red-400" aria-hidden="true" />
-          ) : (
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-        </button>
-      </div>
     </div>
   );
 }

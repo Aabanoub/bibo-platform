@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { generatePlainText, getProviderKeys } from '@/lib/ai-providers';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { safeSecretEqual } from '@/lib/security-utils';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -10,28 +10,6 @@ export const maxDuration = 60;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-/**
- * Creates a privileged Supabase client using the service role key when valid, falling back to the anon key.
- *
- * Throws an error if `NEXT_PUBLIC_SUPABASE_URL` or a usable Supabase API key is missing.
- *
- * @returns A configured Supabase client instance for cron operations.
- */
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const key =
-    serviceKey && serviceKey.startsWith('eyJ') && serviceKey !== 'placeholder-service-key'
-      ? serviceKey
-      : anonKey;
-
-  if (!url || !key) {
-    throw new Error('Missing Supabase environment variables.');
-  }
-  return createClient(url, key);
-}
-
 /**
  * Computes the UTC ISO start/end timestamps corresponding to "today" in the `Africa/Cairo` timezone.
  *
@@ -114,7 +92,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const supabase = getSupabaseAdmin();
+    const supabase = getSupabaseAdmin({ requireServiceRole: true });
     const { startISO, endISO, dateLabel } = todayRange();
 
     // ---- Fetch all users ----

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
 import { useDebounce } from '@/hooks/useDebounce';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
@@ -28,10 +29,8 @@ import {
   Sparkles,
   Sliders,
 } from 'lucide-react';
-import ReceiptScannerModal from '@/components/ReceiptScannerModal';
-import SalaryPlanModal from '@/components/SalaryPlanModal';
+import { CATEGORIES, CATEGORY_EMOJI, QUICK_AMOUNTS } from '@/lib/finance-constants';
 import PaydayChecklistCard from '@/components/PaydayChecklistCard';
-import PaydayConfirmationDialog from '@/components/PaydayConfirmationDialog';
 import {
   SalaryPlan,
   SalaryCycle,
@@ -40,42 +39,15 @@ import {
 import { toLocalDateStr } from '@/lib/date-utils';
 import { computeFinanceForecast } from '@/lib/ai-intelligence';
 
-// ---------------------------------------------------------------------------
-// Constants & Categories
-// ---------------------------------------------------------------------------
-
-const CATEGORIES = [
-  'Food',
-  'Transport',
-  'Shopping',
-  'Entertainment',
-  'Bills',
-  'Health',
-  'Education',
-  'Salary',
-  'Freelance',
-  'Investment',
-  'My Money',
-  'Other',
-] as const;
-
-const CATEGORY_EMOJI: Record<string, string> = {
-  Food: '🍔',
-  Transport: '🚗',
-  Shopping: '🛍️',
-  Entertainment: '🎬',
-  Bills: '📄',
-  Health: '🏥',
-  Education: '📚',
-  Salary: '💰',
-  Freelance: '💻',
-  Investment: '📈',
-  'My Money': '💵',
-  Other: '📦',
-};
-
-// Quick increment amounts
-const QUICK_AMOUNTS = [10, 25, 50, 100, 250];
+const ReceiptScannerModal = dynamic(() => import('@/components/ReceiptScannerModal'), {
+  ssr: false,
+});
+const SalaryPlanModal = dynamic(() => import('@/components/SalaryPlanModal'), {
+  ssr: false,
+});
+const PaydayConfirmationDialog = dynamic(() => import('@/components/PaydayConfirmationDialog'), {
+  ssr: false,
+});
 
 // ---------------------------------------------------------------------------
 // Main Finance Page
@@ -1499,32 +1471,36 @@ export default function FinancePage() {
       )}
 
       {/* ── RECEIPT SCANNER MODAL ── */}
-      <ReceiptScannerModal
-        isOpen={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onSaveTransaction={handleSaveScannedTransaction}
-      />
+      {scannerOpen && (
+        <ReceiptScannerModal
+          isOpen={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          onSaveTransaction={handleSaveScannedTransaction}
+        />
+      )}
 
       {/* ── SALARY DISTRIBUTION PLAN MODAL ── */}
-      <SalaryPlanModal
-        isOpen={salaryPlanModalOpen}
-        onClose={() => setSalaryPlanModalOpen(false)}
-        onPlanSaved={(plan) => {
-          setSalaryPlan(plan);
-          fetchSalaryData();
-        }}
-        onStartCycleManually={(amount) => {
-          setPaydayTriggerInfo({
-            triggerType: 'income',
-            detectedAmount: amount,
-          });
-          setPaydayConfirmationOpen(true);
-        }}
-        activeCycle={activeSalaryCycle}
-      />
+      {salaryPlanModalOpen && (
+        <SalaryPlanModal
+          isOpen={salaryPlanModalOpen}
+          onClose={() => setSalaryPlanModalOpen(false)}
+          onPlanSaved={(plan) => {
+            setSalaryPlan(plan);
+            fetchSalaryData();
+          }}
+          onStartCycleManually={(amount) => {
+            setPaydayTriggerInfo({
+              triggerType: 'income',
+              detectedAmount: amount,
+            });
+            setPaydayConfirmationOpen(true);
+          }}
+          activeCycle={activeSalaryCycle}
+        />
+      )}
 
       {/* ── PAYDAY CONFIRMATION DIALOG ── */}
-      {salaryPlan && (
+      {salaryPlan && paydayConfirmationOpen && (
         <PaydayConfirmationDialog
           isOpen={paydayConfirmationOpen}
           onClose={() => {
