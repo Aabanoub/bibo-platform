@@ -8,6 +8,34 @@ import {
 
 export type VisionAnalysisMode = 'receipt' | 'document' | 'syllabus';
 
+const GROQ_SUPPORTED_AUDIO_EXTS = new Set([
+  'flac',
+  'mp3',
+  'mp4',
+  'mpeg',
+  'mpga',
+  'm4a',
+  'ogg',
+  'opus',
+  'wav',
+  'webm',
+]);
+
+/**
+ * Normalizes audio filenames for Groq Whisper compatibility — specifically
+ * rewriting Telegram's `.oga` Ogg/Opus voice-note extension to `.ogg`.
+ *
+ * @param filename - Raw filename or extension hint.
+ * @returns Groq-compatible filename guaranteed to end with a supported audio extension.
+ */
+export function normalizeGroqAudioFilename(filename: string): string {
+  const clean = (filename || 'recording.webm').trim();
+  const ext = clean.split('.').pop()?.toLowerCase() || '';
+  if (ext === 'oga') return clean.replace(/\.oga$/i, '.ogg');
+  if (GROQ_SUPPORTED_AUDIO_EXTS.has(ext)) return clean;
+  return 'voice.ogg';
+}
+
 /**
  * Transcribes an audio `Blob` using Groq Whisper (`whisper-large-v3-turbo`).
  * Shared across the web `/api/ai/transcribe` endpoint and Telegram voice-message handling.
@@ -28,8 +56,9 @@ export async function transcribeAudioWithGroq(
     throw new Error('Audio clip exceeds 25 MB limit.');
   }
 
+  const normalizedName = normalizeGroqAudioFilename(filename);
   const groqFormData = new FormData();
-  groqFormData.append('file', file, filename);
+  groqFormData.append('file', file, normalizedName);
   groqFormData.append('model', 'whisper-large-v3-turbo');
   groqFormData.append('response_format', 'json');
 

@@ -4,6 +4,7 @@ import {
   inferTelegramCategory,
   parseTelegramCommand,
 } from '@/lib/telegram-chief';
+import { normalizeGroqAudioFilename } from '@/lib/ai-media-server';
 
 describe('telegram-chief', () => {
   it('parses expense and income logging commands with category inference', () => {
@@ -105,5 +106,11 @@ describe('telegram-chief', () => {
     expect(morning).toContain('Exam Survival:* Physics (TOMORROW)');
     expect(morning).toContain('1. Finish Lab Report');
     expect(morning).toContain('`done 1`');
+  });
+
+  it('normalizes Telegram .oga voice files to Groq-compatible .ogg filenames', () => {
+    expect(normalizeGroqAudioFilename('voice.oga')).toBe('voice.ogg');
+    expect(normalizeGroqAudioFilename('clip.webm')).toBe('clip.webm');
+    expect(normalizeGroqAudioFilename('unknown.bin')).toBe('voice.ogg');
   });
 });

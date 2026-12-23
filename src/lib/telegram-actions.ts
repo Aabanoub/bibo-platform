@@ -912,10 +912,20 @@ export async function handleTelegramVoiceMessage(
   chatId: string | number
 ): Promise<{ handled: boolean; transcript: string }> {
   const { buffer, filePath } = await downloadTelegramFile(token, fileId);
-  const ext = filePath.split('.').pop() || 'ogg';
-  const blob = new Blob([new Uint8Array(buffer)], {
-    type: ext === 'mp3' ? 'audio/mpeg' : 'audio/ogg',
-  });
+  const rawExt = (filePath.split('.').pop() || 'ogg').toLowerCase();
+  // Telegram voice messages arrive as `.oga` (Ogg Opus container), which Groq Whisper expects as `.ogg`
+  const ext = rawExt === 'oga' ? 'ogg' : rawExt;
+  const mime =
+    ext === 'mp3'
+      ? 'audio/mpeg'
+      : ext === 'm4a' || ext === 'mp4'
+      ? 'audio/mp4'
+      : ext === 'wav'
+      ? 'audio/wav'
+      : ext === 'webm'
+      ? 'audio/webm'
+      : 'audio/ogg';
+  const blob = new Blob([new Uint8Array(buffer)], { type: mime });
   const transcript = await transcribeAudioWithGroq(blob, `voice.${ext}`);
 
   if (!transcript) {
