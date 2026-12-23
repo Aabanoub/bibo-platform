@@ -23,6 +23,14 @@ describe('telegram-chief', () => {
       description: 'freelance logo',
     });
 
+    expect(parseTelegramCommand('log a $1 food expense')).toEqual({
+      kind: 'log_transaction',
+      txType: 'expense',
+      amount: 1,
+      category: 'Food',
+      description: 'food',
+    });
+
     expect(inferTelegramCategory('uber ride home', 'expense')).toBe('Transport');
   });
 

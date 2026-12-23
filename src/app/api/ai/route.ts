@@ -13,6 +13,7 @@ import {
   type ActionExecuted,
 } from '@/lib/agent-tools';
 import { safeSecretEqual } from '@/lib/security-utils';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -209,6 +210,7 @@ export async function POST(req: NextRequest) {
       persona?: string;
       userContext?: UserPlatformData;
       userName?: string;
+      userId?: string;
       stream?: boolean;
     };
 
@@ -218,7 +220,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
     }
 
-    const { messages, persona, userContext, userName, stream = false } = body;
+    const { messages, persona, userContext, userName, userId, stream = false } = body;
 
     if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50) {
       return NextResponse.json(
@@ -251,6 +253,7 @@ export async function POST(req: NextRequest) {
     );
 
     let authenticatedUser: any = null;
+    let effectiveUserId: string | null = null;
     let supabaseClient: any = null;
     let resolvedName = userName || 'User';
     let liveContextPrompt = '';
@@ -261,6 +264,7 @@ export async function POST(req: NextRequest) {
         data: { user },
       } = await supabaseClient.auth.getUser();
       authenticatedUser = user;
+      effectiveUserId = user?.id || null;
 
       if (!authenticatedUser && !isInternalWebhookCall) {
         return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
@@ -276,8 +280,19 @@ export async function POST(req: NextRequest) {
           user.email?.split('@')[0] ||
           'User';
         liveContextPrompt = formatContextPrompt(platformData, resolvedName, { compact: true });
-      } else if (isInternalWebhookCall && userContext) {
-        liveContextPrompt = formatContextPrompt(userContext, resolvedName, { compact: true });
+      } else if (isInternalWebhookCall) {
+        // Strictly trust body.userId only when authenticated via x-internal-secret (e.g. Telegram webhook)
+        if (typeof userId === 'string' && userId.trim()) {
+          effectiveUserId = userId.trim();
+          supabaseClient = getSupabaseAdmin({ requireServiceRole: true });
+        }
+        if (userContext) {
+          liveContextPrompt = formatContextPrompt(userContext, resolvedName, { compact: true });
+        } else if (effectiveUserId && supabaseClient) {
+          const latestQuery = messages[messages.length - 1]?.content || '';
+          const platformData = await fetchUserPlatformData(supabaseClient, effectiveUserId, latestQuery);
+          liveContextPrompt = formatContextPrompt(platformData, resolvedName, { compact: true });
+        }
       }
     } catch (err) {
       if (!isInternalWebhookCall) {
@@ -317,7 +332,7 @@ export async function POST(req: NextRequest) {
      * @returns The tool result object passed back into the AI conversation.
      */
     const runTool = async (name: string, args: Record<string, any>) => {
-      if (!authenticatedUser || !supabaseClient) {
+      if (!effectiveUserId || !supabaseClient) {
         // Unauthenticated internal call can still run web_research
         if (name === 'web_research') {
           const { freeWebSearch } = await import('@/lib/ai-providers');
@@ -328,7 +343,7 @@ export async function POST(req: NextRequest) {
 
       const { toolResult, executedAction } = await executeAgentTool(
         supabaseClient,
-        authenticatedUser.id,
+        effectiveUserId,
         resolvedName,
         name,
         args
@@ -407,7 +422,7 @@ export async function POST(req: NextRequest) {
               await parseAndExecuteLegacyTextActions(
                 loopResult.reply,
                 supabaseClient,
-                authenticatedUser?.id || null,
+                effectiveUserId,
                 resolvedName
               );
 
@@ -485,7 +500,7 @@ export async function POST(req: NextRequest) {
     const { cleanReply, executed: legacyExecuted } = await parseAndExecuteLegacyTextActions(
       loopResult.reply,
       supabaseClient,
-      authenticatedUser?.id || null,
+      effectiveUserId,
       resolvedName
     );
 

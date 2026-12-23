@@ -119,21 +119,28 @@ export function parseTelegramCommand(rawText: string): TelegramCommand {
   if (lower === '/morning' || lower === 'morning') return { kind: 'briefing', mode: 'morning' };
   if (lower === '/evening' || lower === 'evening') return { kind: 'briefing', mode: 'evening' };
 
-  // Expense/income quick log: "spent 45 food coffee" / "log 120 uber" / "earned 1500 freelance"
+  // Expense/income quick log: "spent 45 food", "log a $1 food expense", "earned 1500 freelance"
   const txMatch = text.match(
-    /^(?:spent|spend|paid|pay|expense|log|earned|earn|income|received)\s+\$?(\d+(?:\.\d{1,2})?)(?:\s+(.+))?$/i
+    /^(?:spent|spend|paid|pay|expense|log|earned|earn|income|received)\s+(?:a|an|my|the)?\s*\$?(\d+(?:\.\d{1,2})?)\$?(?:\s+(?:on|for)\s+|\s+)?(.*)?$/i
   );
   if (txMatch) {
     const verb = text.split(/\s+/)[0].toLowerCase();
-    const txType: 'expense' | 'income' =
-      verb === 'earned' || verb === 'earn' || verb === 'income' || verb === 'received'
-        ? 'income'
-        : 'expense';
+    const rawRest = (txMatch[2] || '').trim();
+    const isIncomeCue =
+      verb === 'earned' ||
+      verb === 'earn' ||
+      verb === 'income' ||
+      verb === 'received' ||
+      /\b(income|salary|earned)\b/i.test(rawRest);
+    const txType: 'expense' | 'income' = isIncomeCue ? 'income' : 'expense';
     const amount = Number(txMatch[1]);
-    const rest = (txMatch[2] || '').trim();
+    const cleanedDesc = rawRest
+      .replace(/\b(expense|income|today|now)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (Number.isFinite(amount) && amount > 0 && amount <= 10_000_000) {
-      const category = inferTelegramCategory(rest, txType);
-      const description = rest || category;
+      const category = inferTelegramCategory(rawRest, txType);
+      const description = cleanedDesc || category;
       return {
         kind: 'log_transaction',
         txType,

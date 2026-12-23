@@ -136,6 +136,7 @@ export async function POST(req: NextRequest) {
         messages: [{ role: 'user', content: text }],
         persona: 'executive-assistant',
         userName: senderName,
+        userId: ownerUserId || undefined,
         userContext,
       }),
     });
