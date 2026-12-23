@@ -22,6 +22,7 @@ import { createClient } from '@/lib/supabase';
 import { useNavigation } from '@/context/NavigationContext';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import CountdownWidget from '@/components/CountdownWidget';
+import ExamSurvivalBanner from '@/components/ExamSurvivalBanner';
 import {
   type DashboardData,
   defaultDashboardData,
@@ -408,6 +409,9 @@ export default function DashboardClient({
 
       {/* Anchored Countdown Timer & Push Reminders */}
       <CountdownWidget />
+
+      {/* Exam Survival Mode (Auto-activates when an exam is <= 5 days away) */}
+      <ExamSurvivalBanner />
 
       {/* Summary Cards */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

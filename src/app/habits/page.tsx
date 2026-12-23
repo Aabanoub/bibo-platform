@@ -3,11 +3,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import { toLocalDateStr, parseLocalDate } from '@/lib/date-utils';
-import type { Habit, HabitLog, HabitFrequency } from '@/types';
+import type { Habit, HabitLog, HabitFrequency, TaskFolder } from '@/types';
+import { getExamDaysLeft, isEssentialExamHabit, EXAM_SURVIVAL_THRESHOLD_DAYS } from '@/lib/exam-survival';
 import {
   Plus,
   Trash2,
   AlertCircle,
+  AlertOctagon,
   Loader2,
   X,
   CheckCircle2,
@@ -15,6 +17,7 @@ import {
   Flame,
   BarChart3,
   CalendarDays,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 
@@ -167,6 +170,9 @@ export default function HabitsPage() {
   // view
   const [view, setView] = useState<'today' | 'week'>('today');
   const [togglingKeys, setTogglingKeys] = useState<Set<string>>(new Set());
+  const [urgentExamName, setUrgentExamName] = useState<string | null>(null);
+  const [urgentExamDays, setUrgentExamDays] = useState<number | null>(null);
+  const [essentialsOnly, setEssentialsOnly] = useState(false);
 
   // ---- fetch data ---------------------------------------------------------
   /**
@@ -176,7 +182,7 @@ export default function HabitsPage() {
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [habitsRes, logsRes] = await Promise.all([
+      const [habitsRes, logsRes, foldersRes] = await Promise.all([
         supabase
           .from('habits')
           .select('id, user_id, name, description, frequency, icon, color, created_at')
@@ -186,11 +192,30 @@ export default function HabitsPage() {
           .select('id, habit_id, user_id, completed_at, notes')
           .gte('completed_at', getDayStr(-365))
           .order('completed_at', { ascending: false }),
+        supabase
+          .from('task_folders')
+          .select('id, name, due_date, is_archived')
+          .eq('is_archived', false)
+          .not('due_date', 'is', null),
       ]);
       if (habitsRes.error) throw habitsRes.error;
       if (logsRes.error) throw logsRes.error;
       setHabits((habitsRes.data as Habit[]) ?? []);
       setLogs((logsRes.data as HabitLog[]) ?? []);
+
+      const upcoming = ((foldersRes.data as Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived'>[]) ?? [])
+        .map((f) => ({ folder: f, days: f.due_date ? getExamDaysLeft(f.due_date) : 999 }))
+        .filter((item) => item.days >= 0 && item.days <= EXAM_SURVIVAL_THRESHOLD_DAYS)
+        .sort((a, b) => a.days - b.days);
+
+      if (upcoming.length > 0) {
+        setUrgentExamName(upcoming[0].folder.name);
+        setUrgentExamDays(upcoming[0].days);
+      } else {
+        setUrgentExamName(null);
+        setUrgentExamDays(null);
+        setEssentialsOnly(false);
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to load habits');
     } finally {
@@ -531,8 +556,15 @@ export default function HabitsPage() {
     return Math.min(100, Math.round((completed / last30) * 100));
   };
 
-  const todayCompleted = habits.filter((h) => isCompletedOn(h.id, today)).length;
-  const todayTotal = habits.length;
+  const displayedHabits = useMemo(() => {
+    if (!essentialsOnly) return habits;
+    return habits.filter((h) => isEssentialExamHabit(h.name));
+  }, [habits, essentialsOnly]);
+
+  const pausedNonEssentialCount = habits.length - displayedHabits.length;
+
+  const todayCompleted = displayedHabits.filter((h) => isCompletedOn(h.id, today)).length;
+  const todayTotal = displayedHabits.length;
 
   // ---- render -------------------------------------------------------------
   return (
@@ -567,6 +599,38 @@ export default function HabitsPage() {
             </button>
           </div>
         </div>
+
+        {/* Exam Survival Notice (Only when an exam is <= 5 days away) */}
+        {urgentExamName && urgentExamDays !== null && (
+          <div className="mb-4 p-3 rounded-xl border border-amber-500/35 bg-gradient-to-r from-rose-950/35 via-slate-900 to-amber-950/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" />
+              <span className="text-slate-200">
+                <strong className="text-amber-300">Exam Survival:</strong> {urgentExamName}{' '}
+                {urgentExamDays === 0
+                  ? 'is today'
+                  : urgentExamDays === 1
+                  ? 'in 1 day'
+                  : `in ${urgentExamDays} days`}
+                {essentialsOnly && pausedNonEssentialCount > 0
+                  ? ` · ${pausedNonEssentialCount} non-essential habit${pausedNonEssentialCount === 1 ? '' : 's'} paused`
+                  : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEssentialsOnly((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors ${
+                essentialsOnly
+                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                  : 'bg-slate-900 text-amber-200 border-amber-500/40 hover:bg-slate-800'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{essentialsOnly ? 'Show All Habits' : 'Essentials Only'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Error */}
         {error && (
@@ -726,7 +790,7 @@ export default function HabitsPage() {
         ) : view === 'today' ? (
           /* ---- Today's View ------------------------------------------------ */
           <div className="space-y-3">
-            {habits.map((habit) => {
+            {displayedHabits.map((habit) => {
               const done = isCompletedOn(habit.id, today);
               const streak = computeStreak(habitLogs(habit.id), habit.frequency);
               const pct = completionPct(habit);
@@ -822,7 +886,7 @@ export default function HabitsPage() {
             </div>
 
             {/* Habit rows */}
-            {habits.map((habit) => {
+            {displayedHabits.map((habit) => {
               const streak = computeStreak(habitLogs(habit.id), habit.frequency);
 
               return (

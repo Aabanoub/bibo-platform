@@ -33,6 +33,10 @@ const SyllabusImportModal = dynamic(() => import('@/components/SyllabusImportMod
 const DeleteFolderDialog = dynamic(() => import('@/components/DeleteFolderDialog'), {
   ssr: false,
 });
+const RecallQuizModal = dynamic(() => import('@/components/RecallQuizModal'), {
+  ssr: false,
+});
+import { computeExamSurvivalState } from '@/lib/exam-survival';
 import { recoverUnfinishedTasks } from '@/lib/adaptive-scheduler';
 import { toLocalDateStr } from '@/lib/weekly-forecast';
 import { parseLocalDate } from '@/lib/date-utils';
@@ -48,6 +52,8 @@ import {
   CheckCircle2,
   Circle,
   AlertCircle,
+  AlertOctagon,
+  Brain,
   Loader2,
   X,
   Filter,
@@ -109,6 +115,7 @@ export default function TasksPage() {
   const [editingFolder, setEditingFolder] = useState<TaskFolder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<TaskFolder | null>(null);
   const [isSyllabusModalOpen, setIsSyllabusModalOpen] = useState(false);
+  const [survivalRecallTopic, setSurvivalRecallTopic] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -1996,6 +2003,11 @@ export default function TasksPage() {
     [activeDisplayed, foldersMap]
   );
 
+  const examSurvival = useMemo(
+    () => computeExamSurvivalState({ folders, tasks }),
+    [folders, tasks]
+  );
+
   // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
@@ -2059,6 +2071,63 @@ export default function TasksPage() {
           >
             Re-check
           </button>
+        </div>
+      )}
+
+      {/* ── EXAM SURVIVAL STRIP (AUTO-ACTIVE WHEN EXAM <= 5 DAYS AWAY) ── */}
+      {examSurvival.isActive && examSurvival.primaryExam && (
+        <div className="mb-4 p-3 sm:p-3.5 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-rose-950/35 via-slate-900/90 to-amber-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+            <div className="min-w-0 text-xs">
+              <p className="font-bold text-amber-200 truncate">
+                Exam Survival Mode: {examSurvival.primaryExam.folder.name} (
+                {examSurvival.primaryExam.daysLeft === 0
+                  ? 'Today'
+                  : examSurvival.primaryExam.daysLeft === 1
+                  ? 'Tomorrow'
+                  : `${examSurvival.primaryExam.daysLeft}d left`}
+                )
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {examSurvival.primaryExam.remainingTasks.length} remaining ·{' '}
+                {examSurvival.pausedChoresCount} non-urgent chore
+                {examSurvival.pausedChoresCount === 1 ? '' : 's'} can wait
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const examId = examSurvival.primaryExam!.folder.id;
+                setSelectedFolderId((prev) => (prev === examId ? null : examId));
+                setActiveMainTab('tasks');
+              }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                selectedFolderId === examSurvival.primaryExam.folder.id
+                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                  : 'bg-slate-900 text-amber-200 border-amber-500/40 hover:bg-slate-800'
+              }`}
+            >
+              {selectedFolderId === examSurvival.primaryExam.folder.id
+                ? 'Showing Exam Only'
+                : 'Focus Exam Only'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSurvivalRecallTopic(
+                  examSurvival.criticalLessons[0]?.title || examSurvival.primaryExam!.folder.name
+                )
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center gap-1 transition-colors"
+            >
+              <Brain className="w-3.5 h-3.5" />
+              <span>Recall</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -3497,6 +3566,14 @@ export default function TasksPage() {
           }
           onClose={() => setDeletingFolder(null)}
           onConfirm={handleDeleteFolder}
+        />
+      )}
+
+      {survivalRecallTopic && (
+        <RecallQuizModal
+          isOpen={Boolean(survivalRecallTopic)}
+          taskTitle={survivalRecallTopic}
+          onClose={() => setSurvivalRecallTopic(null)}
         />
       )}
 
