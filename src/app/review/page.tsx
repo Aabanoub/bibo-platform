@@ -19,6 +19,11 @@ import {
   type WeeklyStatsSummary,
 } from '@/lib/review-stats';
 import {
+  buildSpendFocusMatrix,
+  type SpendFocusCorrelationMatrix,
+} from '@/lib/spend-focus-correlation';
+import SpendFocusHeatmapCard from '@/components/SpendFocusHeatmapCard';
+import {
   Sparkles,
   CheckCircle2,
   Wallet,
@@ -220,6 +225,7 @@ export default function WeeklyReviewPage() {
   });
   const [correlations, setCorrelations] = useState<LifeCorrelationInsights | null>(null);
   const [calibration, setCalibration] = useState<DurationCalibrationSummary | null>(null);
+  const [spendFocusMatrix, setSpendFocusMatrix] = useState<SpendFocusCorrelationMatrix | null>(null);
 
   // -------------------------------------------------------------------------
   // Data Fetching & Weekly Analytics
@@ -323,6 +329,14 @@ export default function WeeklyReviewPage() {
         )
       );
       setCalibration(computeDurationCalibration((scheduleRows || []) as any));
+      setSpendFocusMatrix(
+        buildSpendFocusMatrix({
+          scheduleItems: (scheduleRows || []) as any,
+          habitLogs: (allHabitLogs || []) as any,
+          transactions: (monthTx || []) as any,
+          tasks: (allTasks || []) as any,
+        })
+      );
     } catch (err) {
       console.error('Failed to load weekly review data:', err);
     } finally {
@@ -573,6 +587,9 @@ Score out of 10 with brief justification based specifically on this 7-day window
             </p>
           </div>
         </div>
+
+        {/* 30-Day Spend & Focus Correlation Heatmap */}
+        <SpendFocusHeatmapCard matrix={spendFocusMatrix} />
 
         {/* Cross-Domain Life Correlations */}
         {correlations && correlations.bullets.length > 0 && (
