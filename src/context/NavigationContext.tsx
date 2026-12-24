@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase';
+import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 import type { Notification } from '@/types';
 import {
   StickyNote,
@@ -102,7 +103,7 @@ function toUserSummary(u: any): AuthUserSummary {
     id: u.id,
     email: u.email,
     name: u.user_metadata?.full_name || u.user_metadata?.name || u.email?.split('@')[0] || 'User',
-    avatar: u.user_metadata?.avatar_url,
+    avatar: extractUserAvatarUrl(u),
   };
 }
 

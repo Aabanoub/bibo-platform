@@ -2,6 +2,7 @@ import { type EmailOtpType } from '@supabase/supabase-js';
 import { type NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { sanitizeRedirectPath } from '@/lib/security-utils';
+import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,8 +58,33 @@ export async function GET(request: NextRequest) {
 
     // 1. PKCE code exchange flow (OAuth & email confirmations)
     if (code) {
-      const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+      const { data: exchangeData, error: exchangeError } =
+        await supabase.auth.exchangeCodeForSession(code);
       if (!exchangeError) {
+        // Persist OAuth display name & Google profile picture into the user's Evolve profile
+        const authUser = exchangeData?.user;
+        if (authUser) {
+          const avatarUrl = extractUserAvatarUrl(authUser);
+          const resolvedName =
+            authUser.user_metadata?.full_name ||
+            authUser.user_metadata?.name ||
+            authUser.email?.split('@')[0];
+
+          try {
+            const profileUpdate: Record<string, any> = {
+              id: authUser.id,
+              updated_at: new Date().toISOString(),
+            };
+            if (resolvedName) profileUpdate.full_name = resolvedName;
+            if (avatarUrl) profileUpdate.avatar_url = avatarUrl;
+
+            await supabase
+              .from('profiles')
+              .upsert(profileUpdate, { onConflict: 'id' });
+          } catch {
+            // Non-fatal: auth session and user_metadata still provide avatar/name immediately
+          }
+        }
         return response;
       }
       console.warn('Auth code exchange notice:', exchangeError.message);

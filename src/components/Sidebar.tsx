@@ -72,6 +72,11 @@ export default function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [aiCommandOpen, setAiCommandOpen] = useState(false);
   const [isDesktopDevice, setIsDesktopDevice] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatar]);
 
   // Detect desktop PC browsers so PC-only links stay hidden on mobile devices
   useEffect(() => {
@@ -277,13 +282,15 @@ export default function Sidebar() {
       >
         {user ? (
           <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'}`}>
-            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-purple-600 text-sm font-semibold text-white uppercase">
-              {user.avatar ? (
+            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-blue-500 to-purple-600 text-sm font-semibold text-white uppercase">
+              {user.avatar && !avatarError ? (
                 <img
                   src={user.avatar}
-                  alt="Avatar"
+                  alt={user.name || 'Avatar'}
                   loading="lazy"
                   decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarError(true)}
                   className="h-9 w-9 rounded-full object-cover"
                 />
               ) : (
@@ -370,10 +377,22 @@ export default function Sidebar() {
           <NotificationBell collapsed={true} placement="top" />
           <Link
             href="/settings"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/80 text-slate-400 hover:bg-slate-800 hover:text-white transition active:scale-95"
-            aria-label="Settings"
+            className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-slate-800/80 text-slate-400 hover:bg-slate-800 hover:text-white transition active:scale-95 border border-slate-700/70"
+            aria-label="Profile & Settings"
           >
-            <Settings size={16} />
+            {user?.avatar && !avatarError ? (
+              <img
+                src={user.avatar}
+                alt={user.name || 'Profile'}
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarError(true)}
+                className="h-8 w-8 rounded-full object-cover"
+              />
+            ) : (
+              <Settings size={16} />
+            )}
           </Link>
         </div>
       </header>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase';
+import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 import ResetDataModal from '@/components/ResetDataModal';
 import TelegramChiefCard from '@/components/TelegramChiefCard';
 import { useTheme, THEMES, ThemeId } from '@/context/ThemeContext';
@@ -132,8 +133,10 @@ export default function SettingsPage() {
     id: string;
     email: string;
     name: string;
+    avatar?: string;
     createdAt: string;
   } | null>(null);
+  const [avatarError, setAvatarError] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [savingName, setSavingName] = useState(false);
@@ -188,6 +191,7 @@ export default function SettingsPage() {
           id: authUser.id,
           email: authUser.email || '',
           name,
+          avatar: extractUserAvatarUrl(authUser),
           createdAt: authUser.created_at
             ? new Date(authUser.created_at).toLocaleDateString()
             : 'Unknown',
@@ -315,13 +319,25 @@ export default function SettingsPage() {
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <div
-                  className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl shadow-md transition-all ${
+                  className={`flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl shadow-md transition-all ${
                     isGirly
                       ? 'bg-pink-500/20 text-pink-400 border border-pink-500/30'
                       : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
                   }`}
                 >
-                  <User size={20} />
+                  {user?.avatar && !avatarError ? (
+                    <img
+                      src={user.avatar}
+                      alt={user.name || 'Profile avatar'}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarError(true)}
+                      className="h-10 w-10 object-cover"
+                    />
+                  ) : (
+                    <User size={20} />
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">

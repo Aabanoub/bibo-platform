@@ -25,7 +25,7 @@ export function buildContentSecurityPolicy(
     "default-src 'self'",
     `script-src ${scriptTokens.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://*.supabase.co",
+    "img-src 'self' data: blob: https://*.supabase.co https://*.googleusercontent.com",
     "font-src 'self' data:",
     "connect-src 'self' http://127.0.0.1:5000 http://localhost:5000 https://*.supabase.co wss://*.supabase.co https://speed.cloudflare.com https://locate.measurementlab.net https://*.measurement-lab.org wss://*.measurement-lab.org https://challenges.cloudflare.com",
     "frame-src 'self' https://challenges.cloudflare.com",
