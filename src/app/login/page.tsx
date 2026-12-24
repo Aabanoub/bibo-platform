@@ -462,9 +462,9 @@ export default function LoginPage() {
       </div>
 
       {/* Main Responsive Stage */}
-      <div className="relative z-10 grid w-full max-w-5xl items-center gap-8 lg:grid-cols-12 lg:gap-10">
+      <div className="relative z-10 grid w-full max-w-5xl grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
         {/* Left Showcase Column (Desktop hero + interactive status) */}
-        <section className="hidden lg:col-span-6 lg:flex lg:flex-col lg:gap-6 animate-fade-in">
+        <section className="hidden min-w-0 lg:col-span-6 lg:flex lg:flex-col lg:gap-6 animate-fade-in">
           <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/80 px-3.5 py-1.5 text-xs font-bold tracking-wider text-slate-200 shadow-lg">
             <span
               className={`h-2 w-2 rounded-full animate-pulse ${
@@ -544,10 +544,10 @@ export default function LoginPage() {
         </section>
 
         {/* Right Auth Column (Works solo & full-width on Mobile, balanced card on Desktop) */}
-        <section className="mx-auto w-full max-w-md lg:col-span-6 animate-fade-in">
+        <section className="mx-auto w-full min-w-0 max-w-md lg:col-span-6 animate-fade-in">
           {/* Mobile Playful Vibe Bar */}
-          <div className="mb-4 flex items-center justify-between gap-2 rounded-full border border-slate-800 bg-slate-900/85 px-3 py-1.5 lg:hidden">
-            <span className="truncate text-[11px] font-bold tracking-wide text-slate-200">
+          <div className="mb-4 flex w-full min-w-0 items-center justify-between gap-2 rounded-full border border-slate-800 bg-slate-900/85 px-3 py-1.5 lg:hidden">
+            <span className="min-w-0 flex-1 truncate text-[11px] font-bold tracking-wide text-slate-200">
               {activeQuip.badge} • {activeQuip.headline}
             </span>
             <button
@@ -733,7 +733,7 @@ export default function LoginPage() {
                         type="button"
                         onClick={() => handleGenderSelect('female')}
                         aria-pressed={gender === 'female'}
-                        className={`flex min-h-[54px] items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-all active:scale-95 ${
+                        className={`flex min-h-[54px] min-w-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-all active:scale-95 ${
                           gender === 'female'
                             ? 'border-pink-400 bg-pink-500/20 text-pink-100 shadow-lg shadow-pink-500/20 ring-2 ring-pink-400/40'
                             : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-pink-500/40 hover:text-pink-200'
@@ -750,7 +750,7 @@ export default function LoginPage() {
                         type="button"
                         onClick={() => handleGenderSelect('male')}
                         aria-pressed={gender === 'male'}
-                        className={`flex min-h-[54px] items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-all active:scale-95 ${
+                        className={`flex min-h-[54px] min-w-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-all active:scale-95 ${
                           gender === 'male'
                             ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100 shadow-lg shadow-cyan-500/20 ring-2 ring-cyan-400/40'
                             : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-cyan-500/40 hover:text-cyan-200'
