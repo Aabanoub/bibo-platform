@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
+import EvolveLogoMark from '@/components/EvolveLogoMark';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
@@ -139,9 +139,7 @@ export default function Sidebar() {
               isStudyLockdownActive ? 'pointer-events-none opacity-40 cursor-not-allowed' : ''
             }`}
           >
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-xl overflow-hidden shadow-md shadow-purple-500/20 border border-purple-500/30 bg-[#0f172a]">
-              <Image src="/logo-sm.webp" alt="Evolve" width={32} height={32} priority className="w-full h-full object-cover" />
-            </div>
+            <EvolveLogoMark size={32} />
             <span
               className={`text-lg font-extrabold tracking-wider bg-clip-text text-transparent bg-gradient-to-r transition-all ${
                 theme === 'forest-gravity'
@@ -160,9 +158,7 @@ export default function Sidebar() {
           </Link>
         )}
         {collapsed && (
-          <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-xl overflow-hidden shadow-md shadow-purple-500/20 border border-purple-500/30 bg-[#0f172a]">
-            <Image src="/logo-sm.webp" alt="Evolve" width={32} height={32} priority className="w-full h-full object-cover" />
-          </div>
+          <EvolveLogoMark size={32} className="mx-auto" />
         )}
         <button
           onClick={() => setCollapsed(!collapsed)}
@@ -348,9 +344,7 @@ export default function Sidebar() {
             <Menu size={20} />
           </button>
           <Link href="/" className="flex items-center gap-2">
-            <div className="relative flex h-7 w-7 items-center justify-center rounded-lg overflow-hidden shadow-sm shadow-purple-500/20 border border-purple-500/30 bg-[#0f172a]">
-              <Image src="/logo-sm.webp" alt="Evolve" width={28} height={28} priority className="w-full h-full object-cover" />
-            </div>
+            <EvolveLogoMark size={28} />
             <span
               className={`font-extrabold text-sm tracking-wide bg-clip-text text-transparent bg-gradient-to-r transition-all ${
                 isGirly

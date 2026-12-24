@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, FormEvent } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import EvolveLogoMark from '@/components/EvolveLogoMark';
 import {
   Mail,
   Lock,
@@ -350,9 +350,7 @@ export default function LoginPage() {
       <div className="relative w-full max-w-md animate-fade-in">
         {/* Logo & Title */}
         <div className="mb-6 text-center">
-          <div className="relative mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl overflow-hidden shadow-xl shadow-purple-500/25 border border-purple-500/30 bg-[#0f172a] animate-evolve-float">
-            <Image src="/logo-sm.webp" alt="Evolve" width={64} height={64} priority className="w-full h-full object-cover" />
-          </div>
+          <EvolveLogoMark size={64} className="mx-auto mb-3 animate-evolve-float" />
           <h1 className="text-2xl font-black tracking-wider text-white">
             Welcome to{' '}
             <span
