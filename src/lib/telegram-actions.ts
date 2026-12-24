@@ -10,7 +10,7 @@ import { parseBrainDump } from '@/lib/brain-dump';
 import { executeAgentTool } from '@/lib/agent-tools';
 import {
   analyzeImageWithGeminiVision,
-  transcribeAudioWithGroq,
+  transcribeAudioSmart,
   type VisionAnalysisMode,
 } from '@/lib/ai-media-server';
 import { normalizeExamTableResult } from '@/lib/exam-table';
@@ -830,8 +830,9 @@ export async function handleTelegramCallbackQuery(
 }
 
 /**
- * Transcribes an incoming Telegram Voice/Audio note with Groq Whisper, checks for
- * deterministic fast/multi-intent commands (or falls back to the full AI assistant).
+ * Transcribes an incoming Telegram Voice/Audio note using the smart bilingual audio
+ * pipeline (Gemini Native Audio primary + Groq Whisper v3 & code-switching repair fallback)
+ * with active task folder hints, then routes to fast commands, brain dump, or full AI.
  */
 export async function handleTelegramVoiceMessage(
   token: string,
@@ -841,9 +842,20 @@ export async function handleTelegramVoiceMessage(
   senderName: string,
   chatId: string | number
 ): Promise<{ handled: boolean; transcript: string }> {
-  const { buffer, filePath } = await downloadTelegramFile(token, fileId);
+  const [{ buffer, filePath }, { data: foldersData }] = await Promise.all([
+    downloadTelegramFile(token, fileId),
+    supabase
+      .from('task_folders')
+      .select('id, name')
+      .eq('user_id', userId)
+      .eq('is_archived', false),
+  ]);
+
+  const folderList = (foldersData as Array<{ id: string; name: string }>) || [];
+  const folderNames = folderList.map((f) => f.name);
+
   const rawExt = (filePath.split('.').pop() || 'ogg').toLowerCase();
-  // Telegram voice messages arrive as `.oga` (Ogg Opus container), which Groq Whisper expects as `.ogg`
+  // Telegram voice messages arrive as `.oga` (Ogg Opus container), which audio engines expect as `.ogg`
   const ext = rawExt === 'oga' ? 'ogg' : rawExt;
   const mime =
     ext === 'mp3'
@@ -856,7 +868,7 @@ export async function handleTelegramVoiceMessage(
       ? 'audio/webm'
       : 'audio/ogg';
   const blob = new Blob([new Uint8Array(buffer)], { type: mime });
-  const transcript = await transcribeAudioWithGroq(blob, `voice.${ext}`);
+  const transcript = await transcribeAudioSmart(blob, `voice.${ext}`, { folderNames });
 
   if (!transcript) {
     await sendTelegramMarkdown(token, chatId, '🎤 Could not hear clear speech in that voice note.');
@@ -872,15 +884,7 @@ export async function handleTelegramVoiceMessage(
   }
 
   // Check if transcript looks like a multi-part brain dump (2+ structured routes)
-  const { data: foldersData } = await supabase
-    .from('task_folders')
-    .select('id, name')
-    .eq('user_id', userId)
-    .eq('is_archived', false);
-  const brainDump = parseBrainDump(
-    transcript,
-    (foldersData as Array<{ id: string; name: string }>) || []
-  );
+  const brainDump = parseBrainDump(transcript, folderList);
   if (brainDump.items.length >= 2) {
     const bdResp = await executeTelegramBrainDump(supabase, userId, transcript);
     await sendTelegramMarkdown(token, chatId, bdResp.text, bdResp.replyMarkup);

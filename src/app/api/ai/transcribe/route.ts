@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
-import { transcribeAudioWithGroq } from '@/lib/ai-media-server';
+import { transcribeAudioSmart } from '@/lib/ai-media-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -31,8 +31,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Audio clip exceeds 25 MB limit.' }, { status: 413 });
     }
 
+    const { data: foldersData } = await supabase
+      .from('task_folders')
+      .select('name')
+      .eq('user_id', user.id)
+      .eq('is_archived', false);
+
+    const folderNames = ((foldersData as Array<{ name: string }>) || []).map((f) => f.name);
     const filename = (file as any).name || 'recording.webm';
-    const text = await transcribeAudioWithGroq(file, filename);
+    const text = await transcribeAudioSmart(file, filename, { folderNames });
 
     return NextResponse.json({ text });
   } catch (err: unknown) {

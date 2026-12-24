@@ -557,21 +557,48 @@ async function executeAgentToolInternal(
       const difficulty = ['easy', 'medium', 'hard'].includes(args.difficulty)
         ? args.difficulty
         : 'medium';
+      const parsedDuration = Number(args.estimated_duration);
       const estimated_duration =
-        typeof args.estimated_duration === 'number' && args.estimated_duration > 0
-          ? Math.round(args.estimated_duration)
+        Number.isFinite(parsedDuration) && parsedDuration > 0
+          ? Math.round(parsedDuration)
           : 30;
       const due_date = args.due_date ? new Date(args.due_date).toISOString() : null;
 
       let folder_id: string | null = null;
       if (args.folder_name) {
+        const rawFolder = String(args.folder_name).trim();
         const { data: fFound } = await supabase
           .from('task_folders')
           .select('id')
           .eq('user_id', userId)
-          .ilike('name', `%${String(args.folder_name).trim()}%`)
+          .ilike('name', `%${rawFolder}%`)
           .limit(1);
         folder_id = fFound?.[0]?.id || null;
+
+        // Secondary fuzzy match: handles cases like "Arabic folder" -> folder "Arabic"
+        if (!folder_id) {
+          const strippedFolder = rawFolder
+            .replace(/\b(folder|subject|course)\b|مجلد|فولدر/gi, '')
+            .trim()
+            .toLowerCase();
+          const { data: allFolders } = await supabase
+            .from('task_folders')
+            .select('id, name')
+            .eq('user_id', userId)
+            .eq('is_archived', false);
+
+          const candidate = ((allFolders as Array<{ id: string; name: string }>) || []).find(
+            (f) => {
+              const lowerName = f.name.trim().toLowerCase();
+              return (
+                lowerName === strippedFolder ||
+                (strippedFolder.length >= 2 && lowerName.includes(strippedFolder)) ||
+                (lowerName.length >= 2 && rawFolder.toLowerCase().includes(lowerName))
+              );
+            }
+          );
+          folder_id = candidate?.id || null;
+        }
       }
 
       const { data, error } = await supabase

@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import {
+  generatePlainText,
   getCandidateModels,
   getGeminiApiKey,
   isModelOnCooldown,
@@ -36,17 +37,257 @@ export function normalizeGroqAudioFilename(filename: string): string {
   return 'voice.ogg';
 }
 
+export type AudioTranscriptionOptions = {
+  /** Known folder names for the active user to improve code-switching spelling. */
+  folderNames?: string[];
+  /** Optional Whisper conditioning prompt when calling Groq directly. */
+  prompt?: string;
+  /** Optional Groq Whisper model override (`'whisper-large-v3'` or `'whisper-large-v3-turbo'`). */
+  model?: string;
+};
+
 /**
- * Transcribes an audio `Blob` using Groq Whisper (`whisper-large-v3-turbo`).
- * Shared across the web `/api/ai/transcribe` endpoint and Telegram voice-message handling.
+ * Infers a clean audio MIME type from a filename extension or fallback `Blob.type`.
+ *
+ * @param filename - Audio filename or extension hint.
+ * @param fallbackType - Existing `Blob.type` value if already populated.
+ * @returns Standard audio MIME string supported by Gemini and Groq.
+ */
+export function inferAudioMimeType(filename: string, fallbackType?: string): string {
+  const cleanFallback = (fallbackType || '').split(';')[0].trim().toLowerCase();
+  if (cleanFallback.startsWith('audio/')) {
+    if (cleanFallback === 'audio/oga' || cleanFallback === 'audio/opus') return 'audio/ogg';
+    return cleanFallback;
+  }
+
+  const ext = (filename || '').trim().split('.').pop()?.toLowerCase() || '';
+  switch (ext) {
+    case 'mp3':
+    case 'mpeg':
+    case 'mpga':
+      return 'audio/mpeg';
+    case 'm4a':
+    case 'mp4':
+      return 'audio/mp4';
+    case 'wav':
+      return 'audio/wav';
+    case 'webm':
+      return 'audio/webm';
+    case 'flac':
+      return 'audio/flac';
+    case 'oga':
+    case 'ogg':
+    case 'opus':
+    default:
+      return 'audio/ogg';
+  }
+}
+
+/**
+ * Removes surrounding quotes or markdown wrappers accidentally returned by transcription models.
+ *
+ * @param raw - Raw transcript string from Gemini or Whisper.
+ * @returns Cleaned single-block transcript string.
+ */
+export function normalizeTranscriptOutput(raw: string): string {
+  let cleaned = (raw || '').trim();
+  if (!cleaned) return '';
+  cleaned = cleaned.replace(/^```(?:\w+)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Builds bilingual (Arabic + English code-switching) system and conditioning prompts
+ * tailored to Evolve Life OS vocabulary and the user's task folder names.
+ *
+ * @param folderNames - Optional list of active task folder names for contextual recognition.
+ * @returns Prompt pair containing `geminiSystemPrompt` and concise `whisperPrompt`.
+ */
+export function buildBilingualAudioPrompt(folderNames?: string[]): {
+  geminiSystemPrompt: string;
+  whisperPrompt: string;
+} {
+  const uniqueFolders = Array.from(
+    new Set(
+      (folderNames || [])
+        .map((name) => name.trim())
+        .filter((name) => name.length > 0)
+    )
+  ).slice(0, 25);
+
+  const folderContextLine =
+    uniqueFolders.length > 0
+      ? `\nKnown user task folders (match exact spelling/casing when spoken): ${uniqueFolders.join(', ')}.`
+      : '';
+
+  const geminiSystemPrompt = `You are a professional verbatim speech-to-text transcriber for Evolve Life OS.
+The speaker naturally code-switches between English and Arabic (including Egyptian Arabic and Modern Standard Arabic) within the same sentence.
+
+CRITICAL SCRIPT & ACCURACY RULES:
+1. Transcribe the exact spoken words verbatim without translating, summarizing, or adding commentary.
+2. Keep English words in English Latin script (e.g., add, folder, task, video, lesson, lecture, duration, minutes, min, priority, high, urgent, due, Arabic, English, Physics, Chemistry, Math).
+3. Keep Arabic words and titles in clean Arabic script (e.g., مراجعة نحو, حصة, درس, فيزياء, كيمياء, امتحان).
+4. NEVER transliterate English words into Arabic letters (never write فولدر or فيديو or ديوريشن or ارابيك when the speaker spoke English), and NEVER transliterate spoken Arabic phrases into Latin letters.
+5. Preserve numbers, durations, times, and amounts as digits (e.g., 71 minutes, 45 min, 200 EGP).
+6. Return ONLY the clean transcript text with natural punctuation and no quotes or markdown.${folderContextLine}`;
+
+  const whisperFolders =
+    uniqueFolders.length > 0 ? ` Folders: ${uniqueFolders.slice(0, 12).join(', ')}.` : '';
+
+  const whisperPrompt = `Bilingual Arabic and English code-switching voice command for Evolve Life OS. Keep English words in English and Arabic titles in Arabic script. Example: Add to the Arabic folder a video called مراجعة نحو and its duration is 71 minutes. سجل مهمة جديدة في folder الفيزياء.${whisperFolders}`;
+
+  return { geminiSystemPrompt, whisperPrompt };
+}
+
+/**
+ * Repairs Groq Whisper bilingual code-switching output when phonetic Arabic transliterations
+ * replace spoken English domain words, while keeping true Arabic titles intact.
+ *
+ * @param rawTranscript - Raw transcript returned by Whisper.
+ * @param folderNames - Optional list of user folder names for exact spelling recovery.
+ * @returns Cleaned bilingual transcript, or `rawTranscript` on bypass/fallback.
+ */
+export async function repairBilingualTranscript(
+  rawTranscript: string,
+  folderNames?: string[]
+): Promise<string> {
+  const baseline = normalizeTranscriptOutput(rawTranscript);
+  if (!baseline || !/[\u0600-\u06FF]/.test(baseline)) {
+    return baseline;
+  }
+
+  const uniqueFolders = Array.from(
+    new Set(
+      (folderNames || [])
+        .map((name) => name.trim())
+        .filter((name) => name.length > 0)
+    )
+  ).slice(0, 25);
+
+  const systemPrompt = `You fix speech-to-text transcripts where a user spoke mixed English + Arabic (Egyptian Arabic/MSA) and Whisper phonetically transliterated English words into Arabic letters.
+
+RULES:
+- Restore words that were clearly spoken in English back into proper English words (for example: أرابيك/ارابيك -> Arabic, فولدر -> folder, تاسك -> task, فيديو -> video, ديوريشن -> duration, مينتس/مينيت -> minutes, أد/أضف if phonetic "اد" -> add, ليسون -> lesson, بريورتي -> priority, هاي -> high, أرجنت -> urgent).
+- Keep genuine Arabic words, names, and lesson/task titles in natural Arabic script (e.g., مراجعة نحو, حصة كيمياء, الفصل الأول).
+- Keep numbers and durations as digits.
+- Do NOT translate pure Arabic sentences into English, and do NOT invent extra words.
+- Return ONLY the repaired single-line transcript with no explanation.${
+    uniqueFolders.length > 0 ? `\nUser task folders: ${uniqueFolders.join(', ')}.` : ''
+  }`;
+
+  try {
+    const { text } = await generatePlainText(systemPrompt, baseline, {
+      temperature: 0.1,
+      maxTokens: 512,
+      strategy: 'speed',
+    });
+    const repaired = normalizeTranscriptOutput(text);
+    if (!repaired || repaired.length > baseline.length * 3 + 40) {
+      return baseline;
+    }
+    return repaired;
+  } catch {
+    return baseline;
+  }
+}
+
+/**
+ * Transcribes an audio `Blob` using Gemini native multimodal audio across candidate models
+ * with automatic 429 cooldown failover. Excels at Arabic + English code-switching.
+ *
+ * @param file - Audio binary (`ogg`, `webm`, `mp4`, `mp3`, `wav`, etc.).
+ * @param filename - Filename hint including extension.
+ * @param options - Optional transcription options (such as user `folderNames`).
+ * @returns Clean verbatim bilingual transcript.
+ */
+export async function transcribeAudioWithGemini(
+  file: Blob,
+  filename: string = 'voice.ogg',
+  options?: AudioTranscriptionOptions
+): Promise<string> {
+  const geminiKey = getGeminiApiKey();
+  if (!geminiKey) {
+    throw new Error('Gemini API key is not configured for audio transcription.');
+  }
+  if (file.size > 19 * 1024 * 1024) {
+    throw new Error('Audio clip exceeds Gemini inline audio limit (19 MB).');
+  }
+
+  const mimeType = inferAudioMimeType(filename, file.type);
+  const arrayBuffer = await file.arrayBuffer();
+  const base64Audio = Buffer.from(arrayBuffer).toString('base64');
+  if (!base64Audio) {
+    throw new Error('Missing audio payload.');
+  }
+
+  const { geminiSystemPrompt } = buildBilingualAudioPrompt(options?.folderNames);
+  const ai = new GoogleGenAI({ apiKey: geminiKey });
+  const candidateModels = getCandidateModels('gemini');
+  let lastError: unknown = null;
+
+  for (const modelName of candidateModels) {
+    if (isModelOnCooldown('gemini', modelName)) continue;
+
+    try {
+      const audioPart = {
+        inlineData: {
+          data: base64Audio,
+          mimeType,
+        },
+      };
+
+      const result = await Promise.race([
+        ai.models.generateContent({
+          model: modelName,
+          contents: [geminiSystemPrompt, audioPart],
+          config: { temperature: 0.1 },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout on Gemini audio ${modelName}`)), 20_000)
+        ),
+      ]);
+
+      const cleaned = normalizeTranscriptOutput(result.text || '');
+      if (cleaned) return cleaned;
+    } catch (err: any) {
+      lastError = err;
+      const msg = String(err?.message || '').toLowerCase();
+      if (
+        msg.includes('429') ||
+        msg.includes('quota') ||
+        msg.includes('rate') ||
+        msg.includes('resource_exhausted')
+      ) {
+        markModelCooldown('gemini', modelName);
+      }
+      console.warn(`[Gemini Audio] Model ${modelName} failed:`, err);
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Failed to transcribe audio with Gemini');
+}
+
+/**
+ * Transcribes an audio `Blob` using Groq Whisper (`whisper-large-v3` by default, or an override).
+ * Supports optional bilingual conditioning prompts for improved Arabic/English recognition.
  *
  * @param file - Audio binary (`webm`, `ogg`, `mp4`, `mp3`, `wav`, etc.).
  * @param filename - Filename hint including extension (e.g. `'voice.ogg'`).
+ * @param options - Optional conditioning `prompt` and `model` override.
  * @returns Trimmed transcript text.
  */
 export async function transcribeAudioWithGroq(
   file: Blob,
-  filename: string = 'recording.webm'
+  filename: string = 'recording.webm',
+  options?: AudioTranscriptionOptions
 ): Promise<string> {
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (!groqKey) {
@@ -59,8 +300,11 @@ export async function transcribeAudioWithGroq(
   const normalizedName = normalizeGroqAudioFilename(filename);
   const groqFormData = new FormData();
   groqFormData.append('file', file, normalizedName);
-  groqFormData.append('model', 'whisper-large-v3-turbo');
+  groqFormData.append('model', options?.model || 'whisper-large-v3');
   groqFormData.append('response_format', 'json');
+  if (options?.prompt) {
+    groqFormData.append('prompt', options.prompt);
+  }
 
   const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST',
@@ -76,7 +320,62 @@ export async function transcribeAudioWithGroq(
   }
 
   const data = await res.json();
-  return data?.text?.trim() || '';
+  return normalizeTranscriptOutput(data?.text || '');
+}
+
+/**
+ * Smart multi-engine voice transcription router optimized for mixed Arabic + English
+ * code-switching at zero extra cost:
+ * 1. **Primary (`Gemini Native Audio`)**: Sends raw audio directly to Gemini with script & folder hints.
+ * 2. **Fallback (`Groq Whisper large-v3` -> `large-v3-turbo`)**: Uses a bilingual prompt + automatic
+ *    LLM code-switching repair when Arabic/English transliteration artifacts occur.
+ *
+ * @param file - Audio binary (`ogg`, `webm`, `mp4`, `mp3`, `wav`, etc.).
+ * @param filename - Filename hint including extension (e.g. `'voice.ogg'`).
+ * @param options - Optional context such as user `folderNames`.
+ * @returns Clean, verbatim bilingual transcript ready for command/AI execution.
+ */
+export async function transcribeAudioSmart(
+  file: Blob,
+  filename: string = 'recording.webm',
+  options?: AudioTranscriptionOptions
+): Promise<string> {
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error('Audio clip exceeds 25 MB limit.');
+  }
+
+  if (getGeminiApiKey()) {
+    try {
+      const geminiText = await transcribeAudioWithGemini(file, filename, options);
+      if (geminiText) return geminiText;
+    } catch (err) {
+      console.warn('[Smart Audio] Gemini native transcription failed, falling back to Groq Whisper:', err);
+    }
+  }
+
+  const { whisperPrompt } = buildBilingualAudioPrompt(options?.folderNames);
+  const whisperModels = ['whisper-large-v3', 'whisper-large-v3-turbo'];
+  let lastGroqError: unknown = null;
+
+  for (const model of whisperModels) {
+    try {
+      const rawText = await transcribeAudioWithGroq(file, filename, {
+        ...options,
+        model,
+        prompt: options?.prompt || whisperPrompt,
+      });
+      if (rawText) {
+        return await repairBilingualTranscript(rawText, options?.folderNames);
+      }
+    } catch (err) {
+      lastGroqError = err;
+      console.warn(`[Smart Audio] Groq ${model} failed:`, err);
+    }
+  }
+
+  throw lastGroqError instanceof Error
+    ? lastGroqError
+    : new Error('Voice transcription failed across all available providers.');
 }
 
 /**
