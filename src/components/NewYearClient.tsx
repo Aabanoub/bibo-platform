@@ -950,7 +950,8 @@ export default function NewYearClient({
                   </p>
                   <p className="text-xs text-emerald-200">
                     Added {commitResult.foldersCreated} folder(s), {commitResult.tasksCreated}{' '}
-                    task(s), and {commitResult.habitsCreated} new habit(s)
+                    task(s) ({commitResult.sessionsScheduled} auto-scheduled onto your calendar), and{' '}
+                    {commitResult.habitsCreated} new habit(s)
                     {commitResult.noteId ? ' + pinned your 2027 Blueprint note.' : '.'}
                   </p>
                 </div>

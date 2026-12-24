@@ -6,6 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import PwaRegister from '@/components/PwaRegister';
 import AppSplashLoader from '@/components/AppSplashLoader';
+import SeasonalSnowOverlay from '@/components/SeasonalSnowOverlay';
 import GlobalActiveStudyGuard from '@/components/GlobalActiveStudyGuard';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { NavigationProvider } from '@/context/NavigationContext';
@@ -81,6 +82,7 @@ export default function RootLayout({
         <PwaRegister />
         <ThemeProvider>
           <AppSplashLoader />
+          <SeasonalSnowOverlay />
           <NavigationProvider>
             <GlobalActiveStudyGuard />
             <div className="flex h-screen overflow-hidden flex-col lg:flex-row">

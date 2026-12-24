@@ -8,6 +8,8 @@
 
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskDifficulty = "easy" | "medium" | "hard";
+export type FolderAffinity = "love" | "neutral" | "heavy";
+export type DailyMood = "great" | "normal" | "low";
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type ScheduleSessionType = "task" | "break" | "review";
 export type TransactionType = "income" | "expense";
@@ -34,6 +36,11 @@ export interface Profile {
   high_focus_end?: string;
   preferred_break_duration?: number;
   max_daily_study_minutes?: number;
+  daily_mood?: DailyMood | null;
+  daily_mood_date?: string | null;
+  daily_hours_available?: number | null;
+  telegram_chat_id?: string | null;
+  telegram_timezone?: string | null;
   active_study_timer?: ActiveStudyTimerState | null;
   created_at: string;
   updated_at: string;
@@ -70,6 +77,7 @@ export interface TaskFolder {
   due_date: string | null;
   color: string;
   icon: string;
+  affinity?: FolderAffinity | null;
   is_archived: boolean;
   created_at: string;
   updated_at: string;
@@ -203,6 +211,32 @@ export interface Notification {
   action_url: string | null;
   event_id?: string | null;
   created_at: string;
+}
+
+export interface TelegramScheduleSections {
+  tasks: boolean;
+  habits: boolean;
+  schedule: boolean;
+  finance: boolean;
+  exams: boolean;
+  ai_tip: boolean;
+}
+
+export interface TelegramSchedule {
+  id: string;
+  user_id: string;
+  label: string;
+  send_time: string;
+  timezone: string;
+  days_mode: 'daily' | 'weekdays' | 'weekends' | 'once';
+  target_date?: string | null;
+  include_sections: TelegramScheduleSections;
+  message_mode: 'auto' | 'custom';
+  custom_message?: string | null;
+  is_active: boolean;
+  last_sent_date?: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface NotificationPreference {

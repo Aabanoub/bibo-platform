@@ -4,12 +4,17 @@
 // ============================================================================
 
 import type {
+  SupabaseClient,
+} from '@supabase/supabase-js';
+import type {
   Task,
   TaskFolder,
   DailyScheduleItem,
   DayWorkloadOverview,
   TaskDifficulty,
   TaskPriority,
+  DailyMood,
+  FolderAffinity,
 } from '@/types';
 import { extractLessonSequence } from './lesson-sequencing';
 
@@ -42,6 +47,8 @@ export interface DailyPlannerInput {
   targetDate?: string; // YYYY-MM-DD
   preferences?: Partial<SchedulingPreferences>;
   aiGeneratedInsights?: boolean;
+  mood?: DailyMood | null;
+  availableHoursToday?: number | null;
 }
 
 export interface GeneratedDailyPlan {
@@ -214,6 +221,11 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     ...DEFAULT_PREFERENCES,
     ...input.preferences,
   };
+  const mood: DailyMood = input.mood || 'normal';
+  const effectiveDailyCapacityMinutes =
+    typeof input.availableHoursToday === 'number' && input.availableHoursToday > 0
+      ? Math.max(30, Math.round(input.availableHoursToday * 60))
+      : prefs.maxDailyStudyMinutes;
 
   const foldersMap = new Map(
     input.folders.map(
@@ -279,66 +291,122 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     (t) => t.status !== 'done' && !lockedTaskIds.has(t.id)
   );
 
-  // Calculate Priority Score for daily scheduling
-  const scoredTasks = pendingTasks.map(
-    /**
-     * Scores a pending task by priority weight, deadline/exam proximity, and in-progress momentum.
-     * @param task - Pending task to evaluate.
-     * @returns Enriched task wrapper with folder, resolved duration, difficulty, and numeric `urgencyScore`.
-     */
-    (task) => {
-      const folder = task.folder_id ? foldersMap.get(task.folder_id) : undefined;
-      const duration =
-        task.estimated_duration && task.estimated_duration > 0
-          ? task.estimated_duration
-          : getDefaultDurationForDifficulty(task.difficulty);
+  const [ty, tm, td] = targetDate.split('-').map(Number);
+  const targetMidnightMs = new Date(ty, (tm || 1) - 1, td || 1).getTime();
 
-      const difficulty = task.difficulty || 'medium';
+  // Detect whether any active folder/task has an exam or critical deadline within 7 days
+  const isExamPeriod = pendingTasks.some((t) => {
+    const f = t.folder_id ? foldersMap.get(t.folder_id) : undefined;
+    const dueStr = t.due_date ? t.due_date.slice(0, 10) : f?.due_date?.slice(0, 10);
+    if (!dueStr) return false;
+    const [dy, dm, dd] = dueStr.split('-').map(Number);
+    const dueMs = new Date(dy, (dm || 1) - 1, dd || 1).getTime();
+    const diffDays = Math.round((dueMs - targetMidnightMs) / 86_400_000);
+    return diffDays >= 0 && diffDays <= 7;
+  });
 
-      let urgencyScore = 0;
+  // Calculate Psychology + Urgency Score for daily scheduling
+  const deferredForMood: { task: Task; reason: string }[] = [];
+  const schedulableCandidates: {
+    task: Task;
+    folder: TaskFolder | undefined;
+    duration: number;
+    difficulty: TaskDifficulty;
+    urgencyScore: number;
+    affinity: FolderAffinity;
+    daysUntilDue: number | null;
+  }[] = [];
 
-      // 1. Base Priority
-      const priorityWeight: Record<TaskPriority, number> = {
-        urgent: 2000,
-        high: 1200,
-        medium: 500,
-        low: 100,
-      };
-      urgencyScore += priorityWeight[task.priority] || 500;
+  for (const task of pendingTasks) {
+    const folder = task.folder_id ? foldersMap.get(task.folder_id) : undefined;
+    const duration =
+      task.estimated_duration && task.estimated_duration > 0
+        ? task.estimated_duration
+        : getDefaultDurationForDifficulty(task.difficulty);
+    const difficulty: TaskDifficulty = task.difficulty || 'medium';
+    const affinity: FolderAffinity = folder?.affinity || 'neutral';
 
-      // 2. Deadlines / Exam proximity
-      const effectiveDueDate = task.due_date ? task.due_date.slice(0, 10) : folder?.due_date?.slice(0, 10);
-      if (effectiveDueDate) {
-        const todayMidnight = new Date(targetDate).getTime();
-        const [y, m, d] = effectiveDueDate.split('-').map(Number);
-        const dueMidnight = new Date(y, m - 1, d).getTime();
-        const diffDays = Math.round((dueMidnight - todayMidnight) / (1000 * 60 * 60 * 24));
+    let urgencyScore = 0;
+    const priorityWeight: Record<TaskPriority, number> = {
+      urgent: 2000,
+      high: 1200,
+      medium: 500,
+      low: 100,
+    };
+    urgencyScore += priorityWeight[task.priority] || 500;
 
-        if (diffDays < 0) {
-          urgencyScore += 6000; // Overdue
-        } else if (diffDays === 0) {
-          urgencyScore += 4500; // Due today
-        } else if (diffDays === 1) {
-          urgencyScore += 2500; // Due tomorrow
-        } else if (diffDays <= 3) {
-          urgencyScore += 1200; // Imminent exam/deadline
-        }
+    let daysUntilDue: number | null = null;
+    const effectiveDueDate = task.due_date
+      ? task.due_date.slice(0, 10)
+      : folder?.due_date?.slice(0, 10);
+    if (effectiveDueDate) {
+      const [y, m, d] = effectiveDueDate.split('-').map(Number);
+      const dueMidnight = new Date(y, (m || 1) - 1, d || 1).getTime();
+      daysUntilDue = Math.round((dueMidnight - targetMidnightMs) / 86_400_000);
+
+      if (daysUntilDue < 0) {
+        urgencyScore += 6000;
+      } else if (daysUntilDue === 0) {
+        urgencyScore += 4500;
+      } else if (daysUntilDue === 1) {
+        urgencyScore += 2500;
+      } else if (daysUntilDue <= 3) {
+        urgencyScore += 1400;
+      } else if (daysUntilDue <= 7) {
+        urgencyScore += 700;
       }
-
-      // 3. Status bonus
-      if (task.status === 'in_progress') {
-        urgencyScore += 400;
-      }
-
-      return {
-        task,
-        folder,
-        duration,
-        difficulty,
-        urgencyScore,
-      };
     }
-  );
+
+    if (task.status === 'in_progress') {
+      urgencyScore += 400;
+    }
+
+    const isDeadlineLocked =
+      task.priority === 'urgent' ||
+      (daysUntilDue !== null && daysUntilDue <= 2) ||
+      (isExamPeriod && daysUntilDue !== null && daysUntilDue <= 7 && affinity === 'heavy');
+
+    const isHeavyTask =
+      affinity === 'heavy' || (affinity !== 'love' && difficulty === 'hard');
+
+    // Psychological mood-aware balancing:
+    // On low-mood days, gently shift heavy/disliked tasks with safe deadline slack to tomorrow
+    // and boost enjoyable ('love') or low-friction tasks to protect daily momentum.
+    if (mood === 'low' && isHeavyTask && !isDeadlineLocked) {
+      deferredForMood.push({
+        task,
+        reason: `Shifted to tomorrow to match today’s low mood (deadline ${
+          effectiveDueDate ? `on ${effectiveDueDate}` : 'is flexible'
+        }) — replaced with lighter/enjoyable wins.`,
+      });
+      continue;
+    }
+
+    if (mood === 'low') {
+      if (affinity === 'love') urgencyScore += 1100;
+      if (difficulty === 'easy') urgencyScore += 500;
+    } else if (mood === 'great') {
+      if (isHeavyTask) urgencyScore += 650;
+      if (affinity === 'love') urgencyScore += 300;
+    }
+
+    // Outside exam crunch, prioritize enjoyable/passion folders (e.g. "Learn AI") cleanly
+    if (!isExamPeriod && affinity === 'love') {
+      urgencyScore += 850;
+    }
+
+    schedulableCandidates.push({
+      task,
+      folder,
+      duration,
+      difficulty,
+      urgencyScore,
+      affinity,
+      daysUntilDue,
+    });
+  }
+
+  const scoredTasks = schedulableCandidates;
 
   // Sort candidate tasks: Highest urgency first
   scoredTasks.sort(
@@ -385,7 +453,7 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   let freeSlots = findFreeSlots(effectiveStartMin, windowEndMin, lockedOrDoneSessions, isOvernight, rawStartMin);
 
   const newScheduledSessions: DailyScheduleItem[] = [];
-  const deferredTasks: { task: Task; reason: string }[] = [];
+  const deferredTasks: { task: Task; reason: string }[] = [...deferredForMood];
 
   let accumulatedStudyMinutes = lockedOrDoneSessions.reduce(
     /**
@@ -459,11 +527,11 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   const orderedQueue = enrichedScoredTasks;
 
   for (const item of orderedQueue) {
-    // Check daily maximum study capacity
-    if (accumulatedStudyMinutes + item.duration > prefs.maxDailyStudyMinutes) {
+    // Check daily maximum study capacity (respecting daily check-in available hours)
+    if (accumulatedStudyMinutes + item.duration > effectiveDailyCapacityMinutes) {
       deferredTasks.push({
         task: item.task,
-        reason: `Exceeds max daily study limit of ${(prefs.maxDailyStudyMinutes / 60).toFixed(1)}h. Deferred to maintain high retention.`,
+        reason: `Exceeds today’s ${(effectiveDailyCapacityMinutes / 60).toFixed(1)}h study budget. Deferred to protect retention.`,
       });
       continue;
     }
@@ -707,8 +775,16 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   ) {
     insights.push('Scheduled mindful breaks between long sessions to sustain cognitive stamina.');
   }
+  if (deferredForMood.length > 0) {
+    insights.push(
+      `Shifted ${deferredForMood.length} heavy task${deferredForMood.length === 1 ? '' : 's'} with safe deadlines to tomorrow to match your low-mood check-in.`
+    );
+  }
+  if (!isExamPeriod && scoredTasks.some((t) => t.affinity === 'love')) {
+    insights.push('Outside exam crunch: prioritized enjoyable skill & passion subjects to keep motivation high.');
+  }
   if (deferredTasks.length > 0) {
-    insights.push(`Prioritized ${totalTasks} most urgent tasks; ${deferredTasks.length} lower-urgency tasks deferred.`);
+    insights.push(`Prioritized ${totalTasks} balanced blocks; ${deferredTasks.length} tasks gently spaced out.`);
   } else {
     insights.push('All planned tasks comfortably fit within your available study hours.');
   }
@@ -733,4 +809,157 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     isCapacityExceeded,
     overloadNotice,
   };
+}
+
+/**
+ * Automatically distributes a batch of newly created tasks across upcoming calendar days,
+ * updating `tasks.due_date` and inserting concrete `daily_schedule_items` time blocks
+ * inside the user's configured study window so generated goals and courses immediately
+ * appear scheduled day-by-day.
+ *
+ * @param params - Authenticated Supabase client, user ID, tasks, folders, and optional start date / preferences.
+ * @returns Number of scheduled sessions created across future days.
+ */
+export async function autoDistributeTasksToCalendar(params: {
+  supabase: SupabaseClient;
+  userId: string;
+  tasks: Task[];
+  folders: TaskFolder[];
+  startDate?: string;
+  dailyBudgetMinutes?: number;
+}): Promise<{ sessionsCreated: number; daysUsed: number }> {
+  const { supabase, userId, tasks, folders } = params;
+  if (!tasks || tasks.length === 0) {
+    return { sessionsCreated: 0, daysUsed: 0 };
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select(
+      'daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes, daily_hours_available, daily_mood, daily_mood_date'
+    )
+    .eq('id', userId)
+    .maybeSingle();
+
+  const todayStr = toLocalDateStr(new Date());
+  const startDateStr = params.startDate || todayStr;
+  const prefs: SchedulingPreferences = {
+    startTime: profile?.daily_start_time || DEFAULT_PREFERENCES.startTime,
+    endTime: profile?.daily_end_time || DEFAULT_PREFERENCES.endTime,
+    highFocusStart: profile?.high_focus_start || DEFAULT_PREFERENCES.highFocusStart,
+    highFocusEnd: profile?.high_focus_end || DEFAULT_PREFERENCES.highFocusEnd,
+    preferredBreakDuration:
+      Number(profile?.preferred_break_duration) || DEFAULT_PREFERENCES.preferredBreakDuration,
+    maxDailyStudyMinutes:
+      params.dailyBudgetMinutes ||
+      (profile?.daily_hours_available ? Math.round(Number(profile.daily_hours_available) * 60) : null) ||
+      Number(profile?.max_daily_study_minutes) ||
+      120,
+  };
+
+  const folderMap = new Map(folders.map((f) => [f.id, f]));
+  const orderedTasks = [...tasks].sort((a, b) => {
+    const seqA = extractLessonSequence(a.title, a.folder_id ? folderMap.get(a.folder_id)?.name : undefined);
+    const seqB = extractLessonSequence(b.title, b.folder_id ? folderMap.get(b.folder_id)?.name : undefined);
+    if (
+      seqA.seriesKey === seqB.seriesKey &&
+      seqA.sequenceNumber !== null &&
+      seqB.sequenceNumber !== null &&
+      seqA.sequenceNumber !== seqB.sequenceNumber
+    ) {
+      return seqA.sequenceNumber - seqB.sequenceNumber;
+    }
+    return 0;
+  });
+
+  // Pack tasks cleanly day by day starting from startDateStr up to 45 days out
+  const [sy, sm, sd] = startDateStr.split('-').map(Number);
+  const startAnchor = new Date(sy, (sm || 1) - 1, sd || 1);
+  const endWindow = new Date(startAnchor);
+  endWindow.setDate(endWindow.getDate() + 45);
+  const endDateStr = toLocalDateStr(endWindow);
+
+  const { data: existingRows } = await supabase
+    .from('daily_schedule_items')
+    .select('date, start_time, end_time, duration_minutes, task_id')
+    .eq('user_id', userId)
+    .gte('date', startDateStr)
+    .lte('date', endDateStr);
+
+  const minutesUsedByDate = new Map<string, number>();
+  const lastEndByDate = new Map<string, number>();
+  const rawStartMin = timeToMinutes(prefs.startTime);
+  const rawEndMin = timeToMinutes(prefs.endTime);
+  const windowEndMin = rawEndMin <= rawStartMin ? rawEndMin + 1440 : rawEndMin;
+
+  for (const row of (existingRows as any[]) || []) {
+    const d = String(row.date).slice(0, 10);
+    minutesUsedByDate.set(d, (minutesUsedByDate.get(d) || 0) + (Number(row.duration_minutes) || 0));
+    let endMin = timeToMinutes(String(row.end_time || prefs.startTime));
+    if (rawEndMin <= rawStartMin && endMin < rawStartMin) endMin += 1440;
+    lastEndByDate.set(d, Math.max(lastEndByDate.get(d) || rawStartMin, endMin + 10));
+  }
+
+  const scheduleInserts: any[] = [];
+  const taskDueUpdates: Array<{ id: string; dueDate: string }> = [];
+  const usedDates = new Set<string>();
+  const perDayCap = Math.max(30, prefs.maxDailyStudyMinutes);
+
+  let dayOffset = 0;
+  for (const task of orderedTasks) {
+    const duration = Math.max(15, Number(task.estimated_duration) || 30);
+
+    // Respect explicit future due date if provided, else spread smoothly from startDate
+    while (dayOffset < 45) {
+      const candidate = new Date(startAnchor);
+      candidate.setDate(candidate.getDate() + dayOffset);
+      const dateStr = toLocalDateStr(candidate);
+      const usedMins = minutesUsedByDate.get(dateStr) || 0;
+      const cursor = lastEndByDate.get(dateStr) || rawStartMin;
+
+      if (usedMins + duration <= perDayCap && cursor + duration <= windowEndMin) {
+        const startMin = cursor;
+        const endMin = cursor + duration;
+        minutesUsedByDate.set(dateStr, usedMins + duration);
+        lastEndByDate.set(dateStr, endMin + 10);
+        usedDates.add(dateStr);
+
+        scheduleInserts.push({
+          user_id: userId,
+          task_id: task.id,
+          date: dateStr,
+          start_time: minutesToTime(startMin),
+          end_time: minutesToTime(endMin),
+          duration_minutes: duration,
+          session_type: 'task',
+          title: task.title,
+          difficulty: task.difficulty || 'medium',
+          is_completed: false,
+          is_locked: false,
+          actual_duration_minutes: 0,
+          sort_order: scheduleInserts.length,
+          notes: task.description || null,
+        });
+
+        taskDueUpdates.push({ id: task.id, dueDate: `${dateStr}T18:00:00.000Z` });
+        // Spread 1-2 lessons per day naturally so a multi-week course feels achievable
+        if (usedMins + duration >= Math.max(60, Math.floor(perDayCap * 0.65))) {
+          dayOffset++;
+        }
+        break;
+      }
+      dayOffset++;
+    }
+  }
+
+  if (scheduleInserts.length > 0) {
+    await supabase.from('daily_schedule_items').insert(scheduleInserts);
+  }
+  await Promise.all(
+    taskDueUpdates.map((u) =>
+      supabase.from('tasks').update({ due_date: u.dueDate }).eq('id', u.id).eq('user_id', userId)
+    )
+  );
+
+  return { sessionsCreated: scheduleInserts.length, daysUsed: usedDates.size };
 }

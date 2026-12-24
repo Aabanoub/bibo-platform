@@ -883,7 +883,7 @@ export default function SettingsPage() {
             )}
           </div>
 
-          {/* Notifications & System Diagnostics (Collapsible) */}
+          {/* Notifications & Alerts (Collapsible) */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">
             <button
               type="button"
@@ -902,29 +902,25 @@ export default function SettingsPage() {
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm font-semibold text-white">Notifications & System Diagnostics</h2>
+                    <h2 className="text-sm font-semibold text-white">Notifications &amp; Alerts</h2>
                     <span
                       className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                        diagnostics?.isSubscribed
+                        diagnostics?.isSubscribed || diagnostics?.permission === 'granted'
                           ? 'bg-emerald-500/20 text-emerald-300'
-                          : diagnostics?.permission === 'granted'
-                          ? 'bg-blue-500/20 text-blue-300'
                           : diagnostics?.permission === 'denied'
                           ? 'bg-red-500/20 text-red-300'
                           : 'bg-amber-500/20 text-amber-300'
                       }`}
                     >
-                      {diagnostics?.isSubscribed
-                        ? '🔔 Active & Subscribed'
-                        : diagnostics?.permission === 'granted'
-                        ? '⚡ Permission Allowed'
+                      {diagnostics?.isSubscribed || diagnostics?.permission === 'granted'
+                        ? 'Enabled'
                         : diagnostics?.permission === 'denied'
-                        ? '🔕 Blocked'
-                        : '⚠️ Action Required'}
+                        ? 'Blocked in Browser'
+                        : 'Enable Alerts'}
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 truncate mt-0.5">
-                    In-app bell, browser push alerts, background WebPush & free scheduler
+                    Task reminders, countdown alerts, and daily study summaries
                   </p>
                 </div>
               </div>
@@ -942,19 +938,22 @@ export default function SettingsPage() {
 
             {openSections.notifications && (
               <div className="px-5 sm:px-6 pb-6 pt-2 space-y-6 border-t border-zinc-800/80 animate-fade-in">
-                {/* Intro summary */}
+                {/* Intro & simple Enable button */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <p className="text-xs text-zinc-400">
-                    Manage push alerts, task reminders, and sound settings.
+                    Choose which reminders you want to receive on this device.
                   </p>
-                  <button
-                    type="button"
-                    onClick={refreshDiagnostics}
-                    className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition py-1 px-2.5 rounded-lg border border-zinc-800 bg-zinc-800/40 shrink-0 self-start sm:self-auto"
-                  >
-                    <RefreshCw size={12} />
-                    <span>Refresh Diagnostics</span>
-                  </button>
+                  {diagnostics?.permission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={handleRequestPermission}
+                      disabled={requestingPerm}
+                      className="flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3.5 py-1.5 transition disabled:opacity-50 self-start sm:self-auto"
+                    >
+                      {requestingPerm ? <Loader2 size={12} className="animate-spin" /> : <Bell size={12} />}
+                      <span>Enable Push Alerts</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* 1. Notification Preferences & Channel Controls */}
@@ -1018,14 +1017,14 @@ export default function SettingsPage() {
 
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 flex items-center justify-between">
                       <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-white block">Background WebPush</span>
-                        <span className="text-[10px] text-zinc-500 block">Deliver when tabs are closed</span>
+                        <span className="text-xs font-semibold text-white block">Push Alerts</span>
+                        <span className="text-[10px] text-zinc-500 block">Deliver reminders even when closed</span>
                       </div>
                       <button
                         type="button"
                         role="switch"
                         aria-checked={Boolean(notifPrefs?.push_enabled)}
-                        aria-label="Toggle Background WebPush"
+                        aria-label="Toggle Push Alerts"
                         onClick={() => handleTogglePref('push_enabled')}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                           notifPrefs?.push_enabled ? 'bg-blue-600' : 'bg-zinc-800'
@@ -1043,17 +1042,17 @@ export default function SettingsPage() {
                   {/* Granular Category Toggles */}
                   <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-3">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block">
-                      Feature Notification Categories:
+                      Reminder Categories:
                     </span>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
                       {[
-                        { key: 'task_reminders' as const, label: 'Task Deadlines & Reminders', icon: CheckSquare, desc: 'Overdue & scheduled task finish alerts' },
-                        { key: 'countdown_reminders' as const, label: 'Countdown Milestones', icon: Clock, desc: '1-day, 1-hour & exact event alarms' },
-                        { key: 'finance_alerts' as const, label: 'Personal Finance Alerts', icon: Wallet, desc: 'Discreet recorded transaction & budget notices' },
-                        { key: 'salary_reminders' as const, label: 'Salary Distribution Reminders', icon: Wallet, desc: 'Upcoming payday & checklist prompts' },
-                        { key: 'habit_reminders' as const, label: 'Habit Streaks & Daily Reminders', icon: Activity, desc: 'Streak milestone celebrations' },
-                        { key: 'ai_notifications' as const, label: 'AI Operations & Briefings', icon: Sparkles, desc: 'Background generation & daily AI summaries' },
+                        { key: 'task_reminders' as const, label: 'Task Deadlines & Reminders', icon: CheckSquare, desc: 'Upcoming & scheduled task reminders' },
+                        { key: 'countdown_reminders' as const, label: 'Countdown Milestones', icon: Clock, desc: '1-day, 1-hour & exact event alerts' },
+                        { key: 'finance_alerts' as const, label: 'Finance Updates', icon: Wallet, desc: 'Recorded transactions & budget alerts' },
+                        { key: 'salary_reminders' as const, label: 'Payday Reminders', icon: Wallet, desc: 'Monthly salary planning prompts' },
+                        { key: 'habit_reminders' as const, label: 'Habit Streaks', icon: Activity, desc: 'Daily check-ins & streak celebrations' },
+                        { key: 'ai_notifications' as const, label: 'Daily Briefings', icon: Sparkles, desc: 'Morning plans & daily summaries' },
                       ].map((item) => {
                         const Icon = item.icon;
                         const isEnabled = notifPrefs ? Boolean(notifPrefs[item.key]) : true;
@@ -1089,137 +1088,31 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* 2. Device & Hardware Diagnostics Status Bar */}
-                <div className="space-y-3">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 block">
-                    Device Environment Diagnostics
-                  </span>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    {/* Permission Status */}
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 flex flex-col justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider block">
-                          Notification Permission
-                        </span>
-                        <div className="flex items-center justify-between mt-1">
-                          <span className="font-semibold text-zinc-200 capitalize">
-                            {diagnostics?.permission || 'Default'}
-                          </span>
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                              diagnostics?.permission === 'granted'
-                                ? 'bg-emerald-400 shadow-sm shadow-emerald-400/50'
-                                : diagnostics?.permission === 'denied'
-                                ? 'bg-red-400 shadow-sm shadow-red-400/50'
-                                : 'bg-amber-400 shadow-sm shadow-amber-400/50'
-                            }`}
-                          />
+                {/* Mobile Push Guidance (Only shown when helpful for end users) */}
+                {(diagnostics?.isIOS && !diagnostics.isStandalone) || diagnostics?.isAndroid ? (
+                  <div className="space-y-3">
+                    {diagnostics?.isIOS && !diagnostics.isStandalone && (
+                      <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-950/40 to-purple-950/40 border border-indigo-500/30 text-xs space-y-2 animate-fade-in">
+                        <div className="flex items-center gap-2 font-bold text-indigo-300">
+                          <Smartphone className="w-4 h-4 text-indigo-400" />
+                          <span>Enable Notifications on iPhone</span>
                         </div>
+                        <p className="text-zinc-300 text-[11px] leading-relaxed">
+                          Tap <strong>Share</strong> (<Share2 className="w-3.5 h-3.5 inline mx-0.5 text-blue-400" />) → <strong>Add to Home Screen</strong>, then open Evolve from your Home Screen.
+                        </p>
                       </div>
-                      {diagnostics?.permission !== 'granted' && (
-                        <button
-                          type="button"
-                          onClick={handleRequestPermission}
-                          disabled={requestingPerm}
-                          className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold py-1 transition disabled:opacity-50"
-                        >
-                          {requestingPerm ? <Loader2 size={12} className="animate-spin" /> : <Bell size={12} />}
-                          <span>Enable Now</span>
-                        </button>
-                      )}
-                    </div>
+                    )}
 
-                    {/* Service Worker Status */}
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-1">
-                      <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider block">
-                        Service Worker (/sw.js)
-                      </span>
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="font-semibold text-zinc-200">
-                          {diagnostics?.swRegistered ? 'Active & Ready' : 'Registering...'}
+                    {diagnostics?.isAndroid && (
+                      <div className="p-3 rounded-xl bg-blue-950/20 border border-blue-800/30 text-[11px] text-blue-300 flex items-start gap-2.5">
+                        <Smartphone className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+                        <span>
+                          Ensure browser notifications are allowed in Android <em>Settings &gt; Apps &gt; Chrome &gt; Notifications</em>.
                         </span>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            diagnostics?.swRegistered
-                              ? 'bg-emerald-400 shadow-sm shadow-emerald-400/50'
-                              : 'bg-zinc-600'
-                          }`}
-                        />
                       </div>
-                      <span className="text-[10px] text-zinc-500 block">
-                        Scope: &apos;/&apos; • v2.1.0 hardened
-                      </span>
-                    </div>
-
-                    {/* WebPush Subscription Status */}
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-1">
-                      <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider block">
-                        WebPush (VAPID) Status
-                      </span>
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="font-semibold text-zinc-200">
-                          {diagnostics?.isSubscribed ? 'Device Registered' : 'Not Subscribed'}
-                        </span>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            diagnostics?.isSubscribed
-                              ? 'bg-emerald-400 shadow-sm shadow-emerald-400/50'
-                              : 'bg-amber-400'
-                          }`}
-                        />
-                      </div>
-                      <span className="text-[10px] text-zinc-500 block truncate">
-                        Server: {serverVapid?.isConfigured ? 'VAPID Ready' : 'Verifying...'}
-                      </span>
-                    </div>
+                    )}
                   </div>
-
-                  {/* iOS / iPhone Web Push Guidance */}
-                  {diagnostics?.isIOS && !diagnostics.isStandalone && (
-                    <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-950/40 to-purple-950/40 border border-indigo-500/30 text-xs space-y-2.5 animate-fade-in">
-                      <div className="flex items-center gap-2 font-bold text-indigo-300">
-                        <Smartphone className="w-4 h-4 text-indigo-400" />
-                        <span>iPhone / iOS Web Push Requirement (Apple Policy)</span>
-                      </div>
-                      <p className="text-zinc-300 text-[11px] leading-relaxed">
-                        Apple Safari on iOS (16.4+) strictly requires web applications to be added to your <strong>Home Screen</strong> before it allows background push notifications:
-                      </p>
-                      <div className="bg-zinc-950/80 p-3 rounded-lg border border-zinc-800 space-y-2 text-zinc-300 text-[11px]">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 flex items-center justify-center font-bold text-[10px] shrink-0">1</span>
-                          <span>Tap the <strong>Share</strong> button (<Share2 className="w-3.5 h-3.5 inline mx-0.5 text-blue-400" />) in your Safari toolbar at the bottom.</span>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 flex items-center justify-center font-bold text-[10px] shrink-0">2</span>
-                          <span>Scroll down and tap <strong>&quot;Add to Home Screen&quot;</strong>.</span>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 flex items-center justify-center font-bold text-[10px] shrink-0">3</span>
-                          <span>Open <strong>Evolve</strong> from your Home Screen icon and click &quot;Enable Now&quot;!</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Android Notice */}
-                  {diagnostics?.isAndroid && (
-                    <div className="p-3 rounded-xl bg-blue-950/20 border border-blue-800/30 text-[11px] text-blue-300 flex items-start gap-2.5">
-                      <Smartphone className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                      <span>
-                        <strong>Android Notice:</strong> If notification popups do not appear on your phone, ensure Chrome notifications are allowed in your Android System Settings: <em>Settings &gt; Apps &gt; Chrome &gt; Notifications &gt; Allowed</em>.
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Standalone PWA confirmation */}
-                  {diagnostics?.isStandalone && (
-                    <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>Running in standalone Home Screen App mode — Mobile WebPush fully supported.</span>
-                    </div>
-                  )}
-                </div>
+                ) : null}
               </div>
             )}
           </div>

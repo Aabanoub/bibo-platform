@@ -5,6 +5,7 @@ import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import {
   buildLiveChiefOfStaffBriefing,
+  dispatchDueTelegramSchedules,
   getConfiguredTelegramChatId,
   sendTelegramMarkdown,
 } from '@/lib/telegram-actions';
@@ -98,6 +99,21 @@ export async function GET(req: NextRequest) {
     }
 
     const supabase = getSupabaseAdmin({ requireServiceRole: true });
+    const modeParam = req.nextUrl.searchParams.get('mode');
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+
+    // Fast path for 5-minute GitHub Actions / external scheduler hitting per-user Telegram schedules
+    if (modeParam === 'telegram_schedules') {
+      if (!tgToken) {
+        return NextResponse.json({ checked: 0, sent: 0, skipped: 'No bot token' });
+      }
+      const dispatchRes = await dispatchDueTelegramSchedules(supabase, tgToken);
+      return NextResponse.json({
+        mode: 'telegram_schedules',
+        ...dispatchRes,
+      });
+    }
+
     const { startISO, endISO, dateLabel } = todayRange();
 
     // ---- Fetch all users ----
@@ -306,11 +322,19 @@ Keep it warm, structured, and concise.
 
     const succeeded = results.filter((r) => r.status === 'success').length;
 
-    // Optional Morning / Evening Telegram Chief of Staff broadcast when configured
+    // Optional Morning / Evening Telegram Chief of Staff + per-user scheduled Telegram messages
     let telegramDispatched = false;
-    const tgToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    let customSchedulesSent = 0;
+    if (tgToken) {
+      try {
+        const schedRes = await dispatchDueTelegramSchedules(supabase, tgToken);
+        customSchedulesSent = schedRes.sent;
+      } catch (schedErr) {
+        console.warn('[daily-summary] Custom Telegram schedules warning:', schedErr);
+      }
+    }
     const tgChatId = getConfiguredTelegramChatId();
-    if (tgToken && tgChatId && profiles.length > 0) {
+    if (tgToken && tgChatId && profiles.length > 0 && customSchedulesSent === 0) {
       try {
         const modeParam = req.nextUrl.searchParams.get('mode');
         const cairoHour = Number(
@@ -344,6 +368,7 @@ Keep it warm, structured, and concise.
       message: `Daily summaries generated for ${succeeded}/${profiles.length} users.`,
       date: dateLabel,
       telegramDispatched,
+      customSchedulesSent,
       results,
     });
   } catch (err: unknown) {

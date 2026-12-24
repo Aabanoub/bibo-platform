@@ -1090,3 +1090,22 @@ html.theme-glass nav.fixed.bottom-0 {
     font-size: 16px !important;
   }
 }
+
+@keyframes evolveSnowfall {
+  0% {
+    transform: translate3d(0, -5vh, 0);
+  }
+  50% {
+    transform: translate3d(14px, 50vh, 0);
+  }
+  100% {
+    transform: translate3d(-10px, 105vh, 0);
+  }
+}
+
+.evolve-snowflake {
+  animation-name: evolveSnowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}

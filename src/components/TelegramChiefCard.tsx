@@ -1,67 +1,239 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
+  Clock,
+  Edit3,
   Loader2,
   MessageSquare,
+  Plus,
+  RefreshCw,
   Send,
-  Sparkles,
+  Trash2,
 } from 'lucide-react';
+import type { TelegramSchedule, TelegramScheduleSections } from '@/types';
+
+const DEFAULT_SECTIONS: TelegramScheduleSections = {
+  tasks: true,
+  habits: true,
+  schedule: true,
+  finance: true,
+  exams: true,
+  ai_tip: true,
+};
+
+const SECTION_OPTIONS: Array<{ key: keyof TelegramScheduleSections; label: string }> = [
+  { key: 'tasks', label: 'Tasks Due' },
+  { key: 'schedule', label: 'Study Blocks' },
+  { key: 'habits', label: 'Habits' },
+  { key: 'finance', label: 'Finance' },
+  { key: 'exams', label: 'Countdowns' },
+  { key: 'ai_tip', label: 'Focus Tip' },
+];
 
 /**
- * Collapsible Settings panel for Evolve's 2-way Morning & Evening Telegram
- * Chief of Staff. Lets the user preview a live formatted briefing using their
- * real platform data, inspect instant bot reply commands, and send a test
- * digest when server Telegram credentials are configured.
+ * Full-control Telegram Bot & Message Scheduler panel in Settings.
+ * Lets any signed-in user connect their own Telegram Chat ID, schedule custom
+ * delivery times, choose which data sections appear in each message, and freely
+ * preview & edit the exact message content before sending.
  */
 export default function TelegramChiefCard() {
   const [isOpen, setIsOpen] = useState(false);
-  const [mode, setMode] = useState<'morning' | 'evening'>('morning');
-  const [loadingPreview, setLoadingPreview] = useState(false);
-  const [sendingTest, setSendingTest] = useState(false);
-  const [previewText, setPreviewText] = useState<string | null>(null);
-  const [configured, setConfigured] = useState<boolean | null>(null);
-  const [tokenConfigured, setTokenConfigured] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [chatId, setChatId] = useState('');
+  const [timezone, setTimezone] = useState('Africa/Cairo');
+  const [botUsername, setBotUsername] = useState('bibo_platform1522_bot');
+  const [savingLink, setSavingLink] = useState(false);
+
+  const [schedules, setSchedules] = useState<TelegramSchedule[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [label, setLabel] = useState('Morning Check-In');
+  const [sendTime, setSendTime] = useState('08:00');
+  const [daysMode, setDaysMode] = useState<'daily' | 'weekdays' | 'weekends' | 'once'>('daily');
+  const [targetDate, setTargetDate] = useState('');
+  const [sections, setSections] = useState<TelegramScheduleSections>(DEFAULT_SECTIONS);
+  const [messageMode, setMessageMode] = useState<'auto' | 'custom'>('auto');
+  const [customMessage, setCustomMessage] = useState('');
+  const [isActive, setIsActive] = useState(true);
+
+  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [sendingNow, setSendingNow] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  /** Loads a live Chief of Staff briefing preview from `/api/telegram/briefing`. */
-  const handleLoadPreview = async (targetMode: 'morning' | 'evening' = mode) => {
-    setLoadingPreview(true);
-    setFeedback(null);
+  const loadData = async () => {
+    setLoading(true);
     try {
-      const res = await fetch(`/api/telegram/briefing?mode=${targetMode}`);
+      const res = await fetch('/api/telegram/schedule');
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not load briefing preview');
-      setPreviewText(json.briefing);
-      setConfigured(Boolean(json.telegramConfigured));
-      setTokenConfigured(Boolean(json.tokenConfigured));
+      if (!res.ok) throw new Error(json.error || 'Could not load Telegram settings');
+      setChatId(json.chatId || '');
+      setTimezone(json.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Cairo');
+      if (json.botUsername) setBotUsername(json.botUsername);
+      setSchedules(Array.isArray(json.schedules) ? json.schedules : []);
     } catch (err: unknown) {
-      setFeedback(err instanceof Error ? err.message : 'Preview error');
+      setFeedback(err instanceof Error ? err.message : 'Failed to load Telegram settings');
     } finally {
-      setLoadingPreview(false);
+      setLoading(false);
     }
   };
 
-  /** Sends a live test Chief of Staff digest to the configured Telegram chat. */
-  const handleSendTest = async () => {
-    setSendingTest(true);
+  const refreshDraftPreview = async (overrideSections?: TelegramScheduleSections) => {
+    setLoadingDraft(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/telegram/briefing', {
+      const res = await fetch('/api/telegram/schedule', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode }),
+        body: JSON.stringify({
+          action: 'preview',
+          include_sections: overrideSections || sections,
+        }),
       });
       const json = await res.json();
-      if (json.briefing) setPreviewText(json.briefing);
-      if (!res.ok) throw new Error(json.error || 'Could not send test briefing');
-      setFeedback(`Sent ${mode} briefing to Telegram!`);
+      if (!res.ok) throw new Error(json.error || 'Could not generate preview');
+      setCustomMessage(json.draft || '');
+    } catch (err: unknown) {
+      setFeedback(err instanceof Error ? err.message : 'Preview failed');
+    } finally {
+      setLoadingDraft(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      loadData().then(() => {
+        if (!customMessage) refreshDraftPreview();
+      });
+    }
+  }, [isOpen]);
+
+  const handleSaveTelegramLink = async () => {
+    setSavingLink(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/telegram/schedule', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId, timezone }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to save Telegram Chat ID');
+      setFeedback('Telegram Chat ID & timezone saved!');
+    } catch (err: unknown) {
+      setFeedback(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  const resetFormToNew = () => {
+    setEditingId(null);
+    setLabel('Custom Update');
+    setSendTime('09:00');
+    setDaysMode('daily');
+    setTargetDate('');
+    setSections(DEFAULT_SECTIONS);
+    setMessageMode('auto');
+    setIsActive(true);
+    refreshDraftPreview(DEFAULT_SECTIONS);
+  };
+
+  const loadScheduleIntoForm = (s: TelegramSchedule) => {
+    setEditingId(s.id);
+    setLabel(s.label);
+    setSendTime(s.send_time);
+    setDaysMode(s.days_mode);
+    setTargetDate(s.target_date || '');
+    const mergedSections = { ...DEFAULT_SECTIONS, ...(s.include_sections || {}) };
+    setSections(mergedSections);
+    setMessageMode(s.message_mode);
+    setIsActive(s.is_active);
+    if (s.custom_message) {
+      setCustomMessage(s.custom_message);
+    } else {
+      refreshDraftPreview(mergedSections);
+    }
+  };
+
+  const handleSaveSchedule = async () => {
+    setSavingSchedule(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/telegram/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'upsert',
+          id: editingId,
+          label,
+          send_time: sendTime,
+          timezone,
+          days_mode: daysMode,
+          target_date: daysMode === 'once' ? targetDate : null,
+          include_sections: sections,
+          message_mode: messageMode,
+          custom_message: customMessage,
+          is_active: isActive,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not save schedule');
+      setFeedback(editingId ? 'Schedule updated!' : 'New Telegram schedule saved!');
+      setEditingId(json.schedule?.id || null);
+      await loadData();
+    } catch (err: unknown) {
+      setFeedback(err instanceof Error ? err.message : 'Save schedule failed');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleDeleteSchedule = async (id: string) => {
+    try {
+      const res = await fetch(`/api/telegram/schedule?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Delete failed');
+      setSchedules((prev) => prev.filter((item) => item.id !== id));
+      if (editingId === id) resetFormToNew();
+      setFeedback('Schedule deleted.');
+    } catch (err: unknown) {
+      setFeedback(err instanceof Error ? err.message : 'Could not delete schedule');
+    }
+  };
+
+  const handleSendNow = async () => {
+    setSendingNow(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/telegram/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'send_now',
+          chatId,
+          include_sections: sections,
+          custom_message: customMessage,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not send message');
+      setFeedback('Message delivered to your Telegram!');
     } catch (err: unknown) {
       setFeedback(err instanceof Error ? err.message : 'Send failed');
     } finally {
-      setSendingTest(false);
+      setSendingNow(false);
+    }
+  };
+
+  const toggleSection = (key: keyof TelegramScheduleSections) => {
+    const next = { ...sections, [key]: !sections[key] };
+    setSections(next);
+    if (messageMode === 'auto') {
+      refreshDraftPreview(next);
     }
   };
 
@@ -69,13 +241,7 @@ export default function TelegramChiefCard() {
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">
       <button
         type="button"
-        onClick={() => {
-          const next = !isOpen;
-          setIsOpen(next);
-          if (next && !previewText) {
-            handleLoadPreview(mode);
-          }
-        }}
+        onClick={() => setIsOpen((prev) => !prev)}
         className="w-full flex items-center justify-between p-5 sm:p-6 text-left transition hover:bg-zinc-800/40 select-none"
       >
         <div className="flex items-center gap-3.5 min-w-0">
@@ -84,13 +250,15 @@ export default function TelegramChiefCard() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm font-semibold text-white">Telegram Chief of Staff</h2>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">
-                2-Way Bot
-              </span>
+              <h2 className="text-sm font-semibold text-white">Telegram Assistant &amp; Message Scheduler</h2>
+              {chatId && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                  Connected
+                </span>
+              )}
             </div>
             <p className="text-xs text-zinc-400 truncate mt-0.5">
-              Morning &amp; evening digests + instant Telegram quick-replies (`spent`, `done`, `/status`)
+              Customize send times, choose included updates, and edit any message before it sends
             </p>
           </div>
         </div>
@@ -105,97 +273,298 @@ export default function TelegramChiefCard() {
       </button>
 
       {isOpen && (
-        <div className="px-5 sm:px-6 pb-6 pt-3 space-y-4 border-t border-zinc-800/80 animate-fade-in">
-          {/* Supported Quick Replies */}
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-              <Sparkles size={13} className="text-sky-400" />
-              <span>Telegram Bot Superpowers (Text, Tap Buttons, Voice &amp; Photos)</span>
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-zinc-300">
-              <div><code className="text-sky-300">/tasks</code> · <code className="text-sky-300">/habits</code> — Tap-to-complete menus</div>
-              <div><code className="text-sky-300">/exams</code> · <code className="text-sky-300">/dopamine</code> · <code className="text-sky-300">/plan</code> — Life OS views</div>
-              <div><code className="text-sky-300">spent 45 food</code> · <code className="text-sky-300">habit Water</code> — Instant log</div>
-              <div><code className="text-sky-300">remind 30m ...</code> · <code className="text-sky-300">/dump ...</code> — Alerts &amp; batch</div>
-              <div>🎤 <strong>Voice Note</strong> — Auto-transcribed &amp; executed</div>
-              <div>📸 <strong>Photo</strong> — Auto reads Exam Tables, Receipts, <code className="text-sky-300">note</code> &amp; <code className="text-sky-300">syllabus</code></div>
+        <div className="px-5 sm:px-6 pb-6 pt-3 space-y-5 border-t border-zinc-800/80 animate-fade-in">
+          {loading ? (
+            <div className="flex items-center gap-2 text-xs text-zinc-400 py-4">
+              <Loader2 size={14} className="animate-spin" />
+              <span>Loading your Telegram scheduler...</span>
             </div>
-          </div>
+          ) : (
+            <>
+              {/* 1. Link Personal Telegram Chat ID */}
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                    Step 1 · Connect Your Telegram
+                  </h3>
+                  <span className="text-[11px] text-zinc-400">
+                    Send <code className="text-sky-300">/start</code> to{' '}
+                    <code className="text-white">@{botUsername}</code> to get your Chat ID
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    value={chatId}
+                    onChange={(e) => setChatId(e.target.value)}
+                    placeholder="Your Telegram Chat ID (e.g. 1137530616)"
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    placeholder="Timezone (e.g. Africa/Cairo)"
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveTelegramLink}
+                    disabled={savingLink}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3.5 py-2 text-xs font-bold text-white transition disabled:opacity-50"
+                  >
+                    {savingLink ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
+                    <span>Save Connection</span>
+                  </button>
+                </div>
+              </div>
 
-          {/* Mode Toggle + Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 rounded-xl bg-zinc-950 border border-zinc-800 p-1">
-              {(['morning', 'evening'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setMode(m);
-                    handleLoadPreview(m);
-                  }}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize transition-colors ${
-                    mode === m ? 'bg-sky-600 text-white' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
+              {/* 2. Saved Scheduled Messages List */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                    <Clock size={13} className="text-sky-400" />
+                    Your Scheduled Messages ({schedules.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={resetFormToNew}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                  >
+                    <Plus size={12} />
+                    <span>New Schedule</span>
+                  </button>
+                </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleLoadPreview(mode)}
-                disabled={loadingPreview}
-                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {loadingPreview ? <Loader2 size={13} className="animate-spin" /> : null}
-                <span>Refresh Preview</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSendTest}
-                disabled={sendingTest}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {sendingTest ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                <span>Send to Telegram</span>
-              </button>
-            </div>
-          </div>
+                {schedules.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {schedules.map((s) => (
+                      <div
+                        key={s.id}
+                        className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
+                          editingId === s.id
+                            ? 'border-sky-500/60 bg-sky-950/25'
+                            : 'border-zinc-800 bg-zinc-950/60'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">
+                            {s.send_time} · {s.label}
+                          </p>
+                          <p className="text-[10px] text-zinc-400">
+                            {s.days_mode === 'once' && s.target_date ? `Once (${s.target_date})` : s.days_mode} ·{' '}
+                            {s.message_mode === 'custom' ? 'Custom edited text' : 'Live auto-update'} ·{' '}
+                            {s.is_active ? 'Active' : 'Paused'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => loadScheduleIntoForm(s)}
+                            aria-label="Edit schedule"
+                            className="p-1.5 rounded-lg bg-zinc-800 text-zinc-300 hover:text-white"
+                          >
+                            <Edit3 size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSchedule(s.id)}
+                            aria-label="Delete schedule"
+                            className="p-1.5 rounded-lg bg-zinc-800 text-rose-400 hover:bg-rose-950/50"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-          {/* Live Preview */}
-          {previewText && (
-            <pre className="whitespace-pre-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 text-xs text-zinc-200 font-sans leading-relaxed">
-              {previewText}
-            </pre>
-          )}
+              {/* 3. Interactive Schedule & Full Message Customizer */}
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                      Schedule Name
+                    </label>
+                    <input
+                      type="text"
+                      value={label}
+                      onChange={(e) => setLabel(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                      Send Time ({timezone})
+                    </label>
+                    <input
+                      type="time"
+                      value={sendTime}
+                      onChange={(e) => setSendTime(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                      Repeat
+                    </label>
+                    <select
+                      value={daysMode}
+                      onChange={(e) => setDaysMode(e.target.value as any)}
+                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                    >
+                      <option value="daily">Every Day</option>
+                      <option value="weekdays">Weekdays</option>
+                      <option value="weekends">Weekends</option>
+                      <option value="once">One Specific Date</option>
+                    </select>
+                  </div>
+                </div>
 
-          {configured === false && (
-            <p className="text-[11px] text-amber-300/90">
-              {tokenConfigured ? (
-                <>
-                  Bot token is connected! Add{' '}
-                  <code className="text-amber-200">TELEGRAM_DEFAULT_CHAT_ID</code> (send{' '}
-                  <code className="text-amber-200">/start</code> to your bot to get your Chat ID) to
-                  deliver Settings tests &amp; 8 AM / 9 PM digests.
-                </>
-              ) : (
-                <>
-                  Tip: Add <code className="text-amber-200">TELEGRAM_BOT_TOKEN</code>,{' '}
-                  <code className="text-amber-200">TELEGRAM_WEBHOOK_SECRET</code>, and{' '}
-                  <code className="text-amber-200">TELEGRAM_DEFAULT_CHAT_ID</code> in Vercel env
-                  vars to deliver automatic 8 AM &amp; 9 PM Telegram digests.
-                </>
+                {daysMode === 'once' && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                      Target Date
+                    </label>
+                    <input
+                      type="date"
+                      value={targetDate}
+                      onChange={(e) => setTargetDate(e.target.value)}
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {/* Choose what to include */}
+                <div className="space-y-2">
+                  <span className="block text-[11px] font-semibold text-zinc-400">
+                    Include in This Message:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {SECTION_OPTIONS.map((opt) => {
+                      const active = sections[opt.key];
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleSection(opt.key)}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                            active
+                              ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                              : 'border-zinc-800 bg-zinc-900 text-zinc-500'
+                          }`}
+                        >
+                          {active ? '✓ ' : ''}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Live Editable Message Preview */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-400">
+                        Message Mode:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMessageMode('auto')}
+                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                          messageMode === 'auto'
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        Refresh Live at Send Time
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMessageMode('custom')}
+                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                          messageMode === 'custom'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        Send My Exact Edited Text
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => refreshDraftPreview()}
+                      disabled={loadingDraft}
+                      className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 text-[11px] font-semibold text-zinc-200"
+                    >
+                      {loadingDraft ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+                      <span>Refresh Draft</span>
+                    </button>
+                  </div>
+
+                  <textarea
+                    dir="auto"
+                    rows={6}
+                    value={customMessage}
+                    onChange={(e) => {
+                      setCustomMessage(e.target.value);
+                      setMessageMode('custom');
+                    }}
+                    placeholder="Your editable Telegram message..."
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 p-3 text-xs text-zinc-100 leading-relaxed focus:border-sky-500 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-zinc-500">
+                    Tip: Editing the text automatically switches this schedule to send your exact custom
+                    message at <strong className="text-zinc-300">{sendTime}</strong>. Switch back to{' '}
+                    <strong className="text-zinc-300">Refresh Live</strong> if you want fresh tasks/habits pulled at send time.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isActive}
+                      onChange={(e) => setIsActive(e.target.checked)}
+                      className="h-4 w-4 rounded accent-sky-500"
+                    />
+                    <span>Schedule Active</span>
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSendNow}
+                      disabled={sendingNow}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {sendingNow ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                      <span>Send Now</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveSchedule}
+                      disabled={savingSchedule}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {savingSchedule ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
+                      <span>{editingId ? 'Update Schedule' : 'Save Schedule'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {feedback && (
+                <div className="flex items-center gap-2 rounded-lg bg-sky-950/30 border border-sky-500/30 px-3 py-2 text-xs text-sky-200">
+                  <CheckCircle2 size={14} className="shrink-0 text-sky-400" />
+                  <span>{feedback}</span>
+                </div>
               )}
-            </p>
-          )}
-
-          {feedback && (
-            <p className="text-xs text-sky-300 flex items-center gap-1.5">
-              <CheckCircle2 size={14} />
-              <span>{feedback}</span>
-            </p>
+            </>
           )}
         </div>
       )}

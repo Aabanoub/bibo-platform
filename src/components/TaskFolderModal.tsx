@@ -24,6 +24,7 @@ interface TaskFolderModalProps {
     dueDate: string | null;
     color: string;
     icon: string;
+    affinity: 'love' | 'neutral' | 'heavy';
   }) => Promise<void>;
   initialFolder?: TaskFolder | null;
 }
@@ -44,6 +45,7 @@ export default function TaskFolderModal({
   const [dueDate, setDueDate] = useState('');
   const [color, setColor] = useState('blue');
   const [icon, setIcon] = useState('book');
+  const [affinity, setAffinity] = useState<'love' | 'neutral' | 'heavy'>('neutral');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +55,7 @@ export default function TaskFolderModal({
       setDescription(initialFolder.description || '');
       setColor(initialFolder.color || 'blue');
       setIcon(initialFolder.icon || 'book');
+      setAffinity(initialFolder.affinity || 'neutral');
 
       if (initialFolder.due_date) {
         const d = new Date(initialFolder.due_date);
@@ -67,6 +70,7 @@ export default function TaskFolderModal({
       setDueDate('');
       setColor('blue');
       setIcon('book');
+      setAffinity('neutral');
     }
     setError(null);
   }, [initialFolder, isOpen]);
@@ -104,6 +108,7 @@ export default function TaskFolderModal({
         dueDate: dueDateISO,
         color,
         icon,
+        affinity,
       });
       onClose();
     } catch (err: unknown) {
@@ -321,6 +326,33 @@ export default function TaskFolderModal({
                   );
                 })}
               </div>
+            </div>
+          </div>
+
+          {/* How You Feel About This Subject (Smart Mood Scheduling) */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              Subject Affinity (Guides AI Mood Scheduling)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'love' as const, label: '💚 Enjoy / Love It' },
+                { id: 'neutral' as const, label: '⚖️ Neutral' },
+                { id: 'heavy' as const, label: '🏋️ Heavy / Tough' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAffinity(opt.id)}
+                  className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all ${
+                    affinity === opt.id
+                      ? 'border-blue-400 bg-blue-500/20 text-white'
+                      : 'border-slate-700 bg-slate-800/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 

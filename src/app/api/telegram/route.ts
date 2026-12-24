@@ -10,6 +10,7 @@ import {
   handleTelegramVoiceMessage,
   isTelegramChatAllowed,
   resolveTelegramOwnerUserId,
+  resolveTelegramUserIdForChat,
   sendTelegramMarkdown,
 } from '@/lib/telegram-actions';
 
@@ -136,10 +137,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     let supabaseAdmin: any = null;
-    let ownerUserId: string | null = null;
     try {
       supabaseAdmin = getSupabaseAdmin({ requireServiceRole: true });
-      ownerUserId = await resolveTelegramOwnerUserId(supabaseAdmin);
     } catch (err) {
       console.warn('[/api/telegram] Admin client unavailable:', err);
     }
@@ -148,12 +147,16 @@ export async function POST(req: NextRequest) {
     if (body?.callback_query) {
       const cb = body.callback_query;
       const cbChatId = cb.message?.chat?.id;
-      if (cbChatId && !isTelegramChatAllowed(cbChatId)) {
+      const targetUserId =
+        supabaseAdmin && cbChatId
+          ? await resolveTelegramUserIdForChat(supabaseAdmin, cbChatId)
+          : null;
+      if (cbChatId && !targetUserId && !isTelegramChatAllowed(cbChatId)) {
         return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
       }
-      if (supabaseAdmin && ownerUserId) {
+      if (supabaseAdmin && targetUserId) {
         const senderName = String(cb.from?.first_name || 'User').slice(0, 80);
-        await handleTelegramCallbackQuery(token, supabaseAdmin, ownerUserId, cb, senderName);
+        await handleTelegramCallbackQuery(token, supabaseAdmin, targetUserId, cb, senderName);
       }
       return NextResponse.json({ status: 'ok', mode: 'callback_query' });
     }
@@ -164,10 +167,30 @@ export async function POST(req: NextRequest) {
     }
 
     const chatId = message.chat.id;
-    if (!isTelegramChatAllowed(chatId)) {
-      return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
-    }
     const senderName = String(message.from?.first_name || 'User').slice(0, 80);
+    const ownerUserId = supabaseAdmin
+      ? await resolveTelegramUserIdForChat(supabaseAdmin, chatId)
+      : null;
+
+    // Allow unlinked users to run /start cleanly so they receive their Chat ID to link in Settings
+    if (!ownerUserId) {
+      const rawText = typeof message.text === 'string' ? message.text.trim() : '';
+      if (rawText === '/start' || rawText === '/help') {
+        const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://bibo-platform.vercel.app').replace(
+          /\/+$/,
+          ''
+        );
+        await sendTelegramMarkdown(
+          token,
+          chatId,
+          `👋 *Welcome to Evolve, ${senderName}!*\n\n🆔 *Your Telegram Chat ID:* \`${chatId}\`\n\nPaste this Chat ID inside *Settings → Telegram Scheduler* at ${siteUrl}/settings to link your account and customize your scheduled briefings!`
+        );
+        return NextResponse.json({ status: 'ok', mode: 'link-prompt' });
+      }
+      if (!isTelegramChatAllowed(chatId)) {
+        return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
+      }
+    }
 
     // 2. Handle Voice / Audio messages via Groq Whisper + Brain-Dump / AI
     const voiceObj = message.voice || message.audio;

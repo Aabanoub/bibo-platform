@@ -33,6 +33,9 @@ const WeeklyForecastView = dynamic(() => import('@/components/WeeklyForecastView
 const SyllabusImportModal = dynamic(() => import('@/components/SyllabusImportModal'), {
   ssr: false,
 });
+const CurriculumBuilderModal = dynamic(() => import('@/components/CurriculumBuilderModal'), {
+  ssr: false,
+});
 const DeleteFolderDialog = dynamic(() => import('@/components/DeleteFolderDialog'), {
   ssr: false,
 });
@@ -129,6 +132,11 @@ export default function TasksClient({
   const [editingFolder, setEditingFolder] = useState<TaskFolder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<TaskFolder | null>(null);
   const [isSyllabusModalOpen, setIsSyllabusModalOpen] = useState(false);
+  const [isCurriculumModalOpen, setIsCurriculumModalOpen] = useState(false);
+  const [dailyMood, setDailyMood] = useState<'great' | 'normal' | 'low'>('normal');
+  const [dailyHoursAvailable, setDailyHoursAvailable] = useState<number>(4);
+  const [isCheckInExpanded, setIsCheckInExpanded] = useState<boolean>(false);
+  const [savingCheckIn, setSavingCheckIn] = useState<boolean>(false);
   const [survivalRecallTopic, setSurvivalRecallTopic] = useState<string | null>(null);
   const [loading, setLoading] = useState(!initialTasks);
   const [error, setError] = useState<string | null>(null);
@@ -398,7 +406,7 @@ export default function TasksClient({
           .limit(1500),
         supabase
           .from('task_folders')
-          .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
+          .select('id, user_id, name, description, due_date, color, icon, affinity, is_archived, created_at, updated_at')
           .eq('user_id', uid)
           .order('created_at', { ascending: false }),
       ]);
@@ -456,7 +464,7 @@ export default function TasksClient({
         const [profRes, allScheduleRes] = await Promise.all([
           supabase
             .from('profiles')
-            .select('id, full_name, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes')
+            .select('id, full_name, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes, daily_mood, daily_mood_date, daily_hours_available')
             .eq('id', uid)
             .maybeSingle(),
           supabase
@@ -471,6 +479,18 @@ export default function TasksClient({
 
         if (profRes.data) {
           setUserProfile(profRes.data);
+          const todayIso = toLocalDateStr(new Date());
+          if (profRes.data.daily_mood_date === todayIso) {
+            if (profRes.data.daily_mood) {
+              setDailyMood(profRes.data.daily_mood as 'great' | 'normal' | 'low');
+            }
+            if (profRes.data.daily_hours_available) {
+              setDailyHoursAvailable(Number(profRes.data.daily_hours_available));
+            }
+            setIsCheckInExpanded(false);
+          } else {
+            setIsCheckInExpanded(true);
+          }
         }
         if (allScheduleRes.data) {
           const allItems = allScheduleRes.data as DailyScheduleItem[];
@@ -1243,11 +1263,33 @@ export default function TasksClient({
     }
   };
 
+  /** Saves today's hours available & mood check-in to profiles for psychology-aware planning. */
+  const handleSaveDailyCheckIn = async (nextMood: 'great' | 'normal' | 'low', nextHours: number) => {
+    setDailyMood(nextMood);
+    setDailyHoursAvailable(nextHours);
+    if (!activeUserId) return;
+    setSavingCheckIn(true);
+    try {
+      const todayIso = toLocalDateStr(new Date());
+      await supabase
+        .from('profiles')
+        .update({
+          daily_mood: nextMood,
+          daily_mood_date: todayIso,
+          daily_hours_available: nextHours,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', activeUserId);
+    } finally {
+      setSavingCheckIn(false);
+    }
+  };
+
   /**
    * Creates a new subject folder or updates `editingFolder` in Supabase and
    * syncs the `folders` state.
    *
-   * @param data - Folder name, description, exam/due date, color, and icon.
+   * @param data - Folder name, description, exam/due date, color, icon, and subject affinity.
    */
   const handleSaveFolder = async (data: {
     name: string;
@@ -1255,6 +1297,7 @@ export default function TasksClient({
     dueDate: string | null;
     color: string;
     icon: string;
+    affinity: 'love' | 'neutral' | 'heavy';
   }) => {
     const {
       data: { user },
@@ -1270,6 +1313,7 @@ export default function TasksClient({
           due_date: data.dueDate,
           color: data.color,
           icon: data.icon,
+          affinity: data.affinity,
           updated_at: new Date().toISOString(),
         })
         .eq('id', editingFolder.id)
@@ -1291,6 +1335,7 @@ export default function TasksClient({
           due_date: data.dueDate,
           color: data.color,
           icon: data.icon,
+          affinity: data.affinity,
         })
         .select()
         .single();
@@ -2221,6 +2266,91 @@ export default function TasksClient({
         </div>
       )}
 
+      {/* ── DAILY MOOD & HOURS CHECK-IN (PSYCHOLOGY-AWARE DISTRIBUTION) ── */}
+      {tasksViewMode === 'ai_folders' && (
+        <div className="mb-5 rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/35 via-slate-900/90 to-slate-900/90 px-4 py-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+                <Brain className="w-4 h-4 text-indigo-400" />
+                Today&apos;s Check-In:
+              </span>
+              <span className="text-xs text-slate-300">
+                Mood:{' '}
+                <strong className="text-white">
+                  {dailyMood === 'great' ? '🔥 Energized' : dailyMood === 'low' ? '😔 Low Energy' : '🙂 Steady'}
+                </strong>
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-xs text-slate-300">
+                Available: <strong className="text-cyan-300">{dailyHoursAvailable}h</strong>
+              </span>
+              {savingCheckIn && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCheckInExpanded((prev) => !prev)}
+              className="self-start sm:self-auto text-xs font-semibold text-indigo-300 hover:text-white transition"
+            >
+              {isCheckInExpanded ? 'Hide Check-In' : 'Update Mood / Hours'}
+            </button>
+          </div>
+
+          {isCheckInExpanded && (
+            <div className="mt-3 pt-3 border-t border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  How is your mood &amp; energy right now?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'great' as const, label: '🔥 Energized (Tackle heavy work)' },
+                    { id: 'normal' as const, label: '🙂 Steady (Balanced mix)' },
+                    { id: 'low' as const, label: '😔 Low Mood (Shift heavy & add enjoyable wins)' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleSaveDailyCheckIn(m.id, dailyHoursAvailable)}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                        dailyMood === m.id
+                          ? 'border-indigo-400 bg-indigo-500/20 text-white'
+                          : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  How many hours can you study / focus today?
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[1, 2, 3, 4, 6, 8].map((hrs) => (
+                    <button
+                      key={hrs}
+                      type="button"
+                      onClick={() => handleSaveDailyCheckIn(dailyMood, hrs)}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+                        dailyHoursAvailable === hrs
+                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                          : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {hrs}h
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {tasksViewMode === 'ai_folders' && activeMainTab === 'planner' && (
         <DailyPlannerView
           tasks={tasks}
@@ -2232,6 +2362,8 @@ export default function TasksClient({
           onSaveSchedule={handleSaveSchedule}
           onCompleteTask={handleCompleteTaskFromPlanner}
           onToggleSessionComplete={handleToggleSessionComplete}
+          dailyMood={dailyMood}
+          availableHoursToday={dailyHoursAvailable}
           onCreateQuickTask={async (title) => {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) return;
@@ -2376,6 +2508,15 @@ export default function TasksClient({
                 )}
                 <span className="hidden sm:inline">Export Schedule PDF</span>
                 <span className="sm:hidden">Schedule PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCurriculumModalOpen(true)}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-blue-600/20 hover:from-cyan-500/30 hover:to-blue-600/30 text-cyan-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-cyan-500/40 shadow-sm active:scale-95"
+                title="Generate a complete step-by-step course & auto-schedule lessons across your calendar"
+              >
+                <GraduationCap className="w-4 h-4 text-cyan-300" />
+                <span>AI Course Builder</span>
               </button>
               <button
                 type="button"
@@ -3572,6 +3713,19 @@ export default function TasksClient({
               return [...uniqueNew, ...prev];
             });
             setExpandedFolders((prev) => ({ ...prev, [newFolder.id]: true }));
+          }}
+        />
+      )}
+
+      {isCurriculumModalOpen && (
+        <CurriculumBuilderModal
+          isOpen={isCurriculumModalOpen}
+          onClose={() => setIsCurriculumModalOpen(false)}
+          onCommitted={({ folder }) => {
+            setFolders((prev) => (prev.some((f) => f.id === folder.id) ? prev : [folder, ...prev]));
+            setExpandedFolders((prev) => ({ ...prev, [folder.id]: true }));
+            fetchTasks();
+            fetchScheduleAndProfile(plannerDate, { fullLookback: true });
           }}
         />
       )}

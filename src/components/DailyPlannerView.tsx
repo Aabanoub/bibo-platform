@@ -93,6 +93,8 @@ interface DailyPlannerViewProps {
   onCreateQuickTask?: (title: string) => Promise<void>;
   userPreferences?: Partial<SchedulingPreferences>;
   onSavePreferences?: (prefs: SchedulingPreferences) => Promise<void>;
+  dailyMood?: 'great' | 'normal' | 'low';
+  availableHoursToday?: number | null;
 }
 
 /**
@@ -114,6 +116,8 @@ export default function DailyPlannerView({
   onCreateQuickTask,
   userPreferences,
   onSavePreferences,
+  dailyMood = 'normal',
+  availableHoursToday = null,
 }: DailyPlannerViewProps) {
   const [preferences, setPreferences] = useState<SchedulingPreferences>({
     ...DEFAULT_PREFERENCES,
@@ -503,6 +507,8 @@ export default function DailyPlannerView({
         existingSessions: currentDaySessions,
         targetDate: currentDate,
         preferences,
+        mood: dailyMood,
+        availableHoursToday,
       });
 
       setOverloadNotice(plan.overloadNotice || null);

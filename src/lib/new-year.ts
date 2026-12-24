@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { HabitFrequency, TaskDifficulty, TaskPriority } from '@/types';
+import type { FolderAffinity, HabitFrequency, Task, TaskDifficulty, TaskFolder, TaskPriority } from '@/types';
+import { autoDistributeTasksToCalendar } from '@/lib/daily-planner';
 
 export interface NewYearCountdownState {
   targetYear: number;
@@ -43,6 +44,7 @@ export interface NewYearFolderDraft {
   name: string;
   color: 'blue' | 'purple' | 'emerald' | 'amber' | 'rose' | 'cyan';
   icon: 'book' | 'graduation-cap' | 'folder' | 'file-text' | 'award';
+  affinity: FolderAffinity;
   description: string | null;
   due_date: string | null;
   selected: boolean;
@@ -73,6 +75,7 @@ export interface CommitBlueprintResult {
   foldersCreated: number;
   foldersReused: number;
   tasksCreated: number;
+  sessionsScheduled: number;
   habitsCreated: number;
   habitsSkippedDuplicate: number;
   noteId: string | null;
@@ -95,6 +98,7 @@ export const NEW_YEAR_PILLARS = [
 
 const ALLOWED_COLORS = new Set(['blue', 'purple', 'emerald', 'amber', 'rose', 'cyan']);
 const ALLOWED_ICONS = new Set(['book', 'graduation-cap', 'folder', 'file-text', 'award']);
+const ALLOWED_AFFINITIES = new Set<FolderAffinity>(['love', 'neutral', 'heavy']);
 const ALLOWED_PRIORITIES = new Set<TaskPriority>(['low', 'medium', 'high', 'urgent']);
 const ALLOWED_DIFFICULTIES = new Set<TaskDifficulty>(['easy', 'medium', 'hard']);
 const ALLOWED_HABIT_ICONS = new Set(['✨', '🔥', '💪', '📚', '🧠', '💧', '💰', '🏃', '🌙', '🎯']);
@@ -210,6 +214,10 @@ export function normalizeNewYearBlueprint(raw: any): NewYearPlanBlueprint {
         ? (String(f.icon) as NewYearFolderDraft['icon'])
         : 'award';
 
+      const affinity: FolderAffinity = ALLOWED_AFFINITIES.has(f?.affinity)
+        ? (f.affinity as FolderAffinity)
+        : 'neutral';
+
       const rawTasks = Array.isArray(f?.tasks) ? f.tasks : [];
       const tasks: NewYearTaskDraft[] = [];
 
@@ -248,6 +256,7 @@ export function normalizeNewYearBlueprint(raw: any): NewYearPlanBlueprint {
         name,
         color,
         icon,
+        affinity,
         description: f?.description ? String(f.description).trim().slice(0, 300) : null,
         due_date: sanitizeDueDate(f?.due_date || f?.target_deadline),
         selected: f?.selected !== false,
@@ -499,6 +508,8 @@ export async function commitNewYearBlueprint(
   const createdHabitIds: string[] = [];
   const folderNames: string[] = [];
   const habitNames: string[] = [];
+  const createdTasksForCalendar: Task[] = [];
+  const committedFolders: TaskFolder[] = [];
 
   for (const folder of normalized.folders) {
     if (folder.selected === false) continue;
@@ -507,6 +518,19 @@ export async function commitNewYearBlueprint(
 
     if (folderId) {
       foldersReused++;
+      committedFolders.push({
+        id: folderId,
+        user_id: userId,
+        name: folder.name,
+        description: folder.description,
+        due_date: folder.due_date,
+        color: folder.color,
+        icon: folder.icon,
+        affinity: folder.affinity,
+        is_archived: false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
     } else {
       const { data: createdFolder, error: folderErr } = await supabase
         .from('task_folders')
@@ -517,8 +541,9 @@ export async function commitNewYearBlueprint(
           due_date: folder.due_date ? `${folder.due_date}T23:59:00.000Z` : null,
           color: folder.color,
           icon: folder.icon,
+          affinity: folder.affinity,
         })
-        .select('id')
+        .select('*')
         .single();
 
       if (folderErr) throw folderErr;
@@ -526,6 +551,7 @@ export async function commitNewYearBlueprint(
         folderId = createdFolder.id;
         folderMap.set(key, createdFolder.id);
         createdFolderIds.push(createdFolder.id);
+        committedFolders.push(createdFolder as TaskFolder);
         foldersCreated++;
       }
     }
@@ -549,10 +575,12 @@ export async function commitNewYearBlueprint(
             due_date: t.due_date ? `${t.due_date}T18:00:00.000Z` : null,
           }))
         )
-        .select('id');
+        .select('*');
 
       if (tasksErr) throw tasksErr;
-      const ids = ((insertedTasks as Array<{ id: string }>) || []).map((r) => r.id);
+      const insertedRows = (insertedTasks as Task[]) || [];
+      createdTasksForCalendar.push(...insertedRows);
+      const ids = insertedRows.map((r) => r.id);
       createdTaskIds.push(...ids);
       tasksCreated += ids.length;
     }
@@ -615,10 +643,27 @@ export async function commitNewYearBlueprint(
     noteId = insertedNote?.id || null;
   }
 
+  // Automatically distribute committed tasks across upcoming calendar schedule slots
+  let sessionsScheduled = 0;
+  if (createdTasksForCalendar.length > 0) {
+    const now = new Date();
+    const jan1 = new Date(2027, 0, 1);
+    const startAnchor = now < jan1 ? '2027-01-01' : undefined;
+    const dist = await autoDistributeTasksToCalendar({
+      supabase,
+      userId,
+      tasks: createdTasksForCalendar,
+      folders: committedFolders,
+      startDate: startAnchor,
+    });
+    sessionsScheduled = dist.sessionsCreated;
+  }
+
   return {
     foldersCreated,
     foldersReused,
     tasksCreated,
+    sessionsScheduled,
     habitsCreated,
     habitsSkippedDuplicate,
     noteId,

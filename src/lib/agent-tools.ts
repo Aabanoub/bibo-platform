@@ -1,8 +1,8 @@
 import type { AgentToolSpec } from '@/lib/ai-providers';
-import { freeWebSearch } from '@/lib/ai-providers';
+import { freeWebSearch, generateStructuredJson } from '@/lib/ai-providers';
 import { searchUserNotesRag, embedAndSaveNote } from '@/lib/notes-rag';
 import { calculateSmartDistribution } from '@/lib/smart-distribution';
-import { generateDeterministicDailyPlan } from '@/lib/daily-planner';
+import { autoDistributeTasksToCalendar, generateDeterministicDailyPlan } from '@/lib/daily-planner';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { computeFinanceForecast } from '@/lib/ai-intelligence';
 import { invalidateUserContextCache } from '@/lib/user-context';
@@ -249,6 +249,21 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
       properties: {
         date: { type: 'string', description: 'Optional YYYY-MM-DD date (defaults to today).' },
       },
+    },
+  },
+  {
+    name: 'build_learning_curriculum',
+    description:
+      'Generate a complete step-by-step course/curriculum for any skill or topic the user wants to learn (e.g. AI, Math, Web Dev), create its folder with behavioral 2-minute start cues, and automatically distribute every lesson onto upcoming calendar days.',
+    parameters: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Skill, course, or subject to learn.' },
+        daily_minutes: { type: 'number', description: 'Minutes per day (default 45).' },
+        target_weeks: { type: 'number', description: 'Duration in weeks (default 4).' },
+        affinity: { type: 'string', enum: ['love', 'neutral', 'heavy'] },
+      },
+      required: ['topic'],
     },
   },
   {
@@ -1110,16 +1125,23 @@ async function executeAgentToolInternal(
           .neq('status', 'done'),
         supabase
           .from('task_folders')
-          .select('id, user_id, name, due_date, color, icon, is_archived')
+          .select('id, user_id, name, due_date, color, icon, affinity, is_archived')
           .eq('user_id', userId),
         supabase
           .from('profiles')
-          .select('id, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes')
+          .select('id, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes, daily_mood, daily_mood_date, daily_hours_available')
           .eq('id', userId)
           .maybeSingle(),
       ]);
 
       const prof = profRes.data || {};
+      const moodForDate =
+        prof.daily_mood_date === targetDate ? prof.daily_mood : 'normal';
+      const hoursForDate =
+        prof.daily_mood_date === targetDate && prof.daily_hours_available
+          ? Number(prof.daily_hours_available)
+          : null;
+
       const plan = generateDeterministicDailyPlan({
         tasks: (tasksRes.data || []) as any[],
         folders: (foldersRes.data || []) as any[],
@@ -1133,6 +1155,8 @@ async function executeAgentToolInternal(
           maxDailyStudyMinutes: prof.max_daily_study_minutes || 480,
         },
         targetDate,
+        mood: moodForDate,
+        availableHoursToday: hoursForDate,
       });
 
       await supabase
@@ -1215,6 +1239,91 @@ async function executeAgentToolInternal(
         success: true,
         message: `Created countdown "${title}" for ${String(target_date).slice(0, 10)}`,
         data,
+      };
+      return { toolResult: ok, executedAction: ok };
+    }
+
+    if (toolName === 'build_learning_curriculum') {
+      const topic = String(args?.topic || '').trim().slice(0, 300);
+      if (!topic) {
+        return { toolResult: { success: false, error: 'topic is required.' } };
+      }
+      const dailyMins = Math.min(180, Math.max(20, Number(args?.daily_minutes) || 45));
+      const weeks = Math.min(12, Math.max(1, Number(args?.target_weeks) || 4));
+      const affinity = ['love', 'neutral', 'heavy'].includes(args?.affinity) ? args.affinity : 'love';
+
+      const parsed = await generateStructuredJson<any>(
+        `Design a practical step-by-step course curriculum for "${topic}" (${dailyMins} min/day over ${weeks} weeks).
+Return JSON:
+{
+  "course_title": "Concise course name",
+  "overview": "1-2 sentence roadmap",
+  "color": "purple",
+  "lessons": [
+    {
+      "title": "Lesson 1: ...",
+      "priority": "medium",
+      "difficulty": "easy|medium|hard",
+      "estimated_duration": ${dailyMins},
+      "first_2_min_step": "Tiny 2-minute starter action",
+      "notes": "Key concepts"
+    }
+  ]
+}
+Include 8-14 lessons in logical order.`,
+        `Build full curriculum for: ${topic}`,
+        { strategy: 'reasoning', temperature: 0.35, maxTokens: 3000 }
+      );
+
+      const { data: folderRow, error: fErr } = await supabase
+        .from('task_folders')
+        .insert({
+          user_id: userId,
+          name: String(parsed?.course_title || topic).slice(0, 80),
+          description: parsed?.overview || null,
+          color: 'purple',
+          icon: 'graduation-cap',
+          affinity,
+        })
+        .select('*')
+        .single();
+
+      if (fErr || !folderRow) {
+        return { toolResult: { success: false, error: fErr?.message || 'Folder insert failed.' } };
+      }
+
+      const rawLessons = Array.isArray(parsed?.lessons) ? parsed.lessons.slice(0, 16) : [];
+      const { data: insertedTasks } = await supabase
+        .from('tasks')
+        .insert(
+          rawLessons.map((l: any, idx: number) => ({
+            user_id: userId,
+            folder_id: folderRow.id,
+            title: String(l?.title || `Lesson ${idx + 1}`).slice(0, 180),
+            description: [l?.first_2_min_step ? `🚀 First 2 min: ${l.first_2_min_step}` : '', l?.notes || '']
+              .filter(Boolean)
+              .join('\n\n') || null,
+            priority: ['low', 'medium', 'high', 'urgent'].includes(l?.priority) ? l.priority : 'medium',
+            difficulty: ['easy', 'medium', 'hard'].includes(l?.difficulty) ? l.difficulty : 'medium',
+            estimated_duration: Math.min(180, Math.max(15, Number(l?.estimated_duration) || dailyMins)),
+            status: 'todo',
+          }))
+        )
+        .select('*');
+
+      const dist = await autoDistributeTasksToCalendar({
+        supabase,
+        userId,
+        tasks: (insertedTasks as any[]) || [],
+        folders: [folderRow as any],
+        dailyBudgetMinutes: dailyMins,
+      });
+
+      const ok: ActionExecuted = {
+        type: 'build_learning_curriculum',
+        success: true,
+        message: `Built "${folderRow.name}" course with ${(insertedTasks || []).length} sequenced lessons and auto-scheduled them across ${dist.daysUsed} upcoming calendar days.`,
+        data: { folderId: folderRow.id, lessonsCount: (insertedTasks || []).length, daysUsed: dist.daysUsed },
       };
       return { toolResult: ok, executedAction: ok };
     }

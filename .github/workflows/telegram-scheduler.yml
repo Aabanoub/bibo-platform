@@ -1,0 +1,24 @@
+name: Telegram Scheduled Messages Dispatcher
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  dispatch-telegram:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Evolve Telegram Scheduler Endpoint
+        run: |
+          if [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "CRON_SECRET secret is not set in GitHub Actions; skipping."
+            exit 0
+          fi
+          TARGET_URL="${{ secrets.APP_URL }}"
+          if [ -z "$TARGET_URL" ]; then
+            TARGET_URL="https://bibo-platform.vercel.app"
+          fi
+          curl -sS --fail-with-body \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "$TARGET_URL/api/cron/daily-summary?mode=telegram_schedules"

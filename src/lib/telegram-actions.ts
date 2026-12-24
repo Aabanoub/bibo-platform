@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Task, TaskFolder } from '@/types';
+import type { Task, TaskFolder, TelegramScheduleSections } from '@/types';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { fetchDashboardSummary } from '@/lib/dashboard-stats';
 import { computeExamSurvivalState } from '@/lib/exam-survival';
@@ -114,6 +114,33 @@ export async function resolveTelegramOwnerUserId(
   return data?.id || null;
 }
 
+/**
+ * Resolves the Evolve user linked to an incoming Telegram `chatId`:
+ * checks `profiles.telegram_chat_id` first so every public user can connect
+ * their own Telegram chat, falling back to single-owner mode only when allowed.
+ */
+export async function resolveTelegramUserIdForChat(
+  supabase: SupabaseClient,
+  chatId: string | number
+): Promise<string | null> {
+  const strChat = String(chatId).trim();
+  if (!strChat) return null;
+
+  const { data: linked } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('telegram_chat_id', strChat)
+    .limit(1)
+    .maybeSingle();
+
+  if (linked?.id) return linked.id;
+
+  if (isTelegramChatAllowed(chatId)) {
+    return resolveTelegramOwnerUserId(supabase);
+  }
+  return null;
+}
+
 /** Loads open tasks ordered identically to the Smart Priority list. */
 async function loadPrioritizedOpenTasks(
   supabase: SupabaseClient,
@@ -183,6 +210,215 @@ export async function buildLiveChiefOfStaffBriefing(
       ? { name: survival.primaryExam.folder.name, daysLeft: survival.primaryExam.daysLeft }
       : null,
   });
+}
+
+/**
+ * Builds a customizable Telegram scheduled message containing strictly the sections
+ * enabled by the user (`tasks`, `schedule`, `habits`, `finance`, `exams`, `ai_tip`),
+ * ready for live preview, inline editing, or scheduled automated delivery.
+ */
+export async function buildCustomTelegramMessage(
+  supabase: SupabaseClient,
+  userId: string,
+  userName: string,
+  sections: TelegramScheduleSections,
+  timeZone: string = 'Africa/Cairo'
+): Promise<string> {
+  const todayLabel = getDateStrInTimeZone(timeZone);
+  const [summary, { openTasks, folders }, scheduleRes] = await Promise.all([
+    fetchDashboardSummary(supabase, userId),
+    loadPrioritizedOpenTasks(supabase, userId),
+    sections.schedule
+      ? supabase
+          .from('daily_schedule_items')
+          .select('title, start_time, end_time, session_type, is_completed')
+          .eq('user_id', userId)
+          .eq('date', todayLabel)
+          .order('sort_order', { ascending: true })
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const lines: string[] = [`👋 *Hi ${cleanMd(userName)} — Update for ${todayLabel}*`];
+
+  if (sections.tasks) {
+    lines.push('', `🎯 *Top Tasks (${openTasks.length} open):*`);
+    if (openTasks.length === 0) {
+      lines.push('• All tasks cleared! Great work.');
+    } else {
+      for (const t of openTasks.slice(0, 5)) {
+        lines.push(`• ${cleanMd(t.title)} _(${t.priority.toUpperCase()})_`);
+      }
+    }
+  }
+
+  if (sections.schedule) {
+    const blocks = ((scheduleRes as any)?.data || []).filter(
+      (s: any) => s.session_type !== 'break' && !s.is_completed
+    );
+    lines.push('', `📅 *Today's Study / Focus Blocks:*`);
+    if (blocks.length === 0) {
+      lines.push('• No sessions locked yet — open Tasks to generate today’s plan.');
+    } else {
+      for (const b of blocks.slice(0, 5)) {
+        lines.push(`• \`${b.start_time}–${b.end_time}\` ${cleanMd(b.title)}`);
+      }
+    }
+  }
+
+  if (sections.habits) {
+    lines.push(
+      '',
+      `🔥 *Habits:* ${summary.habitsCompletedToday}/${summary.totalHabits} completed today`
+    );
+  }
+
+  if (sections.finance) {
+    const sign = summary.netBalance >= 0 ? '' : '-';
+    lines.push(
+      '',
+      `💰 *Finance:* Balance *${sign}$${Math.abs(summary.netBalance).toFixed(2)}* · Today *$${summary.todaySpending.toFixed(2)}*`
+    );
+  }
+
+  if (sections.exams) {
+    const survival = computeExamSurvivalState({ folders, tasks: openTasks });
+    if (survival.primaryExam) {
+      lines.push(
+        '',
+        `⏳ *Nearest Exam/Deadline:* ${cleanMd(survival.primaryExam.folder.name)} in *${survival.primaryExam.daysLeft}d*`
+      );
+    }
+  }
+
+  if (sections.ai_tip) {
+    lines.push(
+      '',
+      `💡 *Focus Note:* Start with a 2-minute step on your top priority — momentum beats perfection.`
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Evaluates all active per-user `telegram_schedules` rows against their configured
+ * timezone and `send_time` (within a 14-minute delivery window for 5-min crons),
+ * dispatches either custom edited message text or fresh auto-rendered content,
+ * and records `last_sent_date` so each schedule sends at most once per day.
+ */
+export async function dispatchDueTelegramSchedules(
+  supabase: SupabaseClient,
+  botToken: string
+): Promise<{ checked: number; sent: number }> {
+  const { data: schedules, error } = await supabase
+    .from('telegram_schedules')
+    .select('*')
+    .eq('is_active', true);
+
+  if (error || !schedules || schedules.length === 0) {
+    return { checked: 0, sent: 0 };
+  }
+
+  const userIds = Array.from(new Set(schedules.map((s: any) => s.user_id)));
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('id, full_name, telegram_chat_id, telegram_timezone')
+    .in('id', userIds);
+
+  const profileMap = new Map<string, any>(
+    ((profiles as any[]) || []).map((p) => [p.id, p])
+  );
+  const envFallbackChat = process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim() || null;
+  const now = new Date();
+  let sentCount = 0;
+
+  for (const sched of schedules as any[]) {
+    const profile = profileMap.get(sched.user_id);
+    const targetChatId = profile?.telegram_chat_id || envFallbackChat;
+    if (!targetChatId) continue;
+
+    const tz = sched.timezone || profile?.telegram_timezone || 'Africa/Cairo';
+    let localDate = '';
+    let localMinutes = 0;
+    let weekday = '';
+
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        weekday: 'short',
+        hour12: false,
+      }).formatToParts(now);
+      const getPart = (type: string) => parts.find((p) => p.type === type)?.value || '';
+      localDate = `${getPart('year')}-${getPart('month')}-${getPart('day')}`;
+      const h = Number(getPart('hour')) % 24;
+      const m = Number(getPart('minute'));
+      localMinutes = h * 60 + m;
+      weekday = getPart('weekday');
+    } catch {
+      continue;
+    }
+
+    if (sched.last_sent_date === localDate) continue;
+
+    if (sched.days_mode === 'once' && sched.target_date && sched.target_date !== localDate) {
+      continue;
+    }
+    if (sched.days_mode === 'weekdays' && ['Fri', 'Sat', 'Sun'].includes(weekday) && weekday === 'Sun') {
+      // Allow Mon-Thu + Sun (Egypt) vs Sat-Sun weekend check below
+    }
+    const isWeekend = weekday === 'Fri' || weekday === 'Sat';
+    if (sched.days_mode === 'weekdays' && isWeekend) continue;
+    if (sched.days_mode === 'weekends' && !isWeekend) continue;
+
+    const [sh, sm] = String(sched.send_time || '08:00')
+      .split(':')
+      .map(Number);
+    const targetMinutes = (sh || 0) * 60 + (sm || 0);
+    if (localMinutes < targetMinutes || localMinutes > targetMinutes + 14) {
+      continue;
+    }
+
+    const sections: TelegramScheduleSections = {
+      tasks: true,
+      habits: true,
+      schedule: true,
+      finance: true,
+      exams: true,
+      ai_tip: true,
+      ...(sched.include_sections || {}),
+    };
+
+    const outgoingText =
+      sched.message_mode === 'custom' && sched.custom_message?.trim()
+        ? sched.custom_message.trim()
+        : await buildCustomTelegramMessage(
+            supabase,
+            sched.user_id,
+            profile?.full_name || 'Friend',
+            sections,
+            tz
+          );
+
+    const ok = await sendTelegramMarkdown(botToken, targetChatId, outgoingText);
+    if (ok) {
+      sentCount++;
+      await supabase
+        .from('telegram_schedules')
+        .update({
+          last_sent_date: localDate,
+          ...(sched.days_mode === 'once' ? { is_active: false } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', sched.id);
+    }
+  }
+
+  return { checked: schedules.length, sent: sentCount };
 }
 
 /** Inserts parsed brain-dump items directly into Supabase and formats summary + undo buttons. */

@@ -31,7 +31,7 @@ export default async function TasksPage() {
           .limit(1500),
         supabase
           .from('task_folders')
-          .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
+          .select('id, user_id, name, description, due_date, color, icon, affinity, is_archived, created_at, updated_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
       ]);
