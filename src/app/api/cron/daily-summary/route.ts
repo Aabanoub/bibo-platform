@@ -8,6 +8,8 @@ import {
   getConfiguredTelegramChatId,
   sendTelegramMarkdown,
 } from '@/lib/telegram-actions';
+import { checkWatchedYouTubeFeedsForUser } from '@/lib/course-sync-server';
+import type { WatchedYouTubeFeed } from '@/lib/course-sync';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -340,10 +342,31 @@ Keep it warm, structured, and concise.
       }
     }
 
+    // Daily automatic check of watched teacher YouTube RSS feeds (zero cost)
+    let youtubeVideosAdded = 0;
+    try {
+      const targetUserId = process.env.TELEGRAM_OWNER_USER_ID?.trim() || profiles[0]?.id;
+      if (targetUserId) {
+        const { data: userRes } = await supabase.auth.admin.getUserById(targetUserId);
+        const feeds: WatchedYouTubeFeed[] = Array.isArray(
+          userRes?.user?.user_metadata?.watched_youtube_feeds
+        )
+          ? userRes.user.user_metadata.watched_youtube_feeds
+          : [];
+        if (feeds.length > 0) {
+          const ytRes = await checkWatchedYouTubeFeedsForUser(supabase, targetUserId, feeds);
+          youtubeVideosAdded = ytRes.totalAdded;
+        }
+      }
+    } catch (ytErr) {
+      console.warn('[daily-summary] YouTube feed check warning:', ytErr);
+    }
+
     return NextResponse.json({
       message: `Daily summaries generated for ${succeeded}/${profiles.length} users.`,
       date: dateLabel,
       telegramDispatched,
+      youtubeVideosAdded,
       results,
     });
   } catch (err: unknown) {

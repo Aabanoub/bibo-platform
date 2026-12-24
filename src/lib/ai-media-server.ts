@@ -128,7 +128,8 @@ If any field cannot be found, make a reasonable estimate or leave it null.
 `;
   } else if (mode === 'syllabus') {
     systemPrompt = `
-You are an academic course & syllabus extractor. Analyze this photo of a syllabus, textbook table of contents, or exam schedule.
+You are an academic course, video playlist, & syllabus extractor (English and Arabic supported).
+Analyze this photo of a syllabus, textbook table of contents, or teacher course video list (e.g. Bassthalk, Mr. Mohamed Saeed).
 Return ONLY a valid JSON object without markdown backticks:
 {
   "folder_name": "Detected course/subject title",
@@ -138,11 +139,13 @@ Return ONLY a valid JSON object without markdown backticks:
       "title": "Lesson 1: Topic title",
       "priority": "high" | "medium" | "low",
       "difficulty": "easy" | "medium" | "hard",
-      "estimated_duration": 30 | 45 | 60
+      "estimated_duration": 43
     }
   ]
 }
-Keep lessons in strict natural ascending numerical order. Maximum 25 lessons.
+CRITICAL RULES:
+- Convert any visible video duration next to a lesson (like 42:15, 1:10:00, ٤٥ دقيقة, or 45 min) accurately into whole integer minutes for estimated_duration.
+- Keep lessons in strict natural ascending numerical order. Maximum 25 lessons.
 `;
   } else if (mode === 'exam_table') {
     systemPrompt = `

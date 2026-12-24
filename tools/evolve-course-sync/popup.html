@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Evolve Course Sync</title>
+    <style>
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        background: #090d16;
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+        color: #38bdf8;
+      }
+      p.sub {
+        margin: 0 0 12px;
+        font-size: 11px;
+        color: #94a3b8;
+      }
+      label {
+        display: block;
+        font-size: 11px;
+        color: #94a3b8;
+        margin-bottom: 4px;
+      }
+      input[type='text'],
+      input[type='password'] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 7px 9px;
+        margin-bottom: 10px;
+        border-radius: 8px;
+        border: 1px solid #1e293b;
+        background: #0f172a;
+        color: #f8fafc;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+        font-size: 11px;
+        color: #cbd5e1;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 10px;
+        background: linear-gradient(90deg, #2563eb, #0ea5e9);
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .box {
+        margin-top: 10px;
+        padding: 10px;
+        border-radius: 10px;
+        background: #0f172a;
+        border: 1px solid #1e293b;
+        max-height: 150px;
+        overflow-y: auto;
+        font-size: 11px;
+      }
+      .status {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #34d399;
+      }
+      .err {
+        color: #fb7185;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Evolve Course Sync</h1>
+    <p class="sub">Syncs Bassthalk &amp; Mr. Mohamed Saeed videos + durations directly to Evolve.</p>
+
+    <label for="token">Evolve Sync Token (copy from Settings → Course Sync)</label>
+    <input id="token" type="password" placeholder="Paste your personal Evolve Sync Token..." />
+
+    <label for="endpoint">Evolve API URL</label>
+    <input id="endpoint" type="text" value="https://bibo-platform.vercel.app/api/course-sync" />
+
+    <div class="row">
+      <label for="autoSync" style="margin: 0">Auto-check open tabs every 12h</label>
+      <input id="autoSync" type="checkbox" />
+    </div>
+
+    <button id="syncBtn">Scan Tab &amp; Sync New Videos</button>
+
+    <div id="preview" class="box" style="display: none"></div>
+    <div id="status" class="status"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

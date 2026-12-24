@@ -14,19 +14,28 @@ import {
   type VisionAnalysisMode,
 } from '@/lib/ai-media-server';
 import { normalizeExamTableResult } from '@/lib/exam-table';
+import { parseDurationToMinutes } from '@/lib/course-sync';
+import { syncCourseLessonsForUser } from '@/lib/course-sync-server';
+import {
+  answerTelegramCallbackQuery,
+  getConfiguredTelegramChatId,
+  isTelegramChatAllowed,
+  sendTelegramMarkdown,
+  type TelegramInlineButton,
+  type TelegramReplyMarkup,
+} from '@/lib/telegram-client';
+export {
+  answerTelegramCallbackQuery,
+  getConfiguredTelegramChatId,
+  isTelegramChatAllowed,
+  sendTelegramMarkdown,
+  type TelegramInlineButton,
+  type TelegramReplyMarkup,
+};
 import {
   formatChiefOfStaffBriefing,
   parseTelegramCommand,
 } from '@/lib/telegram-chief';
-
-export interface TelegramInlineButton {
-  text: string;
-  callback_data: string;
-}
-
-export interface TelegramReplyMarkup {
-  inline_keyboard: TelegramInlineButton[][];
-}
 
 export interface TelegramRichResponse {
   text: string;
@@ -51,84 +60,6 @@ const DEFAULT_HOME_KEYBOARD: TelegramReplyMarkup = {
 /** Strips Telegram Markdown special characters so dynamic user strings never break formatting. */
 function cleanMd(raw: string): string {
   return String(raw || '').replace(/[*_`[\]]/g, '');
-}
-
-/**
- * Resolves the target Telegram chat ID from environment variables
- * (`TELEGRAM_DEFAULT_CHAT_ID` or the first entry in `TELEGRAM_ALLOWED_CHAT_IDS`).
- */
-export function getConfiguredTelegramChatId(): string | null {
-  const direct = process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim();
-  if (direct) return direct;
-  const allowlist = process.env.TELEGRAM_ALLOWED_CHAT_IDS?.trim();
-  if (!allowlist) return null;
-  const first = allowlist
-    .split(',')
-    .map((s) => s.trim())
-    .find(Boolean);
-  return first || null;
-}
-
-/**
- * Checks whether an incoming Telegram `chatId` is permitted when
- * `TELEGRAM_ALLOWED_CHAT_IDS` is configured.
- */
-export function isTelegramChatAllowed(chatId: string | number): boolean {
-  const allowlist = process.env.TELEGRAM_ALLOWED_CHAT_IDS?.trim();
-  if (!allowlist) return true;
-  const allowed = allowlist
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return allowed.includes(String(chatId));
-}
-
-/**
- * Sends a Markdown-formatted message (with optional Inline Keyboard buttons) via
- * the Telegram Bot API.
- */
-export async function sendTelegramMarkdown(
-  token: string,
-  chatId: number | string,
-  text: string,
-  replyMarkup?: TelegramReplyMarkup
-): Promise<boolean> {
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        parse_mode: 'Markdown',
-        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-      }),
-    });
-    return res.ok;
-  } catch (err) {
-    console.error('[Telegram] Send failure:', err);
-    return false;
-  }
-}
-
-/** Acknowledges a Telegram inline button tap so the client spinner clears immediately. */
-export async function answerTelegramCallbackQuery(
-  token: string,
-  callbackQueryId: string,
-  text?: string
-): Promise<void> {
-  try {
-    await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        callback_query_id: callbackQueryId,
-        ...(text ? { text: text.slice(0, 180) } : {}),
-      }),
-    });
-  } catch {
-    // Non-fatal
-  }
 }
 
 /** Downloads a Telegram-hosted file (voice note or photo) via Bot API `getFile`. */
@@ -979,7 +910,9 @@ export async function handleTelegramPhotoMessage(
     lowerCap
   )
     ? 'exam_table'
-    : /\b(syllabus|course|lessons|curriculum)\b|منهج/i.test(lowerCap)
+    : /\b(syllabus|course|lessons|curriculum|video|videos|lecture|lectures)\b|منهج|فيديو|فيديوهات|حصة|حصص|كورس/i.test(
+        lowerCap
+      )
     ? 'syllabus'
     : /\b(note|notes|doc|document|page|whiteboard|summary|scan)\b|ملخص|ورقة/i.test(lowerCap)
     ? 'document'
@@ -1194,44 +1127,38 @@ export async function handleTelegramPhotoMessage(
     return;
   }
 
-  // Syllabus photo mode
+  // Syllabus / Teacher Course Video Screenshot mode (with deduplication & duration sync)
   const lessons = Array.isArray(data?.lessons) ? data.lessons.slice(0, 25) : [];
   if (lessons.length === 0) {
-    await sendTelegramMarkdown(token, chatId, '📸 Could not extract structured lessons from that syllabus photo.');
+    await sendTelegramMarkdown(token, chatId, '📸 Could not extract structured lessons from that course/syllabus photo.');
     return;
   }
 
-  const folderName = String(data?.folder_name || 'Scanned Course').slice(0, 80);
-  const { data: folderRow } = await supabase
-    .from('task_folders')
-    .insert({
-      user_id: userId,
-      name: folderName,
-      due_date: typeof data?.deadline === 'string' ? data.deadline : null,
-      color: 'purple',
-      icon: 'book',
-    })
-    .select('id')
-    .single();
+  const folderName = String(data?.folder_name || 'Course Videos').slice(0, 80);
+  const syncRes = await syncCourseLessonsForUser(supabase, userId, {
+    folderName,
+    platform: 'Telegram Course Scan',
+    lessons: lessons.map((l: any) => ({
+      title: String(l.title || 'Lesson').slice(0, 180),
+      durationMinutes: parseDurationToMinutes(l.estimated_duration || l.duration, 30),
+    })),
+    notifyTelegram: false,
+  });
 
-  if (folderRow?.id) {
-    await supabase.from('tasks').insert(
-      lessons.map((l: any) => ({
-        user_id: userId,
-        folder_id: folderRow.id,
-        title: String(l.title || 'Lesson').slice(0, 180),
-        priority: l.priority || 'medium',
-        difficulty: l.difficulty || 'medium',
-        estimated_duration: Number(l.estimated_duration) || 30,
-        status: 'todo',
-      }))
-    );
+  if (syncRes.folderId && typeof data?.deadline === 'string') {
+    await supabase
+      .from('task_folders')
+      .update({ due_date: data.deadline })
+      .eq('id', syncRes.folderId)
+      .eq('user_id', userId);
   }
 
   await sendTelegramMarkdown(
     token,
     chatId,
-    `🎓 *Syllabus Imported!*\nCreated folder *${cleanMd(folderName)}* with *${lessons.length} lessons*!`,
+    syncRes.addedCount > 0
+      ? `🎬 *Course Synced → ${cleanMd(syncRes.folderName)}*\nAdded *${syncRes.addedCount}* new lesson(s) (${syncRes.totalMinutesAdded} min total · skipped ${syncRes.skippedCount} duplicate)!`
+      : `✅ *Course Already Synced:* All *${lessons.length}* video(s) from *${cleanMd(syncRes.folderName)}* are already in Tasks!`,
     { inline_keyboard: [[{ text: '🎯 View Tasks', callback_data: 'cmd:/tasks' }]] }
   );
 }
