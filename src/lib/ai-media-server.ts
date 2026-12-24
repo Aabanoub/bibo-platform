@@ -6,6 +6,7 @@ import {
   isModelOnCooldown,
   markModelCooldown,
 } from '@/lib/ai-providers';
+import { normalizeNewYearBlueprint, type NewYearPlanBlueprint } from '@/lib/new-year';
 
 export type VisionAnalysisMode = 'receipt' | 'document' | 'syllabus' | 'exam_table' | 'auto';
 
@@ -545,4 +546,133 @@ Return ONLY a valid JSON object matching this schema without any markdown backti
   }
 
   return parsedResult;
+}
+
+/**
+ * Extracts a structured {@link NewYearPlanBlueprint} (folders, concrete tasks with
+ * durations/due dates, and recurring daily/weekly habits) directly from an external
+ * AI-generated or personal Year Plan PDF using Gemini native PDF multimodal reading.
+ * Supports English, Arabic, and bilingual PDFs cleanly.
+ *
+ * @param rawBase64 - Raw base64 or data-URI PDF payload (`<= 15 MB`).
+ * @param extraInstructions - Optional user caption/preferences to emphasize when extracting.
+ * @returns Normalized {@link NewYearPlanBlueprint}.
+ */
+export async function parseNewYearPlanPdfWithGemini(
+  rawBase64: string,
+  extraInstructions?: string
+): Promise<NewYearPlanBlueprint> {
+  const geminiKey = getGeminiApiKey();
+  if (!geminiKey) {
+    throw new Error('Gemini API key is not configured for PDF analysis.');
+  }
+
+  let base64Data = rawBase64;
+  if (base64Data.includes('base64,')) {
+    base64Data = base64Data.split('base64,')[1];
+  }
+  if (!base64Data) {
+    throw new Error('Missing PDF data.');
+  }
+
+  const extraLine = extraInstructions?.trim()
+    ? `\nUser's extra preferences/notes: ${extraInstructions.trim().slice(0, 500)}`
+    : '';
+
+  const systemPrompt = `You are an expert New Year 2027 Transformation Architect for Evolve Life OS.
+Read the attached PDF carefully (it may come from ChatGPT, Claude, Gemini, Notion, or personal notes, in English, Arabic, or mixed Arabic+English).
+Extract EVERY major goal theme, actionable step/milestone, and recurring routine into a structured JSON execution plan for 2027.
+
+Return ONLY valid JSON matching this exact schema (no markdown fences or commentary):
+{
+  "vision_title": "Concise inspiring title for their 2027 plan",
+  "mantra": "One memorable sentence summarizing their 2027 direction",
+  "ai_coach_note": "2-3 sentences analyzing the PDF plan and suggesting how to execute it sustainably in Evolve",
+  "identity_shifts": ["Identity shift 1", "Identity shift 2"],
+  "folders": [
+    {
+      "name": "Goal Area / Pillar name (concise, 2-5 words)",
+      "color": "blue" | "purple" | "emerald" | "amber" | "rose" | "cyan",
+      "icon": "book" | "graduation-cap" | "folder" | "file-text" | "award",
+      "description": "What success in this folder looks like in 2027",
+      "due_date": "YYYY-MM-DD" or null,
+      "tasks": [
+        {
+          "title": "Specific concrete action step (preserve Arabic/English language as written)",
+          "priority": "urgent" | "high" | "medium" | "low",
+          "difficulty": "easy" | "medium" | "hard",
+          "estimated_duration": 30,
+          "due_date": "YYYY-MM-DD" or null,
+          "description": "Optional helpful context"
+        }
+      ]
+    }
+  ],
+  "habits": [
+    {
+      "name": "Recurring daily or weekly habit name",
+      "frequency": "daily" | "weekly",
+      "color": "emerald" | "blue" | "purple" | "amber" | "rose" | "cyan",
+      "icon": "🔥",
+      "description": "Why/when to do this habit"
+    }
+  ]
+}
+
+Rules:
+- Convert high-level resolutions into concrete, measurable tasks inside logical folders (up to 8 folders, up to 40 total tasks) and recurring daily/weekly habits (up to 15 habits).
+- Preserve the user's original language (Arabic names/tasks stay in crisp Arabic, English stays in English).
+- Use realistic 2027 dates (starting from January 2027) if timeframes/months/quarters are mentioned in the PDF.${extraLine}`;
+
+  const ai = new GoogleGenAI({ apiKey: geminiKey });
+  const candidateModels = getCandidateModels('gemini');
+  let parsedResult: any = null;
+  let lastError: unknown = null;
+
+  for (const modelName of candidateModels) {
+    if (isModelOnCooldown('gemini', modelName)) continue;
+    try {
+      const pdfPart = {
+        inlineData: {
+          data: base64Data,
+          mimeType: 'application/pdf',
+        },
+      };
+      const result = await Promise.race([
+        ai.models.generateContent({
+          model: modelName,
+          contents: [systemPrompt, pdfPart],
+          config: { responseMimeType: 'application/json' },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout on Gemini PDF ${modelName}`)), 35_000)
+        ),
+      ]);
+
+      const responseText = (result.text || '').trim();
+      try {
+        parsedResult = JSON.parse(responseText);
+        if (parsedResult) break;
+      } catch {
+        const cleaned = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
+        parsedResult = JSON.parse(cleaned);
+        if (parsedResult) break;
+      }
+    } catch (err: any) {
+      lastError = err;
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted')) {
+        markModelCooldown('gemini', modelName);
+      }
+      console.warn(`[Gemini PDF] Model ${modelName} failed:`, err);
+    }
+  }
+
+  if (!parsedResult) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Failed to parse Year Plan PDF with Gemini');
+  }
+
+  return normalizeNewYearBlueprint(parsedResult);
 }

@@ -51,6 +51,7 @@ const navItems: NavItem[] = [
   { label: 'WiFi Speed', href: '/speed', icon: <Wifi size={20} /> },
   { label: 'Auto Sender', href: '/auto-sender', icon: <Send size={20} />, desktopOnly: true },
   { label: 'Weekly Review', href: '/review', icon: <Award size={20} /> },
+  { label: 'New Year 2027', href: '/new-year', icon: <Sparkles size={20} /> },
   { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
 ];

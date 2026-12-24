@@ -17,12 +17,14 @@ import {
   Sparkles,
   Settings as SettingsIcon,
   Wand2,
+  Upload,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { useNavigation } from '@/context/NavigationContext';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import CountdownWidget from '@/components/CountdownWidget';
 import ExamSurvivalBanner from '@/components/ExamSurvivalBanner';
+import { getNewYearCountdown, type NewYearCountdownState } from '@/lib/new-year';
 import {
   type DashboardData,
   defaultDashboardData,
@@ -57,6 +59,15 @@ export default function DashboardClient({
   const [data, setData] = useState<DashboardData>(initialData ?? defaultDashboardData);
   const [userName, setUserName] = useState(initialUserName);
   const [loading, setLoading] = useState(!initialData);
+  const [nyCountdown, setNyCountdown] = useState<NewYearCountdownState | null>(null);
+
+  useEffect(() => {
+    setNyCountdown(getNewYearCountdown(new Date(), 2027));
+    const timer = setInterval(() => {
+      setNyCountdown(getNewYearCountdown(new Date(), 2027));
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // -------------------------------------------------------------------------
   // SWR Cache Hydration & Data Synchronization
@@ -291,6 +302,7 @@ export default function DashboardClient({
     { navId: 'qr', label: 'QR Studio', icon: <QrCode size={18} />, href: '/qr', color: 'text-cyan-400' },
     { navId: 'enhance', label: 'Enhance Photo', icon: <Wand2 size={18} />, href: '/enhance', color: 'text-indigo-400' },
     { navId: 'review', label: 'Life Review', icon: <Award size={18} />, href: '/review', color: 'text-purple-400' },
+    { navId: 'new-year', label: '2027 Plan', icon: <Sparkles size={18} />, href: '/new-year', color: 'text-amber-400' },
     { navId: 'chat', label: 'AI Assistant', icon: <MessageSquare size={18} />, href: '/chat', color: 'text-indigo-400' },
     { navId: 'settings', label: 'Settings', icon: <SettingsIcon size={18} />, href: '/settings', color: 'text-slate-400' },
   ];
@@ -349,6 +361,16 @@ export default function DashboardClient({
       border: 'border-purple-500/20 hover:border-purple-500/40',
       gradient: 'from-purple-950/40 to-slate-900',
       iconBg: 'bg-purple-500/20 text-purple-400',
+    },
+    {
+      navId: 'new-year',
+      href: '/new-year',
+      title: '2027 New Year Studio',
+      desc: 'Co-think 2027 goals with AI or import a Year Plan PDF directly into Tasks & Habits.',
+      icon: <Sparkles size={18} />,
+      border: 'border-amber-500/30 hover:border-amber-400/50',
+      gradient: 'from-amber-950/35 to-slate-900',
+      iconBg: 'bg-amber-500/20 text-amber-300',
     },
   ];
 
@@ -409,6 +431,46 @@ export default function DashboardClient({
 
       {/* Anchored Countdown Timer & Push Reminders */}
       <CountdownWidget />
+
+      {/* New Year 2027 Transformation Studio Banner */}
+      <section className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-r from-[#1a1528] via-[#15182e] to-[#0f172a] p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                <Sparkles size={12} />
+                New Year 2027 Studio
+              </span>
+              {nyCountdown && (
+                <span className="text-xs font-semibold text-amber-200/90 tabular-nums">
+                  {nyCountdown.isPostNewYear
+                    ? 'Happy 2027!'
+                    : `${nyCountdown.days}d ${nyCountdown.hours}h ${nyCountdown.minutes}m to 2027`}
+                </span>
+              )}
+            </div>
+            <p className="text-sm font-bold text-white">
+              Co-think your 2027 goals with AI or import an external Year Plan PDF into Tasks &amp; Habits
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/new-year"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 hover:brightness-110 transition"
+            >
+              <Sparkles size={14} />
+              <span>Design 2027 Plan</span>
+            </Link>
+            <Link
+              href="/new-year"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition"
+            >
+              <Upload size={14} />
+              <span>Upload Plan PDF</span>
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {/* Exam Survival Mode (Auto-activates when an exam is <= 5 days away) */}
       <ExamSurvivalBanner />

@@ -5,6 +5,7 @@ import { fetchUserPlatformData } from '@/lib/user-context';
 import {
   handleFastTelegramCommand,
   handleTelegramCallbackQuery,
+  handleTelegramDocumentMessage,
   handleTelegramPhotoMessage,
   handleTelegramVoiceMessage,
   isTelegramChatAllowed,
@@ -214,6 +215,32 @@ export async function POST(req: NextRequest) {
         );
       }
       return NextResponse.json({ status: 'ok', mode: 'photo' });
+    }
+
+    // 3b. Handle Document uploads (External 2027 Year Plan PDF / Markdown / Text)
+    if (message.document?.file_id && supabaseAdmin && ownerUserId) {
+      const doc = message.document;
+      const caption = typeof message.caption === 'string' ? message.caption : '';
+      try {
+        await handleTelegramDocumentMessage(
+          token,
+          supabaseAdmin,
+          ownerUserId,
+          doc.file_id,
+          String(doc.file_name || 'plan.pdf'),
+          String(doc.mime_type || ''),
+          Number(doc.file_size || 0),
+          caption,
+          chatId
+        );
+      } catch (docErr: any) {
+        await sendTelegramMarkdown(
+          token,
+          chatId,
+          `⚠️ Document import error: ${docErr?.message || 'Could not parse Year Plan PDF.'}`
+        );
+      }
+      return NextResponse.json({ status: 'ok', mode: 'document' });
     }
 
     // 4. Handle Text messages & Commands

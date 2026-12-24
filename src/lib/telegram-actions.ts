@@ -10,9 +10,18 @@ import { parseBrainDump } from '@/lib/brain-dump';
 import { executeAgentTool } from '@/lib/agent-tools';
 import {
   analyzeImageWithGeminiVision,
+  parseNewYearPlanPdfWithGemini,
   transcribeAudioSmart,
   type VisionAnalysisMode,
 } from '@/lib/ai-media-server';
+import { generateStructuredJson } from '@/lib/ai-providers';
+import {
+  commitNewYearBlueprint,
+  computeWrapped2026Stats,
+  getNewYearCountdown,
+  normalizeNewYearBlueprint,
+  type NewYearPlanBlueprint,
+} from '@/lib/new-year';
 import { normalizeExamTableResult } from '@/lib/exam-table';
 import {
   answerTelegramCallbackQuery,
@@ -271,6 +280,42 @@ export async function handleFastTelegramCommand(
   senderName: string,
   chatId?: string | number
 ): Promise<TelegramRichResponse | null> {
+  const trimmed = rawText.trim();
+  if (/^\/(?:newyear|2027|wrapped)(?:@\w+)?$/i.test(trimmed)) {
+    const [countdown, stats] = await Promise.all([
+      Promise.resolve(getNewYearCountdown()),
+      computeWrapped2026Stats(supabase, userId),
+    ]);
+    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://bibo-platform.vercel.app').replace(
+      /\/+$/,
+      ''
+    );
+
+    return {
+      text: [
+        countdown.isPostNewYear
+          ? `🎆 *Happy New Year ${countdown.targetYear}, ${cleanMd(senderName)}!*`
+          : `🎆 *Countdown to ${countdown.targetYear}: ${countdown.days}d ${countdown.hours}h ${countdown.minutes}m*`,
+        '',
+        '📊 *Your 2026 Wrapped Snapshot:*',
+        `• Tasks completed: *${stats.tasksCompleted}*`,
+        `• Habit check-ins: *${stats.habitCheckins}* across *${stats.totalHabits}* habits`,
+        `• Deep focus: *${stats.focusMinutes} min* (${stats.studySessions} sessions)`,
+        `• Notes written: *${stats.notesWritten}*`,
+        '',
+        `📄 *Tip:* Send any *2027 Year Plan PDF* here (from ChatGPT/Claude/Gemini) and I will turn it into real Tasks & Habits automatically — or co-think with AI at ${siteUrl}/new-year`,
+      ].join('\n'),
+      replyMarkup: {
+        inline_keyboard: [
+          [
+            { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
+            { text: '🔥 Habits', callback_data: 'cmd:/habits' },
+          ],
+        ],
+      },
+    };
+  }
+
   const cmd = parseTelegramCommand(rawText);
 
   if (cmd.kind === 'start' || cmd.kind === 'help') {
@@ -281,6 +326,7 @@ export async function handleFastTelegramCommand(
         '',
         '*All Modules Connected:*',
         '• `/status` or `/briefing` — Executive dashboard overview',
+        '• `/newyear` — 2027 Countdown & 2026 Wrapped summary',
         '• `/tasks` · `add <title>` · `done 1` — Tasks + tap buttons',
         '• `/habits` · `habit <name>` — Track & tap daily habits',
         '• `/balance` · `spent 45 food` · `earned 500` — Finance',
@@ -290,7 +336,7 @@ export async function handleFastTelegramCommand(
         '• `/notes [search]` · `note <text>` — Second Brain notes',
         '• `/dump <text>` — Route Task + Expense + Note at once',
         '• `remind 30m <text>` — Schedule WebPush & in-app alert',
-        '• 🎤 *Voice Note* or 📸 *Receipt / Page / Syllabus Photo*!',
+        '• 🎤 *Voice Note*, 📸 *Receipt/Exam/Syllabus Photo*, or 📄 *2027 Plan PDF*!',
       ].join('\n'),
       replyMarkup: DEFAULT_HOME_KEYBOARD,
     };
@@ -1169,4 +1215,129 @@ export async function handleTelegramPhotoMessage(
     `🎓 *Syllabus Imported!*\nCreated folder *${cleanMd(folderName)}* with *${lessons.length} lessons*!`,
     { inline_keyboard: [[{ text: '🎯 View Tasks', callback_data: 'cmd:/tasks' }]] }
   );
+}
+
+/**
+ * Handles an incoming Telegram Document upload (`.pdf`, `.md`, or `.txt` Year Plan
+ * created by an external AI agent or user), extracts folders, tasks, and recurring
+ * habits via Gemini Native PDF/text parsing, commits them into Supabase, and sends
+ * an interactive confirmation summary back to Telegram.
+ */
+export async function handleTelegramDocumentMessage(
+  token: string,
+  supabase: SupabaseClient,
+  userId: string,
+  fileId: string,
+  fileName: string,
+  mimeType: string,
+  fileSize: number,
+  caption: string,
+  chatId: string | number
+): Promise<void> {
+  const lowerName = (fileName || 'plan.pdf').toLowerCase();
+  const lowerMime = (mimeType || '').toLowerCase();
+  const isPdf = lowerMime === 'application/pdf' || lowerName.endsWith('.pdf');
+  const isText =
+    lowerMime.startsWith('text/') ||
+    lowerName.endsWith('.txt') ||
+    lowerName.endsWith('.md') ||
+    lowerName.endsWith('.markdown');
+
+  if (!isPdf && !isText) {
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      `📄 Unsupported file \`${cleanMd(fileName)}\`. Send a *.pdf*, *.md*, or *.txt* Year Plan document to import it into your 2027 Tasks & Habits.`
+    );
+    return;
+  }
+
+  if (fileSize > 15 * 1024 * 1024) {
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      '⚠️ That file exceeds the 15 MB PDF import limit. Try exporting a lighter PDF or splitting it.'
+    );
+    return;
+  }
+
+  await sendTelegramMarkdown(
+    token,
+    chatId,
+    `📄 *Reading* _${cleanMd(fileName)}_ *and building your 2027 Tasks & Habits...*`
+  );
+
+  const { buffer } = await downloadTelegramFile(token, fileId);
+  let blueprint: NewYearPlanBlueprint;
+
+  if (isPdf) {
+    blueprint = await parseNewYearPlanPdfWithGemini(buffer.toString('base64'), caption);
+  } else {
+    const rawText = buffer.toString('utf-8').slice(0, 16_000);
+    const parsed = await generateStructuredJson<any>(
+      `Convert this Year Plan text into JSON with:
+{
+  "vision_title": "string",
+  "mantra": "string",
+  "ai_coach_note": "string",
+  "identity_shifts": ["string"],
+  "folders": [{ "name": "string", "color": "blue|purple|emerald|amber|rose|cyan", "icon": "book|graduation-cap|folder|file-text|award", "description": "string", "due_date": "YYYY-MM-DD|null", "tasks": [{ "title": "string", "priority": "low|medium|high|urgent", "difficulty": "easy|medium|hard", "estimated_duration": 30, "due_date": "YYYY-MM-DD|null", "description": "string|null" }] }],
+  "habits": [{ "name": "string", "frequency": "daily|weekly", "color": "emerald|blue|purple|amber|rose|cyan", "icon": "🔥", "description": "string|null" }]
+}
+Preserve Arabic/English text accurately.`,
+      `${rawText}${caption ? `\n\nCaption notes: ${caption}` : ''}`,
+      { strategy: 'reasoning', maxTokens: 4096 }
+    );
+    blueprint = normalizeNewYearBlueprint(parsed);
+  }
+
+  const totalTasks = blueprint.folders.reduce((acc, f) => acc + f.tasks.length, 0);
+  if (totalTasks === 0 && blueprint.habits.length === 0) {
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      '📄 Read the PDF, but could not detect clear actionable tasks or habits inside it. Try adding a short caption describing what to extract!'
+    );
+    return;
+  }
+
+  const result = await commitNewYearBlueprint(supabase, userId, blueprint, { saveNote: true });
+
+  const folderSummary = result.folderNames
+    .slice(0, 5)
+    .map((n) => `• 📁 ${cleanMd(n)}`)
+    .join('\n');
+  const habitSummary = result.habitNames
+    .slice(0, 5)
+    .map((n) => `• 🔥 ${cleanMd(n)}`)
+    .join('\n');
+
+  const lines: string[] = [
+    `🎆 *2027 Plan Imported: ${cleanMd(blueprint.vision_title)}*`,
+    `_${cleanMd(blueprint.mantra)}_`,
+    '',
+    `✅ *Added to Evolve:*`,
+    `• 📁 *${result.foldersCreated}* new folder(s)${result.foldersReused ? ` (+${result.foldersReused} merged)` : ''}`,
+    `• 🎯 *${result.tasksCreated}* roadmap task(s)`,
+    `• 🔥 *${result.habitsCreated}* new habit(s)${result.habitsSkippedDuplicate ? ` (${result.habitsSkippedDuplicate} already tracked)` : ''}`,
+  ];
+
+  if (folderSummary) {
+    lines.push('', '*Goal Folders:*', folderSummary);
+  }
+  if (habitSummary) {
+    lines.push('', '*Habits:*', habitSummary);
+  }
+
+  await sendTelegramMarkdown(token, chatId, lines.join('\n'), {
+    inline_keyboard: [
+      [
+        { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
+        { text: '🔥 Habits', callback_data: 'cmd:/habits' },
+      ],
+      ...(result.noteId
+        ? [[{ text: '🗑 Undo Saved Note', callback_data: `undo:notes:${result.noteId}` }]]
+        : []),
+    ],
+  });
 }

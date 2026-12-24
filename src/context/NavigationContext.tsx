@@ -15,6 +15,7 @@ import {
   Settings as SettingsIcon,
   Wand2,
   Wifi,
+  Sparkles,
   LucideIcon,
 } from 'lucide-react';
 
@@ -37,6 +38,7 @@ export const AVAILABLE_NAV_OPTIONS: NavOption[] = [
   { id: 'enhance', label: 'Photo Enhancer', href: '/enhance', icon: Wand2, description: 'AI photo quality enhancer' },
   { id: 'speed', label: 'WiFi Speed', href: '/speed', icon: Wifi, description: 'Internet & WiFi speed test' },
   { id: 'review', label: 'Life Review', href: '/review', icon: Award, description: 'Weekly AI review' },
+  { id: 'new-year', label: 'New Year 2027', href: '/new-year', icon: Sparkles, description: '2026 Wrapped & 2027 AI Planner' },
   { id: 'settings', label: 'Settings', href: '/settings', icon: SettingsIcon, description: 'Platform settings' },
 ];
 
