@@ -5,7 +5,7 @@ import type { TaskFolder } from '@/types';
 import {
   FOLDER_COLORS,
   FOLDER_ICONS,
-} from '@/components/TaskFolderModal';
+} from '@/lib/folder-styles';
 import {
   Calendar,
   Clock,

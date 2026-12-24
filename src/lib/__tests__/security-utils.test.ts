@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseSubscriptionSafe, safeSecretEqual } from '@/lib/security-utils';
 import { sanitizeRedirectPath, sanitizeSvgMarkup } from '@/lib/url-safety';
+import { shouldSkipMiddlewareAuth } from '@/lib/security-headers.mjs';
 
 describe('url-safety & security-utils', () => {
   describe('sanitizeRedirectPath', () => {
@@ -53,6 +54,27 @@ describe('url-safety & security-utils', () => {
       });
       expect(parseSubscriptionSafe('{bad json')).toBeNull();
       expect(parseSubscriptionSafe(null)).toBeNull();
+    });
+  });
+
+  describe('shouldSkipMiddlewareAuth', () => {
+    it('skips Supabase auth roundtrips for static PWA files and machine webhook/cron routes', () => {
+      expect(shouldSkipMiddlewareAuth('/sw.js')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/manifest.json')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/icon-192.png')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/api/telegram')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/api/cron/notifications')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/api/speed')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/auth/callback')).toBe(true);
+    });
+
+    it('keeps middleware auth enabled for protected pages and user API routes', () => {
+      expect(shouldSkipMiddlewareAuth('/')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/tasks')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/finance')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/notes')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/login')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/api/ai')).toBe(false);
     });
   });
 });

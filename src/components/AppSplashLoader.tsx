@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import { useTheme, type ThemeId } from '@/context/ThemeContext';
-import { createClient } from '@/lib/supabase';
 
 interface ThemeSplashConfig {
   bg: string;
@@ -121,8 +120,6 @@ export default function AppSplashLoader() {
   const [stage, setStage] = useState<1 | 2 | 3 | 4>(1);
   const [visible, setVisible] = useState(true);
   const [mounted, setMounted] = useState(true);
-  const [isDbReady, setIsDbReady] = useState(false);
-  const [extendedLoading, setExtendedLoading] = useState(false);
 
   useEffect(() => {
     // Only display the animated intro on fresh application launch / browser session
@@ -155,8 +152,8 @@ export default function AppSplashLoader() {
     }
 
     /**
-     * Fades out the splash overlay, marks it as shown in sessionStorage,
-     * and unmounts the component after the transition finishes.
+     * Fades out the splash overlay immediately after brief visual reveal so
+     * SSR HTML is never stalled waiting on a duplicate auth network call.
      */
     const finishSplash = () => {
       if (!isSubscribed) return;
@@ -169,42 +166,24 @@ export default function AppSplashLoader() {
       }, 150);
     };
 
-    // ── Dismiss immediately when session resolves (no forced multi-timer block) ──
-    const supabase = createClient();
     const tStage2 = setTimeout(() => {
       if (isSubscribed) setStage(2);
-    }, 40);
+    }, 30);
     const tStage3 = setTimeout(() => {
       if (isSubscribed) setStage(3);
-    }, 100);
+    }, 75);
     const tStage4 = setTimeout(() => {
       if (isSubscribed) setStage(4);
-    }, 180);
-
-    const extendedTimer = setTimeout(() => {
-      if (isSubscribed) setExtendedLoading(true);
-    }, 350);
-
+    }, 125);
     const maxSafety = setTimeout(() => {
       finishSplash();
-    }, 650);
-
-    supabase.auth
-      .getSession()
-      .catch(() => null)
-      .finally(() => {
-        if (isSubscribed) {
-          setIsDbReady(true);
-          finishSplash();
-        }
-      });
+    }, 180);
 
     return () => {
       isSubscribed = false;
       clearTimeout(tStage2);
       clearTimeout(tStage3);
       clearTimeout(tStage4);
-      clearTimeout(extendedTimer);
       clearTimeout(maxSafety);
     };
   }, []);
@@ -381,18 +360,7 @@ export default function AppSplashLoader() {
             />
           </div>
 
-          {/* Minimal Fallback Status Indicator if DB initialization is extended */}
-          {extendedLoading && !isDbReady && (
-            <div className="mt-4 flex items-center gap-2 text-xs font-medium text-slate-400 animate-fade-in">
-              <div
-                className="w-1.5 h-1.5 rounded-full animate-ping"
-                style={{ backgroundColor: cfg.satelliteColor }}
-              />
-              <span className="text-[11px] tracking-wider uppercase text-slate-400">
-                Synchronizing workspace…
-              </span>
-            </div>
-          )}
+          {/* Minimal Divider Spacing */}
         </div>
       </div>
 

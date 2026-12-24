@@ -78,7 +78,7 @@ import {
   Globe,
   Brain,
 } from 'lucide-react';
-import { FOLDER_COLORS } from './TaskFolderModal';
+import { FOLDER_COLORS } from '@/lib/folder-styles';
 
 interface DailyPlannerViewProps {
   tasks: Task[];

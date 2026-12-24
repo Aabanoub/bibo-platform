@@ -164,15 +164,25 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     await loadNotificationsForUser(currentUser.id);
   }, [currentUser?.id, loadNotificationsForUser]);
 
-  // Authenticated, visibility-aware notification dispatch heartbeat (skips /login & hidden tabs)
+  // Authenticated, visibility-aware notification dispatch heartbeat with cross-tab throttle
   useEffect(() => {
     if (!authReady || !currentUser?.id) return;
 
-    /** Triggers scheduled notification processing only while the browser tab is visible. */
+    /** Triggers scheduled notification processing only while visible and at most once per 55s across all tabs. */
     const dispatchIfVisible = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        fetch('/api/cron/notifications').catch(() => {});
+      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+      try {
+        const now = Date.now();
+        const lockKey = 'evolve_notif_cron_ts';
+        const lastRun = Number(localStorage.getItem(lockKey) || '0');
+        if (Number.isFinite(lastRun) && now - lastRun < 55_000) {
+          return;
+        }
+        localStorage.setItem(lockKey, String(now));
+      } catch {
+        // Ignore storage errors and proceed safely
       }
+      fetch('/api/cron/notifications').catch(() => {});
     };
 
     dispatchIfVisible();

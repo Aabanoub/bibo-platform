@@ -77,6 +77,33 @@ export function getStaticSecurityHeaders(isProd = process.env.NODE_ENV === 'prod
 }
 
 /**
+ * Returns true for static assets, PWA metadata, auth exchange callbacks, and
+ * machine webhook/cron routes that do not require per-request `supabase.auth.getUser()`
+ * checks inside Edge middleware.
+ *
+ * @param {string} pathname
+ * @returns {boolean}
+ */
+export function shouldSkipMiddlewareAuth(pathname) {
+  if (!pathname) return false;
+  if (
+    pathname.startsWith('/_next/') ||
+    pathname.startsWith('/static/') ||
+    pathname.startsWith('/api/telegram') ||
+    pathname.startsWith('/api/cron/') ||
+    pathname === '/api/speed' ||
+    pathname === '/auth/callback' ||
+    pathname === '/auth/confirm' ||
+    pathname === '/sw.js' ||
+    pathname === '/manifest.json' ||
+    pathname === '/favicon.ico'
+  ) {
+    return true;
+  }
+  return /\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?)$/i.test(pathname);
+}
+
+/**
  * Stamps all security headers + per-request nonce CSP onto a NextResponse.
  * @template {Response} T
  * @param {T} response

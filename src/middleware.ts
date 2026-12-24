@@ -4,6 +4,7 @@ import {
   applySecurityHeaders,
   buildContentSecurityPolicy,
   generateCspNonce,
+  shouldSkipMiddlewareAuth,
 } from "@/lib/security-headers.mjs";
 
 /**
@@ -24,6 +25,12 @@ export async function middleware(request: NextRequest) {
 
   // Start with a plain "next" response carrying nonce headers so Next SSR scripts inherit the nonce.
   let supabaseResponse = NextResponse.next({ request });
+  const { pathname } = request.nextUrl;
+
+  // Fast-path static assets, PWA shell files, and machine webhooks/crons without hitting Supabase Auth
+  if (shouldSkipMiddlewareAuth(pathname)) {
+    return applySecurityHeaders(supabaseResponse, cspHeader);
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key';
@@ -63,9 +70,6 @@ export async function middleware(request: NextRequest) {
 
   const isAuthenticated = !!user;
   const userEmail = (user?.email || '').toLowerCase().trim();
-
-  // Route protection
-  const { pathname } = request.nextUrl;
 
   // Check if this specific user is locked for updates / maintenance
   // Locked either via LOCKED_EMAILS env variable (comma-separated: e.g. "user@example.com")
@@ -152,10 +156,10 @@ export async function middleware(request: NextRequest) {
 }
 
 /**
- * Run the middleware on every route except Next.js internals and static files.
+ * Run the middleware on every route except Next.js internals and static PWA files.
  */
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.json|icon.*\\.png|apple-icon.*\\.png|apple-touch-icon.*\\.png|favicon-.*\\.png).*)",
   ],
 };

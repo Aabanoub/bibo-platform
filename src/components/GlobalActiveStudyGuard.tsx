@@ -20,9 +20,11 @@ export default function GlobalActiveStudyGuard() {
   const pathname = usePathname();
   const router = useRouter();
   const supabase = useRef(createClient()).current;
-  const { isStudyLockdownActive } = useNavigation();
+  const { isStudyLockdownActive, currentUser } = useNavigation();
+  const [activeStudyTitle, setActiveStudyTitle] = useState<string | null>(null);
   const [isLockedOnOtherRoute, setIsLockedOnOtherRoute] = useState(false);
-  const [sessionTitle, setSessionTitle] = useState<string>('');
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
 
   // Intercept any click across the website during active lockdown
   useEffect(() => {
@@ -58,67 +60,52 @@ export default function GlobalActiveStudyGuard() {
     };
   }, [isStudyLockdownActive]);
 
+  // Effect 1: Fetch active timer state and maintain one persistent Realtime channel per user
   useEffect(() => {
+    const userId = currentUser?.id;
+    if (!userId) {
+      setActiveStudyTitle(null);
+      return;
+    }
+
     let isMounted = true;
     let realtimeChannel: any = null;
 
     /**
-     * Checks Supabase for a running study timer on mount/route change, redirects off
-     * non-task routes, and subscribes to realtime timer changes across tabs/devices.
+     * Checks Supabase once per signed-in user for a running study timer and
+     * subscribes to realtime timer updates without tearing down on route changes.
      */
-    async function initGuard() {
+    async function initGuardForUser(uid: string) {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
-        if (!isMounted) return;
-        if (!session?.user?.id) {
-          setIsLockedOnOtherRoute(false);
-          return;
-        }
-
-        const userId = session.user.id;
-        const adjusted = await loadActiveTimerFromDb(supabase, userId);
+        const adjusted = await loadActiveTimerFromDb(supabase, uid);
         if (isMounted) {
-          if (adjusted && adjusted.isRunning && !adjusted.isFinished) {
-            if (pathname !== '/tasks') {
-              setSessionTitle(adjusted.title || 'Study Session');
-              setIsLockedOnOtherRoute(true);
-              router.replace('/tasks');
-            } else {
-              setIsLockedOnOtherRoute(false);
-            }
-          } else {
-            setIsLockedOnOtherRoute(false);
-          }
+          setActiveStudyTitle(
+            adjusted && adjusted.isRunning && !adjusted.isFinished
+              ? adjusted.title || 'Study Session'
+              : null
+          );
         }
 
         if (!isMounted) return;
         realtimeChannel = supabase
-          .channel(`global-study-guard-${userId}`)
+          .channel(`global-study-guard-${uid}`)
           .on(
             'postgres_changes',
             {
               event: '*',
               schema: 'public',
               table: 'active_study_timers',
-              filter: `user_id=eq.${userId}`,
+              filter: `user_id=eq.${uid}`,
             },
             (payload) => {
+              if (!isMounted) return;
               if (payload.eventType === 'DELETE') {
-                if (isMounted) setIsLockedOnOtherRoute(false);
+                setActiveStudyTitle(null);
               } else if (payload.new && (payload.new as any).is_running) {
                 const row = payload.new as any;
-                if (pathname !== '/tasks') {
-                  if (isMounted) {
-                    setSessionTitle(row.title || 'Study Session');
-                    setIsLockedOnOtherRoute(true);
-                  }
-                  router.replace('/tasks');
-                }
+                setActiveStudyTitle(row.title || 'Study Session');
               } else {
-                if (isMounted) setIsLockedOnOtherRoute(false);
+                setActiveStudyTitle(null);
               }
             }
           )
@@ -128,7 +115,7 @@ export default function GlobalActiveStudyGuard() {
       }
     }
 
-    initGuard();
+    initGuardForUser(userId);
 
     return () => {
       isMounted = false;
@@ -136,7 +123,17 @@ export default function GlobalActiveStudyGuard() {
         supabase.removeChannel(realtimeChannel);
       }
     };
-  }, [pathname, router, supabase]);
+  }, [currentUser?.id, supabase]);
+
+  // Effect 2: Pure in-memory route guard (zero DB queries on navigation)
+  useEffect(() => {
+    if (activeStudyTitle !== null && pathname !== '/tasks') {
+      setIsLockedOnOtherRoute(true);
+      router.replace('/tasks');
+    } else {
+      setIsLockedOnOtherRoute(false);
+    }
+  }, [activeStudyTitle, pathname, router]);
 
   // Guard: only block non-task routes when an active remote study timer is locked
   if (!isLockedOnOtherRoute || pathname === '/tasks') {
@@ -157,7 +154,7 @@ export default function GlobalActiveStudyGuard() {
         <span>Deep Study Lockdown Active</span>
       </div>
       <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2">
-        {sessionTitle || 'Active Study Session'}
+        {activeStudyTitle || 'Active Study Session'}
       </h2>
       <p className="text-sm text-slate-400 max-w-md mb-6 leading-relaxed">
         The entire website is frozen so you can concentrate 100% on studying without distractions.
