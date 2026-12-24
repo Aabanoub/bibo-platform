@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import {
+  sanitizeBroadcastPayload,
+  sanitizePopupUrl,
+  shouldDisplayBroadcast,
+  toYouTubeEmbedUrl,
+} from '../broadcast-types';
+
+describe('broadcast-types', () => {
+  it('sanitizes links cleanly and extracts YouTube embed URLs', () => {
+    expect(sanitizePopupUrl('/tasks')).toBe('/tasks');
+    expect(sanitizePopupUrl('//evil.com')).toBe('');
+    expect(sanitizePopupUrl('javascript:alert(1)')).toBe('');
+    expect(sanitizePopupUrl('https://youtu.be/dQw4w9WgXcQ')).toBe('https://youtu.be/dQw4w9WgXcQ');
+
+    expect(toYouTubeEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+    );
+    expect(toYouTubeEmbedUrl('https://youtu.be/dQw4w9WgXcQ')).toBe(
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+    );
+    expect(toYouTubeEmbedUrl('https://example.supabase.co/video.mp4')).toBeNull();
+  });
+
+  it('clamps untrusted element geometry and strips unsafe URLs', () => {
+    const clean = sanitizeBroadcastPayload({
+      title: '  Big Release  ',
+      canvas_width: 99999,
+      canvas_height: 50,
+      elements: [
+        {
+          id: 'b1',
+          type: 'button',
+          x: -500,
+          y: 200,
+          width: 200,
+          height: 50,
+          rotation: 720,
+          href: 'javascript:evil()',
+          text: 'Click',
+        },
+      ],
+    });
+
+    expect(clean.title).toBe('Big Release');
+    expect(clean.canvas_width).toBe(1200);
+    expect(clean.canvas_height).toBe(240);
+    expect(clean.elements[0].x).toBe(-100);
+    expect(clean.elements[0].rotation).toBe(180);
+    expect(clean.elements[0].href).toBe('');
+  });
+
+  it('enforces broadcast active window, schedule bounds, and dismissal frequencies', () => {
+    const now = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const activeOnce = {
+      is_active: true,
+      show_frequency: 'once' as const,
+      starts_at: new Date(now - 60_000).toISOString(),
+      expires_at: new Date(now + 60_000).toISOString(),
+    };
+
+    expect(shouldDisplayBroadcast(activeOnce, null, now)).toBe(true);
+    expect(shouldDisplayBroadcast(activeOnce, new Date(now - 10_000).toISOString(), now)).toBe(
+      false
+    );
+    expect(shouldDisplayBroadcast({ ...activeOnce, is_active: false }, null, now)).toBe(false);
+    expect(
+      shouldDisplayBroadcast(
+        { ...activeOnce, starts_at: new Date(now + 10_000).toISOString() },
+        null,
+        now
+      )
+    ).toBe(false);
+
+    const daily = { ...activeOnce, show_frequency: 'daily' as const };
+    expect(
+      shouldDisplayBroadcast(daily, new Date(now - 2 * 60 * 60 * 1000).toISOString(), now)
+    ).toBe(false);
+    expect(
+      shouldDisplayBroadcast(daily, new Date(now - 25 * 60 * 60 * 1000).toISOString(), now)
+    ).toBe(true);
+
+    const always = { ...activeOnce, show_frequency: 'always' as const };
+    expect(
+      shouldDisplayBroadcast(always, new Date(now - 1_000).toISOString(), now)
+    ).toBe(true);
+  });
+});

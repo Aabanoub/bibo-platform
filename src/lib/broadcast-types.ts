@@ -1,0 +1,460 @@
+/**
+ * Pure domain types, preset templates, coordinate sanitizers, YouTube embed helpers,
+ * and visibility-window filters for the Evolve Owner Broadcast Studio.
+ */
+
+export type CanvasElementType = 'text' | 'shape' | 'image' | 'video' | 'button';
+
+export type ShapeKind =
+  | 'rectangle'
+  | 'rounded'
+  | 'circle'
+  | 'pill'
+  | 'star'
+  | 'arrow-right'
+  | 'badge';
+
+export interface CanvasElement {
+  id: string;
+  type: CanvasElementType;
+  /** Left position in logical canvas pixels relative to `canvas_width`. */
+  x: number;
+  /** Top position in logical canvas pixels relative to `canvas_height`. */
+  y: number;
+  /** Width in logical canvas pixels. */
+  width: number;
+  /** Height in logical canvas pixels. */
+  height: number;
+  /** Rotation in degrees (-180..180). */
+  rotation: number;
+  zIndex: number;
+  opacity: number;
+  // Text, shape & button styling
+  text?: string;
+  fontSize?: number;
+  fontWeight?: 'normal' | 'bold' | 'black';
+  fontStyle?: 'normal' | 'italic';
+  textAlign?: 'left' | 'center' | 'right';
+  textColor?: string;
+  fillColor?: string;
+  fillGradientTo?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  shadow?: boolean;
+  shapeKind?: ShapeKind;
+  // Media & actions
+  mediaUrl?: string;
+  objectFit?: 'cover' | 'contain';
+  autoplay?: boolean;
+  muted?: boolean;
+  loop?: boolean;
+  href?: string;
+}
+
+export interface CanvasBackground {
+  type: 'solid' | 'gradient' | 'image';
+  color: string;
+  gradientFrom: string;
+  gradientTo: string;
+  gradientAngle: number;
+  imageUrl?: string;
+}
+
+export type ShowFrequency = 'once' | 'daily' | 'always';
+export type BackdropStyle = 'dark-blur' | 'neon-glow' | 'soft-tint';
+
+export interface PopupBroadcast {
+  id: string;
+  title: string;
+  is_active: boolean;
+  show_frequency: ShowFrequency;
+  canvas_width: number;
+  canvas_height: number;
+  background: CanvasBackground;
+  elements: CanvasElement[];
+  backdrop_style: BackdropStyle;
+  border_color: string;
+  border_radius: number;
+  starts_at?: string | null;
+  expires_at?: string | null;
+  created_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export const DEFAULT_CANVAS_BACKGROUND: CanvasBackground = {
+  type: 'gradient',
+  color: '#0f172a',
+  gradientFrom: '#0f172a',
+  gradientTo: '#312e81',
+  gradientAngle: 135,
+  imageUrl: '',
+};
+
+export const BROADCAST_TEMPLATES: Record<
+  string,
+  Pick<
+    PopupBroadcast,
+    'title' | 'canvas_width' | 'canvas_height' | 'background' | 'elements' | 'border_color' | 'border_radius'
+  >
+> = {
+  launch: {
+    title: 'New Feature Drop',
+    canvas_width: 680,
+    canvas_height: 420,
+    border_color: 'rgba(34, 211, 238, 0.45)',
+    border_radius: 24,
+    background: {
+      type: 'gradient',
+      color: '#0f172a',
+      gradientFrom: '#090d1a',
+      gradientTo: '#1e1b4b',
+      gradientAngle: 135,
+      imageUrl: '',
+    },
+    elements: [
+      {
+        id: 'el-badge',
+        type: 'shape',
+        shapeKind: 'pill',
+        x: 40,
+        y: 34,
+        width: 175,
+        height: 34,
+        rotation: 0,
+        zIndex: 2,
+        opacity: 1,
+        text: 'WHAT IS NEW',
+        fontSize: 12,
+        fontWeight: 'black',
+        textAlign: 'center',
+        textColor: '#082f49',
+        fillColor: '#22d3ee',
+        fillGradientTo: '#a855f7',
+        borderWidth: 0,
+        borderRadius: 999,
+      },
+      {
+        id: 'el-star',
+        type: 'shape',
+        shapeKind: 'star',
+        x: 560,
+        y: 36,
+        width: 72,
+        height: 72,
+        rotation: 12,
+        zIndex: 1,
+        opacity: 0.9,
+        fillColor: '#facc15',
+        borderWidth: 0,
+        shadow: true,
+      },
+      {
+        id: 'el-heading',
+        type: 'text',
+        x: 40,
+        y: 90,
+        width: 500,
+        height: 92,
+        rotation: 0,
+        zIndex: 3,
+        opacity: 1,
+        text: 'Evolve Just Got Smarter!',
+        fontSize: 38,
+        fontWeight: 'black',
+        textAlign: 'left',
+        textColor: '#ffffff',
+        fillColor: 'transparent',
+        borderWidth: 0,
+      },
+      {
+        id: 'el-body',
+        type: 'text',
+        x: 40,
+        y: 190,
+        width: 580,
+        height: 95,
+        rotation: 0,
+        zIndex: 4,
+        opacity: 1,
+        text: 'Welcome to the newest update! Move shapes, add videos or announcements freely and reach every user right here.',
+        fontSize: 17,
+        fontWeight: 'normal',
+        textAlign: 'left',
+        textColor: '#cbd5e1',
+        fillColor: 'transparent',
+        borderWidth: 0,
+      },
+      {
+        id: 'el-cta',
+        type: 'button',
+        x: 40,
+        y: 324,
+        width: 220,
+        height: 50,
+        rotation: 0,
+        zIndex: 5,
+        opacity: 1,
+        text: 'Explore Workspace',
+        fontSize: 15,
+        fontWeight: 'bold',
+        textAlign: 'center',
+        textColor: '#ffffff',
+        fillColor: '#2563eb',
+        fillGradientTo: '#7c3aed',
+        borderRadius: 16,
+        href: '/',
+        shadow: true,
+      },
+    ],
+  },
+  blank: {
+    title: 'Blank Canvas',
+    canvas_width: 680,
+    canvas_height: 420,
+    border_color: 'rgba(148, 163, 184, 0.35)',
+    border_radius: 20,
+    background: {
+      type: 'gradient',
+      color: '#0f172a',
+      gradientFrom: '#0f172a',
+      gradientTo: '#1e293b',
+      gradientAngle: 145,
+      imageUrl: '',
+    },
+    elements: [
+      {
+        id: 'el-welcome',
+        type: 'text',
+        x: 110,
+        y: 155,
+        width: 460,
+        height: 90,
+        rotation: 0,
+        zIndex: 1,
+        opacity: 1,
+        text: 'Insert text, shapes, images, or video and drag anywhere!',
+        fontSize: 24,
+        fontWeight: 'bold',
+        textAlign: 'center',
+        textColor: '#f8fafc',
+        fillColor: 'transparent',
+        borderWidth: 0,
+      },
+    ],
+  },
+};
+
+/**
+ * Validates that a link or media URL uses safe internal paths or `http:` / `https:` URLs.
+ */
+export function sanitizePopupUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.slice(0, 500);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 1000);
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+/**
+ * Converts a YouTube watch/short/share URL into a safe `youtube-nocookie.com/embed/...`
+ * URL when detected, or returns `null` for direct MP4/WebM media streams.
+ */
+export function toYouTubeEmbedUrl(url: string): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    let videoId = '';
+
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.replace(/^\//, '').split('/')[0] || '';
+    } else if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+      if (parsed.pathname.startsWith('/embed/')) {
+        videoId = parsed.pathname.split('/embed/')[1]?.split('/')[0] || '';
+      } else if (parsed.pathname.startsWith('/shorts/')) {
+        videoId = parsed.pathname.split('/shorts/')[1]?.split('/')[0] || '';
+      } else {
+        videoId = parsed.searchParams.get('v') || '';
+      }
+    }
+
+    if (videoId && /^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+      return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function clamp(n: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+/**
+ * Normalizes and sanitizes untrusted broadcast payloads from client editors before
+ * storing them into Supabase.
+ */
+export function sanitizeBroadcastPayload(raw: any): Omit<PopupBroadcast, 'id'> {
+  const canvasWidth = Math.round(clamp(raw?.canvas_width, 320, 1200, 680));
+  const canvasHeight = Math.round(clamp(raw?.canvas_height, 240, 900, 420));
+
+  const rawBg = raw?.background || {};
+  const bgType =
+    rawBg.type === 'solid' || rawBg.type === 'image' ? rawBg.type : 'gradient';
+
+  const background: CanvasBackground = {
+    type: bgType,
+    color: typeof rawBg.color === 'string' ? rawBg.color.slice(0, 64) : '#0f172a',
+    gradientFrom:
+      typeof rawBg.gradientFrom === 'string' ? rawBg.gradientFrom.slice(0, 64) : '#0f172a',
+    gradientTo:
+      typeof rawBg.gradientTo === 'string' ? rawBg.gradientTo.slice(0, 64) : '#312e81',
+    gradientAngle: Math.round(clamp(rawBg.gradientAngle, 0, 360, 135)),
+    imageUrl: sanitizePopupUrl(rawBg.imageUrl),
+  };
+
+  const validTypes = new Set<CanvasElementType>(['text', 'shape', 'image', 'video', 'button']);
+  const validShapes = new Set<ShapeKind>([
+    'rectangle',
+    'rounded',
+    'circle',
+    'pill',
+    'star',
+    'arrow-right',
+    'badge',
+  ]);
+
+  const rawElements = Array.isArray(raw?.elements) ? raw.elements.slice(0, 40) : [];
+  const elements: CanvasElement[] = rawElements.map((item: any, idx: number) => {
+    const type: CanvasElementType = validTypes.has(item?.type) ? item.type : 'text';
+    const fontWeight =
+      item?.fontWeight === 'bold' || item?.fontWeight === 'black'
+        ? item.fontWeight
+        : 'normal';
+    const textAlign =
+      item?.textAlign === 'left' || item?.textAlign === 'right'
+        ? item.textAlign
+        : 'center';
+
+    return {
+      id:
+        typeof item?.id === 'string' && item.id.trim()
+          ? item.id.trim().slice(0, 64)
+          : `el-${Date.now()}-${idx}`,
+      type,
+      x: Math.round(clamp(item?.x, -100, canvasWidth + 100, 40)),
+      y: Math.round(clamp(item?.y, -100, canvasHeight + 100, 40)),
+      width: Math.round(clamp(item?.width, 20, canvasWidth * 2, 180)),
+      height: Math.round(clamp(item?.height, 20, canvasHeight * 2, 80)),
+      rotation: Math.round(clamp(item?.rotation, -180, 180, 0)),
+      zIndex: Math.round(clamp(item?.zIndex, 1, 100, idx + 1)),
+      opacity: Number(clamp(item?.opacity, 0.05, 1, 1).toFixed(2)),
+      text: typeof item?.text === 'string' ? item.text.slice(0, 2000) : '',
+      fontSize: Math.round(clamp(item?.fontSize, 8, 120, 18)),
+      fontWeight,
+      fontStyle: item?.fontStyle === 'italic' ? 'italic' : 'normal',
+      textAlign,
+      textColor: typeof item?.textColor === 'string' ? item.textColor.slice(0, 64) : '#ffffff',
+      fillColor:
+        typeof item?.fillColor === 'string' ? item.fillColor.slice(0, 64) : '#3b82f6',
+      fillGradientTo:
+        typeof item?.fillGradientTo === 'string' ? item.fillGradientTo.slice(0, 64) : '',
+      borderColor:
+        typeof item?.borderColor === 'string' ? item.borderColor.slice(0, 64) : 'rgba(255,255,255,0.2)',
+      borderWidth: Math.round(clamp(item?.borderWidth, 0, 20, 0)),
+      borderRadius: Math.round(clamp(item?.borderRadius, 0, 999, 12)),
+      shadow: Boolean(item?.shadow),
+      shapeKind: validShapes.has(item?.shapeKind) ? item.shapeKind : 'rounded',
+      mediaUrl: sanitizePopupUrl(item?.mediaUrl),
+      objectFit: item?.objectFit === 'contain' ? 'contain' : 'cover',
+      autoplay: Boolean(item?.autoplay),
+      muted: item?.muted !== false,
+      loop: Boolean(item?.loop ?? true),
+      href: sanitizePopupUrl(item?.href),
+    };
+  });
+
+  const freq: ShowFrequency =
+    raw?.show_frequency === 'always' || raw?.show_frequency === 'daily'
+      ? raw.show_frequency
+      : 'once';
+
+  const backdrop: BackdropStyle =
+    raw?.backdrop_style === 'neon-glow' || raw?.backdrop_style === 'soft-tint'
+      ? raw.backdrop_style
+      : 'dark-blur';
+
+  const parseDateIso = (val: unknown): string | null => {
+    if (typeof val !== 'string' || !val.trim()) return null;
+    const ms = Date.parse(val);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  };
+
+  return {
+    title:
+      typeof raw?.title === 'string' && raw.title.trim()
+        ? raw.title.trim().slice(0, 120)
+        : 'Announcement',
+    is_active: Boolean(raw?.is_active),
+    show_frequency: freq,
+    canvas_width: canvasWidth,
+    canvas_height: canvasHeight,
+    background,
+    elements,
+    backdrop_style: backdrop,
+    border_color:
+      typeof raw?.border_color === 'string'
+        ? raw.border_color.slice(0, 64)
+        : 'rgba(56,189,248,0.35)',
+    border_radius: Math.round(clamp(raw?.border_radius, 0, 48, 24)),
+    starts_at: parseDateIso(raw?.starts_at),
+    expires_at: parseDateIso(raw?.expires_at),
+  };
+}
+
+/**
+ * Determines whether an active popup broadcast should currently be shown to a user
+ * based on active flag, optional schedule bounds, and prior dismissal timestamp.
+ */
+export function shouldDisplayBroadcast(
+  broadcast: Pick<PopupBroadcast, 'is_active' | 'show_frequency' | 'starts_at' | 'expires_at'>,
+  dismissedAtIso: string | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!broadcast?.is_active) return false;
+
+  if (broadcast.starts_at) {
+    const startMs = Date.parse(broadcast.starts_at);
+    if (Number.isFinite(startMs) && nowMs < startMs) return false;
+  }
+
+  if (broadcast.expires_at) {
+    const expMs = Date.parse(broadcast.expires_at);
+    if (Number.isFinite(expMs) && nowMs > expMs) return false;
+  }
+
+  if (!dismissedAtIso) return true;
+
+  if (broadcast.show_frequency === 'always') return true;
+  if (broadcast.show_frequency === 'once') return false;
+
+  // 'daily' frequency: show again after 24 hours have elapsed
+  const dismissedMs = Date.parse(dismissedAtIso);
+  if (!Number.isFinite(dismissedMs)) return true;
+  return nowMs - dismissedMs >= 24 * 60 * 60 * 1000;
+}

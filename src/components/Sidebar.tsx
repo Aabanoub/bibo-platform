@@ -25,6 +25,7 @@ import {
   Wifi,
   Send,
   Bot,
+  Megaphone,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import NotificationBell from '@/components/NotificationBell';
@@ -56,6 +57,7 @@ const navItems: NavItem[] = [
   { label: 'New Year 2027', href: '/new-year', icon: <Sparkles size={20} /> },
   { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
   { label: 'AI Trainer', href: '/ai-trainer', icon: <Bot size={20} />, ownerOnly: true },
+  { label: 'Popup Studio', href: '/broadcast', icon: <Megaphone size={20} />, ownerOnly: true },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
 ];
 

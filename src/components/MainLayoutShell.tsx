@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import GlobalActiveStudyGuard from '@/components/GlobalActiveStudyGuard';
+import GlobalPopupOverlay from '@/components/GlobalPopupOverlay';
 
 interface MainLayoutShellProps {
   children: React.ReactNode;
@@ -31,6 +32,7 @@ export default function MainLayoutShell({ children }: MainLayoutShellProps) {
   return (
     <>
       <GlobalActiveStudyGuard />
+      <GlobalPopupOverlay />
       <div className="flex h-[100dvh] w-full max-w-full overflow-hidden flex-col lg:flex-row">
         <Sidebar />
         <main className="relative z-0 min-h-0 min-w-0 w-full flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-6">
