@@ -126,6 +126,7 @@ export async function middleware(request: NextRequest) {
   const isPublicRoute =
     pathname === "/login" ||
     pathname === "/signup" ||
+    pathname === "/privacy" ||
     pathname === "/auth/callback" ||
     pathname === "/auth/confirm" ||
     pathname === "/sw.js" ||

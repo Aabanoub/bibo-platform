@@ -17,7 +17,8 @@ interface MainLayoutShellProps {
  */
 export default function MainLayoutShell({ children }: MainLayoutShellProps) {
   const pathname = usePathname();
-  const isStandalonePage = pathname === '/login' || pathname === '/maintenance';
+  const isStandalonePage =
+    pathname === '/login' || pathname === '/maintenance' || pathname === '/privacy';
 
   if (isStandalonePage) {
     return (
