@@ -191,9 +191,19 @@ export interface ActionExecutionResult {
   data?: any;
 }
 
+export interface ChatSession {
+  id: string;
+  user_id: string;
+  title: string;
+  persona: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ChatMessage {
   id: string;
   user_id: string;
+  session_id?: string | null;
   role: ChatRole;
   content: string;
   persona?: string | null;

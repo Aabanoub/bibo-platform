@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, FormEvent } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase';
+import { useNavigation } from '@/context/NavigationContext';
 import { streamAiChat } from '@/lib/ai-stream-client';
-import { ChatMessage } from '@/types';
+import { deriveChatSessionTitle, groupChatSessionsByRecency } from '@/lib/chat-utils';
+import type { ChatMessage, ChatSession } from '@/types';
 import {
   Send,
   Trash2,
@@ -12,6 +14,13 @@ import {
   Sparkles,
   CheckCircle2,
   Zap,
+  Plus,
+  History,
+  X,
+  Edit3,
+  Check,
+  Search,
+  PanelLeft,
 } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 
@@ -289,6 +298,16 @@ function TypingIndicator() {
  */
 export default function ChatPage() {
   const supabase = createClient();
+  const { authReady, currentUser } = useNavigation();
+
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [historySearch, setHistorySearch] = useState('');
+  const [showDesktopHistory, setShowDesktopHistory] = useState(true);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -296,7 +315,7 @@ export default function ChatPage() {
   const [statusText, setStatusText] = useState<string>('');
   const [streamingReply, setStreamingReply] = useState<string>('');
   const [persona, setPersona] = useState<Persona>('executive-assistant');
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
@@ -317,65 +336,130 @@ export default function ChatPage() {
     }
   }, [messages, loading]);
 
-  // Load recent chat history on mount (paginated)
+  // Load saved chat sessions list on mount while keeping current view a fresh New Chat
   useEffect(() => {
-    /**
-     * Fetches the most recent `PAGE_SIZE` chat messages for the authenticated
-     * user in descending order, reverses them for chronological display, and
-     * sets `hasOlderMessages` if an extra row exists.
-     */
-    async function loadHistory() {
+    let active = true;
+    async function loadSessions() {
+      const uid = currentUser?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (!active) return;
+      if (!uid) {
+        if (authReady) setSessionsLoading(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('chat_sessions')
+        .select('id, user_id, title, persona, created_at, updated_at')
+        .eq('user_id', uid)
+        .order('updated_at', { ascending: false })
+        .limit(100);
+
+      if (!active) return;
+      if (!error && data) {
+        setSessions(data as ChatSession[]);
+      }
+      setSessionsLoading(false);
+    }
+
+    loadSessions();
+    return () => {
+      active = false;
+    };
+  }, [supabase, authReady, currentUser?.id]);
+
+  /** Loads messages strictly belonging to `sessionId` (isolated per conversation). */
+  const selectSession = useCallback(
+    async (session: ChatSession) => {
+      setActiveSessionId(session.id);
+      setPersona((session.persona as Persona) || 'executive-assistant');
+      setInitialLoading(true);
+      setHasOlderMessages(false);
+      setMobileHistoryOpen(false);
+      setStreamingReply('');
+      setStatusText('');
+
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (!user) {
-          setInitialLoading(false);
-          return;
-        }
+        const uid = currentUser?.id || (await supabase.auth.getUser()).data.user?.id;
+        if (!uid) return;
 
         const PAGE_SIZE = 60;
         const { data, error } = await supabase
           .from('chat_messages')
-          .select('id, user_id, role, content, persona, created_at')
-          .eq('user_id', user.id)
+          .select('id, user_id, session_id, role, content, persona, created_at')
+          .eq('user_id', uid)
+          .eq('session_id', session.id)
           .order('created_at', { ascending: false })
           .limit(PAGE_SIZE + 1);
 
-        if (error) {
-          console.error('Failed to load chat history:', error);
-        } else if (data) {
+        if (!error && data) {
           const rows = data as ChatMessage[];
           setHasOlderMessages(rows.length > PAGE_SIZE);
           setMessages(rows.slice(0, PAGE_SIZE).reverse());
         }
-      } catch (err) {
-        console.error('Error loading chat history:', err);
       } finally {
         setInitialLoading(false);
       }
-    }
+    },
+    [currentUser?.id, supabase]
+  );
 
-    loadHistory();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  /** Resets the composer and message area into a completely fresh, non-cumulative New Chat. */
+  const startNewChat = useCallback(() => {
+    setActiveSessionId(null);
+    setMessages([]);
+    setHasOlderMessages(false);
+    setStreamingReply('');
+    setStatusText('');
+    setMobileHistoryOpen(false);
+    setTimeout(() => inputRef.current?.focus(), 50);
   }, []);
+
+  /** Persists a renamed chat session title. */
+  const handleSaveRename = useCallback(
+    async (sessionId: string) => {
+      const nextTitle = renameDraft.trim().slice(0, 80);
+      setRenamingSessionId(null);
+      if (!nextTitle) return;
+
+      setSessions((prev) =>
+        prev.map((s) => (s.id === sessionId ? { ...s, title: nextTitle } : s))
+      );
+      await supabase
+        .from('chat_sessions')
+        .update({ title: nextTitle })
+        .eq('id', sessionId);
+    },
+    [renameDraft, supabase]
+  );
+
+  /** Deletes one saved chat session (and its cascaded messages) without touching other chats. */
+  const handleDeleteSession = useCallback(
+    async (sessionId: string, e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      if (activeSessionId === sessionId) {
+        setActiveSessionId(null);
+        setMessages([]);
+        setHasOlderMessages(false);
+      }
+      await supabase.from('chat_sessions').delete().eq('id', sessionId);
+    },
+    [activeSessionId, supabase]
+  );
 
   // -------------------------------------------------------------------------
   // History Pagination & Message Persistence Helpers
   // -------------------------------------------------------------------------
 
   /**
-   * Loads the next older page of messages created before the earliest message
-   * currently in state, suppressing auto-scroll so the viewport stays anchored.
+   * Loads the next older page of messages inside the currently selected session.
    */
   const loadOlderMessages = useCallback(async () => {
-    if (loadingOlder || !hasOlderMessages || messages.length === 0) return;
+    if (loadingOlder || !hasOlderMessages || messages.length === 0 || !activeSessionId) return;
     setLoadingOlder(true);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
+      const uid = currentUser?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (!uid) return;
 
       const PAGE_SIZE = 60;
       const oldestCreatedAt = messages[0]?.created_at;
@@ -383,8 +467,9 @@ export default function ChatPage() {
 
       const { data, error } = await supabase
         .from('chat_messages')
-        .select('id, user_id, role, content, persona, created_at')
-        .eq('user_id', user.id)
+        .select('id, user_id, session_id, role, content, persona, created_at')
+        .eq('user_id', uid)
+        .eq('session_id', activeSessionId)
         .lt('created_at', oldestCreatedAt)
         .order('created_at', { ascending: false })
         .limit(PAGE_SIZE + 1);
@@ -401,38 +486,83 @@ export default function ChatPage() {
     } finally {
       setLoadingOlder(false);
     }
-  }, [loadingOlder, hasOlderMessages, messages, supabase]);
+  }, [loadingOlder, hasOlderMessages, messages, activeSessionId, currentUser?.id, supabase]);
 
   /**
-   * Persists a single `'user'` or `'assistant'` message to `chat_messages`
-   * tagged with the active `persona` and returns the inserted database row.
+   * Ensures a `chat_sessions` row exists (creating one automatically on the first
+   * user prompt in a New Chat) and persists a message tied exclusively to that session.
    */
-  const saveMessage = useCallback(
-    async (role: 'user' | 'assistant', content: string) => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return null;
+  const ensureSessionAndSaveMessage = useCallback(
+    async (
+      sessionId: string | null,
+      role: 'user' | 'assistant',
+      content: string,
+      firstPromptForTitle?: string
+    ): Promise<{ sessionId: string | null; message: ChatMessage | null }> => {
+      const uid = currentUser?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (!uid) return { sessionId, message: null };
 
-      const { data, error } = await supabase
+      let resolvedSessionId = sessionId;
+      const nowIso = new Date().toISOString();
+
+      if (!resolvedSessionId) {
+        const title = deriveChatSessionTitle(firstPromptForTitle || content);
+        const { data: createdSession, error: sErr } = await supabase
+          .from('chat_sessions')
+          .insert({
+            user_id: uid,
+            title,
+            persona,
+            created_at: nowIso,
+            updated_at: nowIso,
+          })
+          .select('*')
+          .single();
+
+        if (!sErr && createdSession) {
+          resolvedSessionId = createdSession.id;
+          setActiveSessionId(createdSession.id);
+          setSessions((prev) => [createdSession as ChatSession, ...prev]);
+        }
+      } else {
+        await supabase
+          .from('chat_sessions')
+          .update({ updated_at: nowIso, persona })
+          .eq('id', resolvedSessionId);
+        setSessions((prev) => {
+          const updated = prev.map((s) =>
+            s.id === resolvedSessionId ? { ...s, updated_at: nowIso, persona } : s
+          );
+          return [...updated].sort(
+            (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+          );
+        });
+      }
+
+      const { data: savedRow, error: mErr } = await supabase
         .from('chat_messages')
-        .insert({ user_id: user.id, role, content, persona })
+        .insert({
+          user_id: uid,
+          session_id: resolvedSessionId,
+          role,
+          content,
+          persona,
+        })
         .select()
         .single();
 
-      if (error) {
-        console.error('Failed to save message:', error);
-        return null;
+      if (mErr) {
+        console.error('Failed to save message:', mErr);
+        return { sessionId: resolvedSessionId, message: null };
       }
-      return data as ChatMessage;
+      return { sessionId: resolvedSessionId, message: savedRow as ChatMessage };
     },
-    [supabase, persona],
+    [currentUser?.id, supabase, persona]
   );
 
   /**
-   * Sends a user message (from form input or a quick-starter button), inserts
-   * an optimistic bubble, persists it, streams the AI reply via `streamAiChat`,
-   * and saves/displays the final assistant message or an error bubble.
+   * Sends a user message inside the active chat session (auto-creating a new
+   * saved chat session on the first message), keeping history isolated per chat.
    */
   const handleSend = useCallback(
     async (e?: FormEvent, quickText?: string) => {
@@ -445,26 +575,35 @@ export default function ChatPage() {
       setStatusText('Thinking & loading context...');
       setStreamingReply('');
 
-      // Optimistic user bubble
       const optimisticUser: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'user',
         content: text,
+        session_id: activeSessionId,
         created_at: new Date().toISOString(),
         persona,
       } as ChatMessage;
       setMessages((prev) => [...prev, optimisticUser]);
 
+      let targetSessionId = activeSessionId;
+
       try {
-        // 1. Save user message
-        const savedUser = await saveMessage('user', text);
+        // 1. Save user message (creates new chat session cleanly if starting fresh)
+        const { sessionId: ensuredId, message: savedUser } = await ensureSessionAndSaveMessage(
+          targetSessionId,
+          'user',
+          text,
+          text
+        );
+        targetSessionId = ensuredId;
+
         if (savedUser) {
           setMessages((prev) =>
-            prev.map((m) => (m.id === optimisticUser.id ? savedUser : m)),
+            prev.map((m) => (m.id === optimisticUser.id ? savedUser : m))
           );
         }
 
-        // 2. Keep last 16 turns (long-term memory + pgvector RAG handle deep history)
+        // 2. Keep last 16 turns of THIS chat only (never cumulative across past chats)
         const recentMessages = [...messages, optimisticUser].slice(-16).map((m) => ({
           role: m.role,
           content: m.content,
@@ -481,13 +620,18 @@ export default function ChatPage() {
         setStreamingReply('');
         setStatusText('');
 
-        // 4. Save assistant response
-        const savedAssistant = await saveMessage('assistant', result.reply);
+        // 4. Save assistant response into the same isolated session
+        const { message: savedAssistant } = await ensureSessionAndSaveMessage(
+          targetSessionId,
+          'assistant',
+          result.reply
+        );
         const assistantMsg: ChatMessage = {
           ...(savedAssistant ?? {
             id: crypto.randomUUID(),
             role: 'assistant',
             content: result.reply,
+            session_id: targetSessionId,
             created_at: new Date().toISOString(),
             persona,
           }),
@@ -504,6 +648,7 @@ export default function ChatPage() {
           id: crypto.randomUUID(),
           role: 'assistant',
           content: `⚠️ Error: ${errorContent}`,
+          session_id: targetSessionId,
           created_at: new Date().toISOString(),
           persona,
         } as ChatMessage;
@@ -513,28 +658,31 @@ export default function ChatPage() {
         inputRef.current?.focus();
       }
     },
-    [input, loading, messages, persona, saveMessage],
+    [input, loading, messages, persona, activeSessionId, ensureSessionAndSaveMessage]
   );
 
   /**
-   * Confirms with the user and deletes all persisted `chat_messages` for their
-   * account before clearing local message state.
+   * Deletes the currently open chat session (or clears the unsaved draft back to New Chat).
    */
-  const handleClearChat = useCallback(async () => {
-    if (!confirm('Clear all chat messages? This cannot be undone.')) return;
-
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        await supabase.from('chat_messages').delete().eq('user_id', user.id);
-      }
+  const handleClearCurrentChat = useCallback(async () => {
+    if (!activeSessionId) {
       setMessages([]);
-    } catch (err) {
-      console.error('Failed to clear chat:', err);
+      return;
     }
-  }, [supabase]);
+    if (!confirm('Delete this saved chat? Other chats in your history will stay untouched.')) return;
+    await handleDeleteSession(activeSessionId);
+  }, [activeSessionId, handleDeleteSession]);
+
+  const filteredSessions = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s) => s.title.toLowerCase().includes(q));
+  }, [sessions, historySearch]);
+
+  const groupedSessions = useMemo(
+    () => groupChatSessionsByRecency(filteredSessions),
+    [filteredSessions]
+  );
 
   /**
    * Submits the chat message when `Enter` is pressed without `Shift`, while
@@ -563,70 +711,269 @@ export default function ChatPage() {
 
   // ------ render ------
 
-  return (
-    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-3.5rem)] flex flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 overflow-hidden shadow-xl text-zinc-100">
-      {/* ---- Header ---- */}
-      <header className="shrink-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800 bg-zinc-950/80 px-3 py-2.5 backdrop-blur-md sm:px-6">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
-              <Bot size={18} />
-            </div>
-            <h1 className="text-base sm:text-lg font-semibold tracking-tight whitespace-nowrap">
-              AI Chat
-            </h1>
-          </div>
-
+  const historyListContent = (
+    <div className="flex h-full flex-col bg-zinc-950/90">
+      <div className="shrink-0 p-3 border-b border-zinc-800 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
           <button
-            onClick={handleClearChat}
-            title="Clear chat"
-            aria-label="Clear chat"
-            className="sm:hidden flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
+            type="button"
+            onClick={startNewChat}
+            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 px-3 py-2 text-xs font-bold text-white shadow-sm transition"
           >
-            <Trash2 size={14} />
+            <Plus size={14} />
+            <span>New Chat</span>
           </button>
+          {mobileHistoryOpen && (
+            <button
+              type="button"
+              onClick={() => setMobileHistoryOpen(false)}
+              aria-label="Close chats"
+              className="md:hidden flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 hover:text-white"
+            >
+              <X size={16} />
+            </button>
+          )}
         </div>
+        <div className="relative">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <input
+            type="text"
+            value={historySearch}
+            onChange={(e) => setHistorySearch(e.target.value)}
+            placeholder="Search saved chats..."
+            className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:border-blue-500 focus:outline-none"
+          />
+        </div>
+      </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 justify-between sm:justify-end">
-          {/* Persona Switcher */}
-          <div className="flex flex-1 sm:flex-none items-center justify-around sm:justify-start gap-0.5 sm:gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-0.5 overflow-x-auto">
-            {PERSONA_OPTIONS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setPersona(p.id)}
-                className={`flex-1 sm:flex-none rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition ${
-                  persona === p.id
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {p.label}
-              </button>
+      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-4">
+        {sessionsLoading ? (
+          <div className="space-y-2 p-2">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="h-9 rounded-lg bg-zinc-900 animate-pulse" />
             ))}
           </div>
-
-          {/* Clear chat (desktop) */}
-          <button
-            onClick={handleClearChat}
-            title="Clear chat"
-            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400 hover:border-zinc-700"
-          >
-            <Trash2 size={14} />
-            <span>Clear Chat</span>
-          </button>
-        </div>
-      </header>
-
-      {/* ---- Messages ---- */}
-      <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-2 py-4 sm:px-4">
-        <div className="mx-auto max-w-3xl space-y-2">
-          {initialLoading ? (
-            <div className="flex items-center justify-center py-32">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-700 border-t-blue-500" />
+        ) : groupedSessions.length === 0 ? (
+          <p className="px-2 py-6 text-center text-xs text-zinc-500">
+            {historySearch ? 'No matching chats.' : 'Your past conversations will appear here.'}
+          </p>
+        ) : (
+          groupedSessions.map((group) => (
+            <div key={group.label} className="space-y-1">
+              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                {group.label}
+              </p>
+              {group.sessions.map((s) => {
+                const isActive = activeSessionId === s.id;
+                const isEditing = renamingSessionId === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => {
+                      if (!isEditing) selectSession(s);
+                    }}
+                    className={`group flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-2 text-xs cursor-pointer transition ${
+                      isActive
+                        ? 'bg-blue-600/20 text-blue-200 border border-blue-500/30'
+                        : 'text-zinc-300 hover:bg-zinc-900 border border-transparent'
+                    }`}
+                  >
+                    {isEditing ? (
+                      <div
+                        className="flex flex-1 items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveRename(s.id);
+                            if (e.key === 'Escape') setRenamingSessionId(null);
+                          }}
+                          autoFocus
+                          className="min-w-0 flex-1 rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveRename(s.id)}
+                          className="p-1 text-emerald-400 hover:text-emerald-300"
+                        >
+                          <Check size={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span dir="auto" className="min-w-0 flex-1 truncate font-medium">
+                          {s.title}
+                        </span>
+                        <div className="flex items-center gap-0.5 opacity-80 md:opacity-0 md:group-hover:opacity-100 transition shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingSessionId(s.id);
+                              setRenameDraft(s.title);
+                            }}
+                            aria-label="Rename chat"
+                            className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800"
+                          >
+                            <Edit3 size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteSession(s.id, e)}
+                            aria-label="Delete chat"
+                            className="p-1 rounded text-zinc-400 hover:text-rose-400 hover:bg-zinc-800"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          ) : messages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-4 py-16 sm:py-24 text-center text-zinc-500">
+          ))
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-3.5rem)] flex rounded-2xl border border-zinc-800 bg-zinc-950/70 overflow-hidden shadow-xl text-zinc-100 relative">
+      {/* Desktop Collapsible Chats Sidebar */}
+      {showDesktopHistory && (
+        <aside className="hidden md:block w-64 shrink-0 border-r border-zinc-800 h-full overflow-hidden">
+          {historyListContent}
+        </aside>
+      )}
+
+      {/* Mobile Slide-Over Chats Drawer */}
+      {mobileHistoryOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-[55] bg-black/70 backdrop-blur-sm md:hidden"
+            onClick={() => setMobileHistoryOpen(false)}
+          />
+          <aside className="fixed inset-y-0 left-0 z-[60] w-72 max-w-[82vw] h-[100dvh] border-r border-zinc-800 shadow-2xl md:hidden">
+            {historyListContent}
+          </aside>
+        </>
+      )}
+
+      {/* Main Active Chat Column */}
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+        {/* ---- Header ---- */}
+        <header className="shrink-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800 bg-zinc-950/80 px-3 py-2.5 backdrop-blur-md sm:px-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowDesktopHistory((prev) => !prev)}
+                title={showDesktopHistory ? 'Hide chats list' : 'Show chats list'}
+                className="hidden md:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+              >
+                <PanelLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileHistoryOpen(true)}
+                className="md:hidden inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+              >
+                <History size={14} className="text-blue-400" />
+                <span>Chats</span>
+                {sessions.length > 0 && (
+                  <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-400">
+                    {sessions.length}
+                  </span>
+                )}
+              </button>
+
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
+                <Bot size={17} />
+              </div>
+              <h1 className="text-sm sm:text-base font-semibold tracking-tight truncate">
+                {activeSessionId
+                  ? sessions.find((s) => s.id === activeSessionId)?.title || 'Saved Chat'
+                  : 'New Chat'}
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:hidden shrink-0">
+              <button
+                type="button"
+                onClick={startNewChat}
+                title="New Chat"
+                className="flex items-center gap-1 rounded-lg bg-blue-600/20 border border-blue-500/40 px-2 py-1.5 text-[11px] font-bold text-blue-200"
+              >
+                <Plus size={13} />
+                <span>New</span>
+              </button>
+              {activeSessionId && (
+                <button
+                  onClick={handleClearCurrentChat}
+                  title="Delete chat"
+                  aria-label="Delete chat"
+                  className="flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 justify-between sm:justify-end">
+            {/* Persona Switcher */}
+            <div className="flex flex-1 sm:flex-none items-center justify-around sm:justify-start gap-0.5 sm:gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-0.5 overflow-x-auto">
+              {PERSONA_OPTIONS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPersona(p.id)}
+                  className={`flex-1 sm:flex-none rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition ${
+                    persona === p.id
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={startNewChat}
+              className="hidden sm:flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-600/20 hover:bg-blue-600/30 px-2.5 py-1.5 text-xs font-semibold text-blue-200 transition shrink-0"
+            >
+              <Plus size={14} />
+              <span>New Chat</span>
+            </button>
+
+            {activeSessionId && (
+              <button
+                onClick={handleClearCurrentChat}
+                title="Delete this chat"
+                className="hidden sm:flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400 hover:border-zinc-700 shrink-0"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* ---- Messages ---- */}
+        <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-2 py-4 sm:px-4">
+          <div className="mx-auto max-w-3xl space-y-2">
+            {initialLoading ? (
+              <div className="flex items-center justify-center py-32">
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-700 border-t-blue-500" />
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-4 py-8 sm:py-16 text-center text-zinc-500">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-900 border border-zinc-800">
                 <Sparkles size={28} className="text-blue-500" />
               </div>
@@ -788,9 +1135,10 @@ export default function ChatPage() {
           </button>
         </form>
         <p className="mx-auto mt-1.5 max-w-3xl text-center text-[10px] text-zinc-500">
-          AI Actions can create tasks, log expenses, and update notes directly.
+          Each New Chat starts fresh. Past conversations stay saved in Chats.
         </p>
       </footer>
+      </div>
     </div>
   );
 }
