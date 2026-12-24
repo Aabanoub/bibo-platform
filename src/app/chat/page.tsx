@@ -301,16 +301,20 @@ export default function ChatPage() {
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const suppressAutoScrollRef = useRef(false);
 
-  // Auto-scroll on new messages / loading change unless prepending older pages
+  // Auto-scroll only the internal chat scrollbox (never the outer <main> header)
   useEffect(() => {
     if (suppressAutoScrollRef.current) {
       suppressAutoScrollRef.current = false;
       return;
     }
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages, loading]);
 
   // Load recent chat history on mount (paginated)
@@ -560,27 +564,38 @@ export default function ChatPage() {
   // ------ render ------
 
   return (
-    <div className="h-[calc(100dvh-8rem)] sm:h-[calc(100vh-6.5rem)] flex flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 overflow-hidden shadow-xl text-zinc-100">
+    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-3.5rem)] flex flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 overflow-hidden shadow-xl text-zinc-100">
       {/* ---- Header ---- */}
-      <header className="shrink-0 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/80 px-3 py-2.5 backdrop-blur-md sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
-            <Bot size={18} />
+      <header className="shrink-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800 bg-zinc-950/80 px-3 py-2.5 backdrop-blur-md sm:px-6">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
+              <Bot size={18} />
+            </div>
+            <h1 className="text-base sm:text-lg font-semibold tracking-tight whitespace-nowrap">
+              AI Chat
+            </h1>
           </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-semibold tracking-tight">AI Chat</h1>
-          </div>
+
+          <button
+            onClick={handleClearChat}
+            title="Clear chat"
+            aria-label="Clear chat"
+            className="sm:hidden flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
+          >
+            <Trash2 size={14} />
+          </button>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+        <div className="flex items-center gap-1.5 sm:gap-2 justify-between sm:justify-end">
           {/* Persona Switcher */}
-          <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-0.5 overflow-x-auto">
+          <div className="flex flex-1 sm:flex-none items-center justify-around sm:justify-start gap-0.5 sm:gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-0.5 overflow-x-auto">
             {PERSONA_OPTIONS.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => setPersona(p.id)}
-                className={`rounded-lg px-2 py-1 text-[10px] sm:text-[11px] font-medium whitespace-nowrap transition ${
+                className={`flex-1 sm:flex-none rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition ${
                   persona === p.id
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-zinc-400 hover:text-white'
@@ -591,20 +606,20 @@ export default function ChatPage() {
             ))}
           </div>
 
-          {/* Clear chat */}
+          {/* Clear chat (desktop) */}
           <button
             onClick={handleClearChat}
             title="Clear chat"
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400 hover:border-zinc-700"
+            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400 hover:border-zinc-700"
           >
             <Trash2 size={14} />
-            <span className="hidden sm:inline">Clear Chat</span>
+            <span>Clear Chat</span>
           </button>
         </div>
       </header>
 
       {/* ---- Messages ---- */}
-      <div className="flex-1 overflow-y-auto px-2 py-4 sm:px-4">
+      <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-2 py-4 sm:px-4">
         <div className="mx-auto max-w-3xl space-y-2">
           {initialLoading ? (
             <div className="flex items-center justify-center py-32">

@@ -596,7 +596,7 @@ export default function NotesClient({
 
   // ---- render -------------------------------------------------------------
   return (
-    <div className="h-[calc(100dvh-8rem)] sm:h-[calc(100vh-6.5rem)] flex flex-col md:flex-row rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-xl text-slate-100">
+    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-3.5rem)] flex flex-col md:flex-row rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-xl text-slate-100">
       {/* Notes List / Sidebar */}
       <aside
         className={`${
@@ -957,7 +957,7 @@ export default function NotesClient({
                     onChange={(e) => setNewTag(e.target.value)}
                     placeholder="Add tag…"
                     aria-label="New tag name"
-                    className="h-7 text-xs bg-slate-800 border border-slate-700 rounded-l px-2 py-1 w-20 sm:w-24 outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500"
+                    className="h-7 text-xs bg-slate-800 border border-slate-700 rounded-l px-2.5 py-1 w-28 min-w-[110px] outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500"
                   />
                   <button
                     type="submit"

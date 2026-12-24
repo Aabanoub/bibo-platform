@@ -1013,15 +1013,15 @@ export default function FinanceClient({
 
           {/* Income Card */}
           <div className="col-span-1 p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800/80 shadow-sm relative overflow-hidden group">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="flex items-center gap-2 text-xs font-medium text-slate-400">
-                <TrendingUp className="w-4 h-4 text-emerald-400" /> Total Income
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-400 whitespace-nowrap">
+                <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" /> Total Income
               </span>
-              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 bg-slate-800/60 px-2 py-0.5 rounded-full">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 bg-slate-800/60 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
                 {isAllTime ? 'All-Time' : 'Month'}
               </span>
             </div>
-            <p className="text-xl sm:text-3xl font-extrabold text-emerald-400 tracking-tight">
+            <p className="text-lg sm:text-3xl font-extrabold text-emerald-400 tracking-tight truncate">
               ${displayIncome.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="text-[11px] text-slate-500 mt-1 truncate">
@@ -1031,15 +1031,15 @@ export default function FinanceClient({
 
           {/* Expenses Card */}
           <div className="col-span-1 p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800/80 shadow-sm relative overflow-hidden group">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="flex items-center gap-2 text-xs font-medium text-slate-400">
-                <TrendingDown className="w-4 h-4 text-rose-400" /> Total Expenses
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-400 whitespace-nowrap">
+                <TrendingDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" /> Total Expenses
               </span>
-              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 bg-slate-800/60 px-2 py-0.5 rounded-full">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 bg-slate-800/60 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
                 {isAllTime ? 'All-Time' : 'Month'}
               </span>
             </div>
-            <p className="text-xl sm:text-3xl font-extrabold text-rose-400 tracking-tight">
+            <p className="text-lg sm:text-3xl font-extrabold text-rose-400 tracking-tight truncate">
               ${displayExpenses.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="text-[11px] text-slate-500 mt-1 truncate">

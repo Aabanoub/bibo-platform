@@ -129,9 +129,9 @@ export default function Sidebar() {
   if (isAuthOrMaintenance) return null;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-slate-900 border-r border-slate-800">
+    <div className="flex h-full flex-col overflow-hidden bg-slate-900 border-r border-slate-800">
       {/* Header */}
-      <div className="flex h-16 items-center justify-between px-4 border-b border-slate-800">
+      <div className="shrink-0 flex h-16 items-center justify-between pl-4 pr-12 lg:px-4 border-b border-slate-800">
         {!collapsed && (
           <Link
             href="/"
@@ -197,7 +197,7 @@ export default function Sidebar() {
 
       {/* Quick AI Omni-Command Trigger */}
       <div
-        className={`px-3 pt-3 ${
+        className={`shrink-0 px-3 pt-3 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
         }`}
       >
@@ -222,9 +222,9 @@ export default function Sidebar() {
         </button>
       </div>
 
-      {/* Navigation */}
+      {/* Navigation (Scrollable inside fixed-height sidebar so no items are ever cut off) */}
       <nav
-        className={`flex-1 space-y-1 px-3 py-4 transition-all duration-200 ${
+        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-1 px-3 py-3 transition-all duration-200 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
         }`}
       >
@@ -266,7 +266,7 @@ export default function Sidebar() {
 
       {/* Notification bell (above user section) */}
       <div
-        className={`px-3 pb-2 ${collapsed ? 'flex justify-center' : ''} ${
+        className={`shrink-0 px-3 pb-2 pt-2 border-t border-slate-800/60 ${collapsed ? 'flex justify-center' : ''} ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
         }`}
       >
@@ -275,7 +275,7 @@ export default function Sidebar() {
 
       {/* User Section */}
       <div
-        className={`border-t border-slate-800 p-3 transition-all duration-200 ${
+        className={`shrink-0 border-t border-slate-800 p-3 transition-all duration-200 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
         }`}
       >
@@ -387,20 +387,20 @@ export default function Sidebar() {
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-[55] bg-black/70 backdrop-blur-sm lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       {/* Mobile sidebar drawer */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[80vw] transform transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
+        className={`fixed inset-y-0 left-0 z-[60] w-72 max-w-[82vw] h-[100dvh] transform transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <button
           onClick={() => setMobileOpen(false)}
-          className="absolute right-3 top-4 flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white"
+          className="absolute right-3 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white shadow-sm"
           aria-label="Close menu"
         >
           <X size={18} />
@@ -410,7 +410,7 @@ export default function Sidebar() {
 
       {/* Desktop sidebar */}
       <aside
-        className={`hidden lg:block flex-shrink-0 relative z-50 transition-all duration-300 ${
+        className={`hidden lg:block h-full flex-shrink-0 relative z-50 transition-all duration-300 ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >

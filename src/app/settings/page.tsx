@@ -958,7 +958,7 @@ export default function SettingsPage() {
 
                 {/* 1. Notification Preferences & Channel Controls */}
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                       Channel Delivery & Category Preferences
                     </span>

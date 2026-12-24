@@ -257,7 +257,7 @@ export default function TelegramChiefCard() {
                 </span>
               )}
             </div>
-            <p className="text-xs text-zinc-400 truncate mt-0.5">
+            <p className="text-xs text-zinc-400 line-clamp-2 sm:truncate mt-0.5 leading-snug">
               Customize send times, choose included updates, and edit any message before it sends
             </p>
           </div>
@@ -466,32 +466,32 @@ export default function TelegramChiefCard() {
 
                 {/* Live Editable Message Preview */}
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-semibold text-zinc-400">
-                        Message Mode:
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-zinc-400 mr-1">
+                        Mode:
                       </span>
                       <button
                         type="button"
                         onClick={() => setMessageMode('auto')}
-                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
                           messageMode === 'auto'
                             ? 'bg-sky-600 text-white'
                             : 'bg-zinc-800 text-zinc-400'
                         }`}
                       >
-                        Refresh Live at Send Time
+                        Auto Live Data
                       </button>
                       <button
                         type="button"
                         onClick={() => setMessageMode('custom')}
-                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
                           messageMode === 'custom'
                             ? 'bg-amber-600 text-white'
                             : 'bg-zinc-800 text-zinc-400'
                         }`}
                       >
-                        Send My Exact Edited Text
+                        Custom Edited Text
                       </button>
                     </div>
 
@@ -499,7 +499,7 @@ export default function TelegramChiefCard() {
                       type="button"
                       onClick={() => refreshDraftPreview()}
                       disabled={loadingDraft}
-                      className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 text-[11px] font-semibold text-zinc-200"
+                      className="self-start sm:self-auto inline-flex items-center gap-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 text-[11px] font-semibold text-zinc-200"
                     >
                       {loadingDraft ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
                       <span>Refresh Draft</span>
