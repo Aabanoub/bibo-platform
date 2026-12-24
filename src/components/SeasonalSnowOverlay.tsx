@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { resolveSeasonalOverride } from '@/lib/platform-design';
-import { usePlatformDesign } from '@/context/PlatformDesignContext';
+import { isWinterHolidaySeason } from '@/lib/seasonal-event';
 
 interface SnowflakeSpec {
   id: number;
@@ -23,22 +22,19 @@ const SNOWFLAKES: SnowflakeSpec[] = Array.from({ length: 28 }, (_, i) => ({
 }));
 
 /**
- * Renders a gentle snowfall overlay governed by the owner's seasonal override
- * (`auto` = Dec 20 to Jan 15, `on` = always visible, `off` = hidden).
+ * Renders a gentle, non-interactive winter snowfall layer and subtle top festive
+ * glow during the holiday season, silently deactivating after January 15.
  */
 export default function SeasonalSnowOverlay() {
-  const { design } = usePlatformDesign();
   const [active, setActive] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduced && resolveSeasonalOverride(design.snow_mode, new Date())) {
+    if (!reduced && isWinterHolidaySeason(new Date())) {
       setActive(true);
-    } else {
-      setActive(false);
     }
-  }, [design.snow_mode]);
+  }, []);
 
   if (!active) return null;
 

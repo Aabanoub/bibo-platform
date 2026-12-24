@@ -25,13 +25,11 @@ import {
   Wifi,
   Bot,
   Megaphone,
-  Paintbrush,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import GlobalAiCommandModal from '@/components/GlobalAiCommandModal';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigation } from '@/context/NavigationContext';
-import { usePlatformDesign } from '@/context/PlatformDesignContext';
 
 interface NavItem {
   label: string;
@@ -55,7 +53,6 @@ const navItems: NavItem[] = [
   { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
   { label: 'AI Trainer', href: '/ai-trainer', icon: <Bot size={20} />, ownerOnly: true },
   { label: 'Popup Studio', href: '/broadcast', icon: <Megaphone size={20} />, ownerOnly: true },
-  { label: 'Design Studio', href: '/design', icon: <Paintbrush size={20} />, ownerOnly: true },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
 ];
 
@@ -70,7 +67,6 @@ export default function Sidebar() {
   const supabase = createClient();
   const { isGirly, theme } = useTheme();
   const { isStudyLockdownActive, currentUser: user, isOwner } = useNavigation();
-  const { design } = usePlatformDesign();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -144,12 +140,19 @@ export default function Sidebar() {
           >
             <EvolveLogoMark size={32} />
             <span
-              className="text-lg font-extrabold tracking-wider bg-clip-text text-transparent transition-all"
-              style={{
-                backgroundImage: `linear-gradient(to right, ${design.brand_gradient_from}, ${design.brand_gradient_via}, ${design.brand_gradient_to})`,
-              }}
+              className={`text-lg font-extrabold tracking-wider bg-clip-text text-transparent bg-gradient-to-r transition-all ${
+                theme === 'forest-gravity'
+                  ? 'from-emerald-400 via-teal-300 to-lime-400'
+                  : theme === 'violet-dream'
+                  ? 'from-purple-400 via-fuchsia-300 to-pink-400'
+                  : theme === 'rose-aura'
+                  ? 'from-rose-400 via-pink-300 to-amber-200'
+                  : theme === 'ios-glass'
+                  ? 'from-sky-400 via-blue-400 to-indigo-300'
+                  : 'from-blue-400 via-cyan-300 to-indigo-400'
+              }`}
             >
-              {design.brand_name || 'Evolve'}
+              Evolve
             </span>
           </Link>
         )}
@@ -333,12 +336,13 @@ export default function Sidebar() {
           <Link href="/" className="flex items-center gap-2">
             <EvolveLogoMark size={28} />
             <span
-              className="font-extrabold text-sm tracking-wide bg-clip-text text-transparent transition-all"
-              style={{
-                backgroundImage: `linear-gradient(to right, ${design.brand_gradient_from}, ${design.brand_gradient_via}, ${design.brand_gradient_to})`,
-              }}
+              className={`font-extrabold text-sm tracking-wide bg-clip-text text-transparent bg-gradient-to-r transition-all ${
+                isGirly
+                  ? 'from-pink-400 via-rose-300 to-purple-400'
+                  : 'from-violet-400 via-pink-300 to-cyan-400'
+              }`}
             >
-              {design.brand_name || 'Evolve'}
+              Evolve
             </span>
           </Link>
         </div>

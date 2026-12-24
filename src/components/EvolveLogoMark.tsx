@@ -2,8 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
-import { resolveSeasonalOverride } from '@/lib/platform-design';
-import { usePlatformDesign } from '@/context/PlatformDesignContext';
+import { isWinterHolidaySeason } from '@/lib/seasonal-event';
 
 interface EvolveLogoMarkProps {
   size?: 28 | 32 | 64;
@@ -11,16 +10,15 @@ interface EvolveLogoMarkProps {
 }
 
 /**
- * Renders the platform brand logo badge with owner-configurable custom logo/branding
- * and seasonal Santa hat override (`auto`, `on`, or `off`).
+ * Renders the Evolve rounded logo badge with a playful seasonal red Santa hat
+ * tilted on the top corner during the holiday season (silently reverting after Jan 15).
  */
 export default function EvolveLogoMark({ size = 32, className = '' }: EvolveLogoMarkProps) {
-  const { design } = usePlatformDesign();
   const [showHat, setShowHat] = useState(false);
 
   useEffect(() => {
-    setShowHat(resolveSeasonalOverride(design.santa_hat_mode, new Date()));
-  }, [design.santa_hat_mode]);
+    setShowHat(isWinterHolidaySeason(new Date()));
+  }, []);
 
   const boxSizeClass =
     size === 64
@@ -44,22 +42,14 @@ export default function EvolveLogoMark({ size = 32, className = '' }: EvolveLogo
       className={`relative flex items-center justify-center border border-purple-500/30 bg-[#0f172a] shrink-0 ${boxSizeClass} ${className}`}
     >
       <div className={`w-full h-full overflow-hidden ${innerRadius}`}>
-        {!design.logo_url || design.logo_url === '/logo-sm.webp' ? (
-          <Image
-            src="/logo-sm.webp"
-            alt={design.brand_name || 'Evolve'}
-            width={size}
-            height={size}
-            priority
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <img
-            src={design.logo_url}
-            alt={design.brand_name || 'Evolve'}
-            className="w-full h-full object-cover"
-          />
-        )}
+        <Image
+          src="/logo-sm.webp"
+          alt="Evolve"
+          width={size}
+          height={size}
+          priority
+          className="w-full h-full object-cover"
+        />
       </div>
 
       {showHat && (

@@ -8,8 +8,6 @@ import SeasonalSnowOverlay from '@/components/SeasonalSnowOverlay';
 import MainLayoutShell from '@/components/MainLayoutShell';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { NavigationProvider } from '@/context/NavigationContext';
-import { PlatformDesignProvider } from '@/context/PlatformDesignContext';
-import { loadPlatformDesignConfig } from '@/lib/platform-design';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -53,13 +51,12 @@ export const viewport: Viewport = {
  * a nonced inline bootstrap script, and wraps every route in global providers
  * (PWA installer, theme, splash screen, shared navigation/notifications, and study guard).
  */
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const nonce = headers().get('x-nonce') || undefined;
-  const initialDesign = await loadPlatformDesignConfig();
 
   return (
     <html lang="en" className={`${inter.variable} dark`} suppressHydrationWarning>
@@ -81,15 +78,13 @@ export default async function RootLayout({
       </head>
       <body className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#0f172a] font-sans text-slate-200 antialiased">
         <PwaRegister />
-        <PlatformDesignProvider initialDesign={initialDesign}>
-          <ThemeProvider>
-            <AppSplashLoader />
-            <SeasonalSnowOverlay />
-            <NavigationProvider>
-              <MainLayoutShell>{children}</MainLayoutShell>
-            </NavigationProvider>
-          </ThemeProvider>
-        </PlatformDesignProvider>
+        <ThemeProvider>
+          <AppSplashLoader />
+          <SeasonalSnowOverlay />
+          <NavigationProvider>
+            <MainLayoutShell>{children}</MainLayoutShell>
+          </NavigationProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -24,7 +24,6 @@ import {
 import { createClient } from '@/lib/supabase';
 import { validatePlainTextField } from '@/lib/input-validation';
 import { sanitizeRedirectPath } from '@/lib/url-safety';
-import { usePlatformDesign } from '@/context/PlatformDesignContext';
 
 // ---------------------------------------------------------------------------
 // Types & Playful Copy
@@ -113,7 +112,6 @@ function getPasswordHumor(password: string): {
 export default function LoginPage() {
   const router = useRouter();
   const supabase = createClient();
-  const { design } = usePlatformDesign();
 
   const [mode, setMode] = useState<AuthMode>('signin');
   const [fullName, setFullName] = useState('');
@@ -137,10 +135,6 @@ export default function LoginPage() {
   const turnstileWidgetIdRef = useRef<string | null>(null);
 
   const activeQuip = WITTY_QUIPS[quipIndex % WITTY_QUIPS.length];
-  const heroBadge = design.login_badge || activeQuip.badge;
-  const heroHeadline = design.login_headline || activeQuip.headline;
-  const heroSubline = design.login_subline || activeQuip.subline;
-  const brandName = design.brand_name || 'Evolve';
   const passwordMeter = useMemo(() => getPasswordHumor(password), [password]);
   const isFemaleVibe = gender === 'female';
 
@@ -633,7 +627,7 @@ export default function LoginPage() {
                 isFemaleVibe ? 'bg-pink-400' : 'bg-cyan-400'
               }`}
             />
-            <span>{heroBadge}</span>
+            <span>{activeQuip.badge}</span>
             <span className="text-slate-500">•</span>
             <button
               type="button"
@@ -648,10 +642,10 @@ export default function LoginPage() {
 
           <div className="space-y-4">
             <h2 className="text-4xl font-black leading-[1.1] tracking-tight text-white xl:text-5xl">
-              {heroHeadline}
+              {activeQuip.headline}
             </h2>
             <p className="max-w-lg text-base leading-relaxed text-slate-300/90">
-              {heroSubline}
+              {activeQuip.subline}
             </p>
           </div>
 
@@ -710,7 +704,7 @@ export default function LoginPage() {
           {/* Mobile Playful Vibe Bar */}
           <div className="mb-4 flex w-full min-w-0 items-center justify-between gap-2 rounded-full border border-slate-800 bg-slate-900/85 px-3 py-1.5 lg:hidden">
             <span className="min-w-0 flex-1 truncate text-[11px] font-bold tracking-wide text-slate-200">
-              {heroBadge} • {heroHeadline}
+              {activeQuip.badge} • {activeQuip.headline}
             </span>
             <button
               type="button"
@@ -737,14 +731,14 @@ export default function LoginPage() {
               <EvolveLogoMark size={64} className="mx-auto mb-3 animate-evolve-float" />
               <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-800/80 px-3 py-0.5 text-[11px] font-bold uppercase tracking-widest text-slate-300">
                 <Sparkles size={11} className="text-amber-300" aria-hidden="true" />
-                <span>{design.brand_tagline || 'Personal Life OS'}</span>
+                <span>Personal Life OS</span>
               </div>
               <h1 className="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
                 {mode === 'signup' ? (
                   <>
                     Join{' '}
                     <span className={`bg-gradient-to-r bg-clip-text text-transparent ${accentGradient}`}>
-                      {brandName}
+                      Evolve
                     </span>{' '}
                     in 3s
                   </>
@@ -754,7 +748,7 @@ export default function LoginPage() {
                   <>
                     Welcome back to{' '}
                     <span className={`bg-gradient-to-r bg-clip-text text-transparent ${accentGradient}`}>
-                      {brandName}
+                      Evolve
                     </span>
                   </>
                 )}

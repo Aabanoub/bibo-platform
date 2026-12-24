@@ -1115,22 +1115,3 @@ html.theme-glass nav.fixed.bottom-0 {
   animation-iteration-count: infinite;
   will-change: transform;
 }
-
-/* ── Owner Platform Design Studio Live Custom Overrides ── */
-html.custom-design-active body,
-html.custom-design-active .bg-\[\#0f172a\] {
-  background-color: var(--evolve-custom-bg, #080e1c) !important;
-  color: var(--evolve-custom-text, #eaf2ff) !important;
-}
-
-html.custom-design-active .card,
-html.custom-design-active .bg-slate-900,
-html.custom-design-active .bg-slate-800 {
-  background-color: var(--evolve-custom-surface, #14213a) !important;
-  border-radius: var(--evolve-custom-radius, 16px);
-}
-
-html.custom-design-active .btn-primary {
-  background: var(--evolve-custom-accent, #3b82f6) !important;
-  border-radius: var(--evolve-custom-radius, 16px);
-}
