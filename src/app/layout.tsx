@@ -2,12 +2,10 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { Inter } from 'next/font/google';
 import './globals.css';
-import Sidebar from '@/components/Sidebar';
-import MobileBottomNav from '@/components/MobileBottomNav';
 import PwaRegister from '@/components/PwaRegister';
 import AppSplashLoader from '@/components/AppSplashLoader';
 import SeasonalSnowOverlay from '@/components/SeasonalSnowOverlay';
-import GlobalActiveStudyGuard from '@/components/GlobalActiveStudyGuard';
+import MainLayoutShell from '@/components/MainLayoutShell';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { NavigationProvider } from '@/context/NavigationContext';
 
@@ -78,22 +76,13 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen bg-[#0f172a] font-sans text-slate-200 antialiased">
+      <body className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#0f172a] font-sans text-slate-200 antialiased">
         <PwaRegister />
         <ThemeProvider>
           <AppSplashLoader />
           <SeasonalSnowOverlay />
           <NavigationProvider>
-            <GlobalActiveStudyGuard />
-            <div className="flex h-[100dvh] overflow-hidden flex-col lg:flex-row">
-              <Sidebar />
-              <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-24 lg:pb-6 relative z-0">
-                <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
-                  {children}
-                </div>
-              </main>
-            </div>
-            <MobileBottomNav />
+            <MainLayoutShell>{children}</MainLayoutShell>
           </NavigationProvider>
         </ThemeProvider>
       </body>

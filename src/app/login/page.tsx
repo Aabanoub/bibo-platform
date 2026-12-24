@@ -438,7 +438,7 @@ export default function LoginPage() {
   const displayNamePreview = fullName.trim() || 'Superhuman';
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-x-hidden bg-[#070b14] px-4 py-8 sm:px-6 lg:px-10">
+    <div className="relative flex min-h-[100dvh] w-full max-w-full items-center justify-center overflow-x-hidden bg-[#070b14] px-3 py-6 sm:px-6 sm:py-8 lg:px-10">
       {/* Bold Cyber-Studio Ambient Backdrop */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
         <div
@@ -660,14 +660,14 @@ export default function LoginPage() {
                     setMode('signin');
                     setMessage(null);
                   }}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-all ${
+                  className={`flex min-h-[44px] min-w-0 items-center justify-center gap-1 rounded-xl px-2 text-xs font-bold transition-all sm:gap-1.5 sm:text-sm ${
                     mode === 'signin'
                       ? `bg-gradient-to-r ${accentGradient} text-white shadow-lg`
                       : 'text-slate-400 hover:bg-slate-900 hover:text-white'
                   }`}
                 >
-                  <LogIn size={15} aria-hidden="true" />
-                  <span>Sign In</span>
+                  <LogIn size={15} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">Sign In</span>
                 </button>
                 <button
                   type="button"
@@ -677,14 +677,14 @@ export default function LoginPage() {
                     setMode('signup');
                     setMessage(null);
                   }}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-all ${
+                  className={`flex min-h-[44px] min-w-0 items-center justify-center gap-1 rounded-xl px-2 text-xs font-bold transition-all sm:gap-1.5 sm:text-sm ${
                     mode === 'signup'
                       ? `bg-gradient-to-r ${accentGradient} text-white shadow-lg`
                       : 'text-slate-400 hover:bg-slate-900 hover:text-white'
                   }`}
                 >
-                  <UserPlus size={15} aria-hidden="true" />
-                  <span>Create Account</span>
+                  <UserPlus size={15} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">Create Account</span>
                 </button>
               </div>
             )}
