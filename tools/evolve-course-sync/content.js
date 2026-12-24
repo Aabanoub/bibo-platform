@@ -1,19 +1,29 @@
 /**
- * Evolve Course Sync Content Script
- * Extracts lecture titles, video durations, and URLs cleanly from the visible DOM
- * of logged-in course pages (bassthalk.com, mr-mohamed-saeed.com, and similar LMS sites).
+ * Evolve Course Sync Content Script (v1.1)
+ * Multi-layer extractor for Bassthalk, Mr. Mohamed Saeed, and Egyptian/modern LMS sites:
+ *  1. __NEXT_DATA__ / Inertia [data-page] / embedded JSON lesson arrays (often holds exact durations!)
+ *  2. Visible DOM lesson cards & rows containing timestamps (MM:SS, HH:MM:SS, Arabic/English units)
+ *  3. Active lesson <video> / player heading on single-video watch pages
+ *  4. Curriculum links / Arabic & English lesson headings even when duration is hidden (est. 30m)
  */
 
 (() => {
   const ARABIC_DIGITS = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9' };
 
-  /** Replaces Eastern Arabic digits with ASCII digits so time regexes match universally. */
+  /** Converts Eastern Arabic digits to ASCII digits. */
   function toAsciiDigits(text) {
     return String(text || '').replace(/[٠-٩]/g, (c) => ARABIC_DIGITS[c] || c);
   }
 
-  /** Converts a matched duration string (`42:15`, `1:10:00`, `45 دقيقة`, `45 min`) into minutes. */
-  function parseDurationMinutes(raw) {
+  /** Parses duration text or raw numeric seconds/minutes into clamped whole minutes. */
+  function parseDurationMinutes(raw, fallback = null) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      // Heuristic: values >= 120 in JSON fields named duration are very commonly seconds
+      const mins = raw > 300 ? Math.ceil(raw / 60) : Math.round(raw);
+      return Math.min(600, Math.max(5, mins));
+    }
+    if (!raw || typeof raw !== 'string') return fallback;
+
     const t = toAsciiDigits(raw).trim().toLowerCase();
     const clock = t.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b/);
     if (clock) {
@@ -27,12 +37,24 @@
       const s = Number(clock[2]);
       return Math.min(600, Math.max(5, m + (s >= 30 ? 1 : 0)));
     }
-    const minMatch = t.match(/(\d+)\s*(?:min|mins|minute|minutes|m|دقيقة|دقائق)/i);
-    if (minMatch) return Math.min(600, Math.max(5, Number(minMatch[1])));
-    return null;
+
+    let total = 0;
+    let matched = false;
+    const hr = t.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات|س)\b/i);
+    if (hr) {
+      total += Math.round(Number(hr[1]) * 60);
+      matched = true;
+    }
+    const min = t.match(/(\d+)\s*(?:min|mins|minute|minutes|m|دقيقة|دقائق|د)\b/i);
+    if (min) {
+      total += Number(min[1]);
+      matched = true;
+    }
+    if (matched && total > 0) return Math.min(600, Math.max(5, total));
+    return fallback;
   }
 
-  /** Infers a friendly platform name from the active hostname. */
+  /** Infers friendly platform label from hostname. */
   function detectPlatform() {
     const h = window.location.hostname.toLowerCase();
     if (h.includes('bassthalk')) return 'Bassthalk';
@@ -40,7 +62,7 @@
     return h.replace(/^www\./, '');
   }
 
-  /** Resolves the course/subject heading visible on the current page. */
+  /** Resolves visible course title on the current page. */
   function detectCourseName(platform) {
     const h1 = document.querySelector('h1, [class*="course-title"], [class*="courseTitle"], h2');
     const h1Text = h1 ? h1.textContent.trim().replace(/\s+/g, ' ') : '';
@@ -51,67 +73,161 @@
     return docTitle ? `${platform} — ${docTitle}` : platform;
   }
 
-  /** Scans rendered lesson cards, curriculum rows, and links with video durations. */
+  /** Layer 1: Walks Next.js __NEXT_DATA__ or Inertia [data-page] JSON for lesson arrays. */
+  function extractFromEmbeddedJson() {
+    const found = [];
+    const seen = new Set();
+
+    const walk = (node, depth = 0) => {
+      if (!node || depth > 8 || typeof node !== 'object') return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item, depth + 1);
+        return;
+      }
+
+      const rawTitle = node.title || node.name || node.lesson_name || node.lecture_name || node.video_title;
+      const rawUrl = node.url || node.video_url || node.slug || node.link;
+      const rawDur =
+        node.duration_minutes ??
+        node.durationMinutes ??
+        node.duration ??
+        node.length ??
+        node.video_duration ??
+        node.time;
+
+      if (typeof rawTitle === 'string' && rawTitle.trim().length >= 3 && rawDur !== undefined && rawDur !== null) {
+        const title = rawTitle.trim().replace(/\s+/g, ' ').slice(0, 160);
+        const mins = parseDurationMinutes(rawDur, null);
+        if (mins && !seen.has(title.toLowerCase())) {
+          seen.add(title.toLowerCase());
+          found.push({
+            title,
+            durationMinutes: mins,
+            url: typeof rawUrl === 'string' && rawUrl.startsWith('http') ? rawUrl : window.location.href,
+          });
+        }
+      }
+
+      for (const val of Object.values(node)) {
+        if (val && typeof val === 'object') walk(val, depth + 1);
+      }
+    };
+
+    try {
+      const nextDataEl = document.getElementById('__NEXT_DATA__');
+      if (nextDataEl?.textContent) {
+        walk(JSON.parse(nextDataEl.textContent));
+      }
+      const inertiaEl = document.querySelector('[data-page]');
+      const dataPageAttr = inertiaEl?.getAttribute('data-page');
+      if (dataPageAttr) {
+        walk(JSON.parse(dataPageAttr));
+      }
+    } catch {
+      // Ignore malformed embedded page JSON
+    }
+
+    return found;
+  }
+
+  /** Layer 2–4: Extracts visible curriculum cards, timestamps, active video, or lesson links. */
   function extractLessonsFromDom() {
     const platform = detectPlatform();
     const courseName = detectCourseName(platform);
-    const seen = new Set();
-    const lessons = [];
 
-    const DURATION_RE = /(?:[0-9٠-٩]{1,2}:[0-9٠-٩]{2}(?::[0-9٠-٩]{2})?|\b[0-9٠-٩]+\s*(?:min|mins|minute|minutes|دقيقة|دقائق)\b)/i;
+    // Layer 1: Embedded structured curriculum JSON (Next.js / Inertia / Laravel props)
+    const jsonLessons = extractFromEmbeddedJson();
+    if (jsonLessons.length > 0) {
+      return { platform, courseName, pageUrl: window.location.href, lessons: jsonLessons };
+    }
+
+    const seen = new Set();
+    const lessonsWithDurations = [];
+    const lessonsFallback = [];
+
+    const DURATION_RE = /(?:[0-9٠-٩]{1,2}:[0-9٠-٩]{2}(?::[0-9٠-٩]{2})?|\b[0-9٠-٩]+\s*(?:min|mins|minute|minutes|ساعة|ساعات|دقيقة|دقائق|د)\b)/i;
+    const LESSON_CUE_RE = /(?:lesson|lecture|video|episode|part|unit|chapter|session|revision|homework|h\.w|محاضرة|حصة|الحصة|درس|الدرس|فيديو|شرح|مراجعة|واجب|حل|الجزء|الباب|الفصل|الوحدة)/i;
+    const IGNORE_RE = /^(?:login|sign in|sign up|register|logout|home|contact|about|privacy|terms|0:00|الرئيسية|تسجيل الدخول|انشاء حساب|تواصل معنا)$/i;
+
     const candidates = document.querySelectorAll(
-      'a, li, button, [class*="lesson"], [class*="lecture"], [class*="video"], [class*="episode"], [class*="item"], [class*="card"]'
+      'a, li, button, tr, [role="button"], [class*="lesson"], [class*="lecture"], [class*="video"], [class*="episode"], [class*="curriculum"], [class*="chapter"], [class*="content"], [class*="item"], [class*="card"]'
     );
 
     for (const el of candidates) {
       const rawText = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!rawText || rawText.length < 6 || rawText.length > 260) continue;
+      if (!rawText || rawText.length < 4 || rawText.length > 260) continue;
 
+      const linkEl = el.tagName === 'A' ? el : el.querySelector('a[href]');
+      const href = linkEl?.getAttribute('href') || '';
+      const fullUrl = linkEl?.href || window.location.href;
+      const attrDur = el.getAttribute('data-duration') || el.querySelector('[data-duration]')?.getAttribute('data-duration');
       const durMatch = rawText.match(DURATION_RE);
-      if (!durMatch) continue;
+      const mins = durMatch
+        ? parseDurationMinutes(durMatch[0], null)
+        : attrDur
+        ? parseDurationMinutes(attrDur, null)
+        : null;
 
-      const mins = parseDurationMinutes(durMatch[0]);
-      if (!mins) continue;
-
-      // Clean title by stripping the matched duration token and currency/junk markers
-      const cleanedTitle = rawText
-        .replace(durMatch[0], '')
+      let cleanedTitle = durMatch ? rawText.replace(durMatch[0], '') : rawText;
+      cleanedTitle = cleanedTitle
         .replace(/\s*[•|–—-]\s*$/g, '')
         .replace(/\s+/g, ' ')
         .trim();
 
-      if (!cleanedTitle || cleanedTitle.length < 3 || cleanedTitle.length > 160) continue;
-      if (/^(?:login|sign in|logout|home|register|0:00)$/i.test(cleanedTitle)) continue;
+      if (!cleanedTitle || cleanedTitle.length < 4 || cleanedTitle.length > 160) continue;
+      if (IGNORE_RE.test(cleanedTitle)) continue;
+
+      // Skip navigation bar links cleanly
+      if (el.closest('nav, header, footer')) continue;
 
       const key = cleanedTitle.toLowerCase();
       if (seen.has(key)) continue;
-      seen.add(key);
 
-      const linkEl = el.tagName === 'A' ? el : el.querySelector('a[href]');
-      const href = linkEl?.href || window.location.href;
+      if (mins) {
+        seen.add(key);
+        lessonsWithDurations.push({ title: cleanedTitle, durationMinutes: mins, url: fullUrl });
+        continue;
+      }
 
-      lessons.push({
-        title: cleanedTitle,
-        durationMinutes: mins,
-        url: href,
-      });
-    }
-
-    // Fallback: if currently watching a <video> player directly, capture it
-    if (lessons.length === 0) {
-      const video = document.querySelector('video');
-      if (video && Number.isFinite(video.duration) && video.duration > 60) {
-        const mins = Math.min(600, Math.max(5, Math.ceil(video.duration / 60)));
-        const title = (document.querySelector('h1, h2')?.textContent || document.title || 'Lesson Video').trim();
-        lessons.push({
-          title: title.slice(0, 160),
-          durationMinutes: mins,
-          url: window.location.href,
-        });
+      // Layer 4: Lesson links/cards without printed durations
+      const looksLikeLessonUrl = /\/(lesson|lecture|video|watch|episode|player|session|content|study)\b/i.test(href);
+      if (LESSON_CUE_RE.test(cleanedTitle) || looksLikeLessonUrl) {
+        // Avoid grabbing huge container parent text that repeats child titles
+        if (el.querySelectorAll('a, li').length > 2) continue;
+        seen.add(key);
+        lessonsFallback.push({ title: cleanedTitle, durationMinutes: 30, url: fullUrl });
       }
     }
 
-    return { platform, courseName, pageUrl: window.location.href, lessons };
+    if (lessonsWithDurations.length > 0) {
+      return { platform, courseName, pageUrl: window.location.href, lessons: lessonsWithDurations };
+    }
+
+    // Layer 3: Active <video> / embedded player on the current lesson watch page
+    const video = document.querySelector('video');
+    const iframe = document.querySelector('iframe[src*="youtube"], iframe[src*="bunny"], iframe[src*="vimeo"], iframe[src*="vdo"]');
+    if (video || iframe) {
+      const mins =
+        video && Number.isFinite(video.duration) && video.duration > 60
+          ? Math.min(600, Math.max(5, Math.ceil(video.duration / 60)))
+          : 30;
+      const heading = (document.querySelector('h1, h2, [class*="lesson-title"], [class*="title"]')?.textContent || document.title || 'Lesson Video')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return {
+        platform,
+        courseName,
+        pageUrl: window.location.href,
+        lessons: [{ title: heading.slice(0, 160), durationMinutes: mins, url: window.location.href }],
+      };
+    }
+
+    return {
+      platform,
+      courseName,
+      pageUrl: window.location.href,
+      lessons: lessonsFallback.slice(0, 60),
+    };
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

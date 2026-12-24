@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (!scan || !Array.isArray(scan.lessons) || scan.lessons.length === 0) {
         throw new Error(
-          'No video lessons with durations detected on this page. Open a course/curriculum page with lesson durations visible!'
+          'No video lessons found on this tab yet. Make sure your course chapters/accordion are expanded or open an inside-course lesson page!'
         );
       }
 
