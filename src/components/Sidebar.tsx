@@ -24,6 +24,7 @@ import {
   Lock,
   Wifi,
   Send,
+  Bot,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import NotificationBell from '@/components/NotificationBell';
@@ -37,6 +38,7 @@ interface NavItem {
   href: string;
   icon: React.ReactNode;
   desktopOnly?: boolean;
+  ownerOnly?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -53,6 +55,7 @@ const navItems: NavItem[] = [
   { label: 'Weekly Review', href: '/review', icon: <Award size={20} /> },
   { label: 'New Year 2027', href: '/new-year', icon: <Sparkles size={20} /> },
   { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
+  { label: 'AI Trainer', href: '/ai-trainer', icon: <Bot size={20} />, ownerOnly: true },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
 ];
 
@@ -66,7 +69,7 @@ export default function Sidebar() {
   const router = useRouter();
   const supabase = createClient();
   const { isGirly, theme } = useTheme();
-  const { isStudyLockdownActive, currentUser: user } = useNavigation();
+  const { isStudyLockdownActive, currentUser: user, isOwner } = useNavigation();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -230,7 +233,11 @@ export default function Sidebar() {
         }`}
       >
         {navItems
-          .filter((item) => !item.desktopOnly || isDesktopDevice)
+          .filter(
+            (item) =>
+              (!item.desktopOnly || isDesktopDevice) &&
+              (!item.ownerOnly || isOwner)
+          )
           .map((item) => {
           const isActive = pathname === item.href;
           return (

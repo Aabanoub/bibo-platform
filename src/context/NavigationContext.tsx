@@ -68,6 +68,7 @@ interface NavigationContextType {
   isStudyLockdownActive: boolean;
   setStudyLockdownActive: (active: boolean) => void;
   authReady: boolean;
+  isOwner: boolean;
   currentUser: AuthUserSummary | null;
   notifications: Notification[];
   unreadCount: number;
@@ -86,6 +87,7 @@ const NavigationContext = createContext<NavigationContextType>({
   isStudyLockdownActive: false,
   setStudyLockdownActive: () => {},
   authReady: false,
+  isOwner: false,
   currentUser: null,
   notifications: [],
   unreadCount: 0,
@@ -116,6 +118,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   const [slots, setSlots] = useState<[string, string, string, string]>(DEFAULT_NAV_SLOTS);
   const [isStudyLockdownActive, setStudyLockdownActive] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AuthUserSummary | null>(null);
+  const [isOwner, setIsOwner] = useState<boolean>(false);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -279,11 +282,18 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
         setCurrentUser(toUserSummary(user));
 
-        // Fetch profile nav_slots and initial notifications in parallel using the same user
-        const [profileRes] = await Promise.all([
+        // Fetch profile nav_slots, owner role, and initial notifications in parallel using the same user
+        const [profileRes, roleRes] = await Promise.all([
           supabase.from('profiles').select('nav_slots').eq('id', user.id).maybeSingle(),
+          fetch('/api/auth/role', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : { isOwner: false }))
+            .catch(() => ({ isOwner: false })),
           loadNotificationsForUser(user.id),
         ]);
+
+        if (active) {
+          setIsOwner(Boolean(roleRes?.isOwner));
+        }
 
         const profile = profileRes?.data;
         if (
@@ -321,8 +331,15 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       if (!active) return;
       if (session?.user) {
         setCurrentUser(toUserSummary(session.user));
+        fetch('/api/auth/role', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : { isOwner: false }))
+          .then((d) => {
+            if (active) setIsOwner(Boolean(d?.isOwner));
+          })
+          .catch(() => {});
       } else {
         setCurrentUser(null);
+        setIsOwner(false);
         setNotifications([]);
         setUnreadCount(0);
         if (channel) {
@@ -462,6 +479,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         isStudyLockdownActive,
         setStudyLockdownActive,
         authReady,
+        isOwner,
         currentUser,
         notifications,
         unreadCount,

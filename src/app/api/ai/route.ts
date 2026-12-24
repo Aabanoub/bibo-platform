@@ -14,6 +14,7 @@ import {
 } from '@/lib/agent-tools';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { getActiveAiTrainingPrompt } from '@/lib/ai-training';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -304,9 +305,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const basePrompt = resolvePersonaPrompt(persona, resolvedName);
+    const [basePrompt, trainingPlaybook] = await Promise.all([
+      Promise.resolve(resolvePersonaPrompt(persona, resolvedName)),
+      getActiveAiTrainingPrompt(),
+    ]);
     const directives = AGENT_DIRECTIVES.replace('{USER}', resolvedName);
-    const fullSystemPrompt = `${basePrompt}\n\n${directives}\n\n${liveContextPrompt}`.trim();
+    const fullSystemPrompt = [basePrompt, trainingPlaybook, directives, liveContextPrompt]
+      .filter(Boolean)
+      .join('\n\n')
+      .trim();
 
     const cleanTurns: ChatTurnMessage[] = messages.map((m) => ({
       role: m.role === 'assistant' ? 'assistant' : 'user',
