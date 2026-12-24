@@ -87,9 +87,7 @@ import {
 import { useNavigation } from '@/context/NavigationContext';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
 import {
-  requestNotificationPermission,
-  sendLocalNotification,
-  createInAppNotification,
+  sendTelegramNotification,
   scheduleBackgroundNotification,
 } from '@/lib/notifications';
 
@@ -331,43 +329,8 @@ export default function TasksClient({
   };
 
   // -------------------------------------------------------------------------
-  // Browser Notification Permissions
+  // Telegram Reminder Helper State
   // -------------------------------------------------------------------------
-  const [notifPermission, setNotifPermission] = useState<string>('default');
-  const [requestingPerm, setRequestingPerm] = useState(false);
-
-
-  /**
-   * Reads the browser's current `Notification.permission` status into state.
-   */
-  const checkNotificationStatus = useCallback(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setNotifPermission(Notification.permission);
-    }
-  }, []);
-
-  useEffect(() => {
-    checkNotificationStatus();
-  }, [checkNotificationStatus]);
-
-  /**
-   * Requests browser notification permission from the user and updates
-   * `notifPermission` with the resulting permission state.
-   *
-   * @returns `true` if permission is granted, otherwise `false`.
-   */
-  const requestPermission = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return false;
-    setRequestingPerm(true);
-    try {
-      await requestNotificationPermission();
-      const status = Notification.permission;
-      setNotifPermission(status);
-      return status === 'granted';
-    } finally {
-      setRequestingPerm(false);
-    }
-  };
 
   // ---------------------------------------------------------------------------
   // Data Fetching: Tasks & Folders (SWR Cache + Parallel Supabase Queries)
@@ -1031,44 +994,19 @@ export default function TasksClient({
         const remTime = new Date(t.reminder_at).getTime();
 
         if (now >= remTime) {
-          // 1. Native desktop browser push
-          try {
-            await sendLocalNotification(
-              `⏰ Task Reminder: ${t.title}`,
-              `Time to finish your task: "${t.title}"! Priority: ${t.priority.toUpperCase()}`
-            );
-          } catch (err) {
-            console.warn('Local push failed:', err);
-          }
-
-          // 2. In-app notification & webpush
+          // Dispatch due reminder directly to the user's Telegram chat
           const {
             data: { user },
           } = await supabase.auth.getUser();
 
           if (user) {
-            try {
-              const eventId = `task_reminder_${t.id}_${t.reminder_at}`;
-              await createInAppNotification(
-                user.id,
-                `⏰ Task Reminder: ${t.title}`,
-                `Time to finish your task: "${t.title}". Scheduled finish reminder reached.`,
-                'reminder',
-                '/tasks',
-                eventId
-              );
-
-              fetch('/api/notifications', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  userId: user.id,
-                  title: `⏰ Task Reminder: ${t.title}`,
-                  message: `Time to finish: "${t.title}".`,
-                  actionUrl: '/tasks',
-                }),
-              }).catch(() => { });
-            } catch { }
+            sendTelegramNotification({
+              userId: user.id,
+              title: `Task Reminder: ${t.title}`,
+              message: `Time to finish your task: "${t.title}" (Priority: ${t.priority.toUpperCase()}).`,
+              category: 'task',
+              actionUrl: '/tasks',
+            }).catch(() => {});
           }
 
           // 3. Mark reminder_sent in Supabase
@@ -1531,22 +1469,15 @@ export default function TasksClient({
 
       try {
         const folderName = targetFolderId ? foldersMap.get(targetFolderId)?.name : null;
-        void supabase
-          .from('notifications')
-          .insert({
-            user_id: uid,
-            title: folderName ? `Lesson added to "${folderName}"` : 'Task Created',
-            message: reminderDateISO
-              ? `Task "${newTask.title}" added with reminder.`
-              : `Task "${newTask.title}" added to your list.`,
-            type: 'task',
-            is_read: false,
-            action_url: '/tasks',
-          })
-          .then(
-            () => {},
-            () => {}
-          );
+        sendTelegramNotification({
+          userId: uid,
+          title: folderName ? `Lesson added to "${folderName}"` : 'Task Created',
+          message: reminderDateISO
+            ? `Task "${newTask.title}" added with Telegram reminder.`
+            : `Task "${newTask.title}" added to your list.`,
+          category: 'task',
+          actionUrl: '/tasks',
+        }).catch(() => {});
       } catch { }
 
       quickInputRef.current?.focus();
@@ -1617,10 +1548,6 @@ export default function TasksClient({
 
     const offset = target.getTimezoneOffset() * 60000;
     setQuickReminderAt(new Date(target.getTime() - offset).toISOString().slice(0, 16));
-
-    if (notifPermission !== 'granted') {
-      await requestPermission();
-    }
   };
 
   /**
@@ -2119,25 +2046,6 @@ export default function TasksClient({
           </div>
         )}
       </div>
-
-      {/* ── BROWSER NOTIFICATIONS PERMISSION BANNER (IF BLOCKED) ── */}
-      {notifPermission === 'denied' && (
-        <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
-            <span>
-              Browser notifications are blocked. To receive push reminders when tasks are due, enable
-              notifications in your browser settings.
-            </span>
-          </div>
-          <button
-            onClick={checkNotificationStatus}
-            className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs shrink-0 font-medium transition-colors"
-          >
-            Re-check
-          </button>
-        </div>
-      )}
 
       {/* ── EXAM SURVIVAL STRIP (AUTO-ACTIVE WHEN EXAM <= 5 DAYS AWAY) ── */}
       {examSurvival.isActive && examSurvival.primaryExam && (
@@ -3629,7 +3537,7 @@ export default function TasksClient({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1 flex items-center justify-between">
-                    <span>Notification Reminder</span>
+                    <span>Telegram Reminder</span>
                     {taskModalReminderAt && (
                       <button
                         type="button"
@@ -3643,12 +3551,7 @@ export default function TasksClient({
                   <input
                     type="datetime-local"
                     value={taskModalReminderAt}
-                    onChange={(e) => {
-                      setTaskModalReminderAt(e.target.value);
-                      if (e.target.value && notifPermission !== 'granted') {
-                        requestPermission();
-                      }
-                    }}
+                    onChange={(e) => setTaskModalReminderAt(e.target.value)}
                     className="w-full bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>

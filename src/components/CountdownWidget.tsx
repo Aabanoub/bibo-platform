@@ -22,8 +22,7 @@ import {
 } from 'lucide-react';
 import CountdownModal, { REMINDER_OPTIONS } from '@/components/CountdownModal';
 import {
-  sendLocalNotification,
-  createInAppNotification,
+  sendTelegramNotification,
   scheduleBackgroundNotification,
 } from '@/lib/notifications';
 import { createClient } from '@/lib/supabase';
@@ -365,39 +364,21 @@ export default function CountdownWidget() {
               triggered.add(intervalId);
               hasUpdates = true;
 
-              // Format notification message
+              // Format notification message & deliver directly via Telegram
               const timeLabel = opt.minutes === 0 ? 'is happening NOW' : `is in ${opt.label.replace(' before', '')}`;
-              const notifTitle = `⏰ ${ev.emoji} ${ev.title}`;
+              const notifTitle = `${ev.emoji} ${ev.title}`;
               const notifMsg = `Reminder: "${ev.title}" ${timeLabel}! Target: ${new Date(
                 ev.target_date
               ).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
 
-              // 1. Send native browser local push
-              try {
-                await sendLocalNotification(notifTitle, notifMsg);
-              } catch (err) {
-                console.warn('Local push failed:', err);
-              }
-
-              // 2. If logged in, create in-app notification row (rings bell) and trigger server push
               if (currentUser?.id) {
-                try {
-                  const eventId = `countdown_${ev.id}_${intervalId}`;
-                  await createInAppNotification(currentUser.id, notifTitle, notifMsg, 'reminder', '/', eventId);
-                  // Trigger backend webpush to other registered devices
-                  fetch('/api/notifications', {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      userId: currentUser.id,
-                      title: notifTitle,
-                      message: notifMsg,
-                      actionUrl: '/',
-                    }),
-                  }).catch(() => { });
-                } catch (e) {
-                  console.warn('In-app notification error:', e);
-                }
+                sendTelegramNotification({
+                  userId: currentUser.id,
+                  title: notifTitle,
+                  message: notifMsg,
+                  category: 'countdown',
+                  actionUrl: '/',
+                }).catch(() => {});
               }
             }
           }

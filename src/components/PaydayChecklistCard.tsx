@@ -13,6 +13,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
+import { sendTelegramNotification } from '@/lib/notifications';
 import {
   SalaryPlan,
   SalaryCycle,
@@ -186,19 +187,14 @@ export default function PaydayChecklistCard({
           if (txErr) {
             console.error('Failed to credit My Money balance transaction:', txErr);
           } else {
-            // In-app notification
-            try {
-              await supabase.from('notifications').insert({
-                user_id: user.id,
-                title: '💵 My Money Added to Balance',
-                message: `${formatCurrency(myMoneyAllocatedAmount, currency)} from ${cycle.cycle_label} has been added to your balance.`,
-                type: 'success',
-                is_read: false,
-                action_url: '/finance',
-              });
-            } catch (notifErr) {
-              console.warn('Failed to insert notification:', notifErr);
-            }
+            // Deliver salary allocation update to Telegram
+            sendTelegramNotification({
+              userId: user.id,
+              title: 'My Money Added to Balance',
+              message: `${formatCurrency(myMoneyAllocatedAmount, currency)} from ${cycle.cycle_label} has been added to your balance.`,
+              category: 'salary',
+              actionUrl: '/finance',
+            }).catch(() => {});
           }
         }
       }

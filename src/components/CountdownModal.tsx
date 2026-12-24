@@ -14,7 +14,6 @@ import {
   AlertCircle,
   Loader2,
 } from 'lucide-react';
-import { requestNotificationPermission } from '@/lib/notifications';
 import type { CountdownEvent, ReminderIntervalId } from '@/types';
 
 interface CountdownModalProps {
@@ -83,14 +82,6 @@ export default function CountdownModal({
     '1h',
     '1d',
   ]);
-  const [notifPermission, setNotifPermission] = useState<string>('default');
-
-  // Check notification permission status
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setNotifPermission(Notification.permission);
-    }
-  }, [isOpen]);
 
   // Load initial data when editing or opening
   useEffect(() => {
@@ -133,23 +124,7 @@ export default function CountdownModal({
   // Guard: do not render modal markup when closed
   if (!isOpen) return null;
 
-  /**
-   * Toggles a reminder interval on or off, prompting the browser for push
-   * notification permission if the user enables a reminder for the first time.
-   */
-  const toggleReminder = async (id: ReminderIntervalId) => {
-    // If selecting a reminder and permission is not granted, ask for permission
-    if (!selectedReminders.includes(id) && notifPermission !== 'granted') {
-      try {
-        const sub = await requestNotificationPermission();
-        if (sub || Notification.permission === 'granted') {
-          setNotifPermission('granted');
-        }
-      } catch (e) {
-        console.warn('Could not request notification permission:', e);
-      }
-    }
-
+  const toggleReminder = (id: ReminderIntervalId) => {
     setSelectedReminders((prev) =>
       prev.includes(id) ? prev.filter((r) => r !== id) : [...prev, id]
     );
@@ -388,37 +363,21 @@ export default function CountdownModal({
             </div>
           </div>
 
-          {/* Reminder Intervals Config (Push Notifications) */}
+          {/* Reminder Intervals Config (Telegram Notifications) */}
           <div className="space-y-2 rounded-xl border border-slate-700/60 bg-slate-800/40 p-4">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                 <Bell size={14} className="text-yellow-400" />
-                Push Notification Reminders
+                Telegram Reminder Intervals
               </label>
-              {notifPermission === 'granted' ? (
-                <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Push Active
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const sub = await requestNotificationPermission();
-                    if (sub || Notification.permission === 'granted') {
-                      setNotifPermission('granted');
-                    }
-                  }}
-                  className="text-[11px] text-blue-400 hover:text-blue-300 underline"
-                >
-                  Enable Browser Push
-                </button>
-              )}
+              <span className="flex items-center gap-1 text-[11px] text-cyan-300 font-medium">
+                <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                Via Telegram
+              </span>
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              Select specific intervals before the event. You will receive an instant push notification
-              and an in-app alert when each interval arrives:
+              Select specific intervals before the event. Alerts are delivered directly to your connected Telegram chat:
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">

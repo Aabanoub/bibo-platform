@@ -27,7 +27,6 @@ import {
   Megaphone,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
-import NotificationBell from '@/components/NotificationBell';
 import GlobalAiCommandModal from '@/components/GlobalAiCommandModal';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigation } from '@/context/NavigationContext';
@@ -258,15 +257,6 @@ export default function Sidebar() {
         })}
       </nav>
 
-      {/* Notification bell (above user section) */}
-      <div
-        className={`shrink-0 px-3 pb-2 pt-2 border-t border-slate-800/60 ${collapsed ? 'flex justify-center' : ''} ${
-          isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
-        }`}
-      >
-        <NotificationBell collapsed={collapsed} placement="sidebar" />
-      </div>
-
       {/* User Section */}
       <div
         className={`shrink-0 border-t border-slate-800 p-3 transition-all duration-200 ${
@@ -367,7 +357,6 @@ export default function Sidebar() {
           >
             <Sparkles size={15} aria-hidden="true" />
           </button>
-          <NotificationBell collapsed={true} placement="top" />
           <Link
             href="/settings"
             className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-slate-800/80 text-slate-400 hover:bg-slate-800 hover:text-white transition active:scale-95 border border-slate-700/70"

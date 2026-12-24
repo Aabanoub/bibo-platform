@@ -1,9 +1,8 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase';
 import { extractUserAvatarUrl } from '@/lib/avatar-utils';
-import type { Notification } from '@/types';
 import {
   StickyNote,
   CheckSquare,
@@ -70,14 +69,6 @@ interface NavigationContextType {
   authReady: boolean;
   isOwner: boolean;
   currentUser: AuthUserSummary | null;
-  notifications: Notification[];
-  unreadCount: number;
-  notificationsLoading: boolean;
-  refreshNotifications: () => Promise<void>;
-  markNotificationRead: (notificationId: string) => Promise<void>;
-  markAllNotificationsRead: () => Promise<void>;
-  deleteNotificationById: (notificationId: string) => Promise<void>;
-  clearAllNotifications: () => Promise<void>;
 }
 
 const NavigationContext = createContext<NavigationContextType>({
@@ -89,14 +80,6 @@ const NavigationContext = createContext<NavigationContextType>({
   authReady: false,
   isOwner: false,
   currentUser: null,
-  notifications: [],
-  unreadCount: 0,
-  notificationsLoading: false,
-  refreshNotifications: async () => {},
-  markNotificationRead: async () => {},
-  markAllNotificationsRead: async () => {},
-  deleteNotificationById: async () => {},
-  clearAllNotifications: async () => {},
 });
 
 /** Maps a raw Supabase `User` object into the lightweight `AuthUserSummary` kept in shared context. */
@@ -120,9 +103,6 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   const [currentUser, setCurrentUser] = useState<AuthUserSummary | null>(null);
   const [isOwner, setIsOwner] = useState<boolean>(false);
   const [authReady, setAuthReady] = useState<boolean>(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [supabase] = useState(() => createClient());
 
   useEffect(() => {
@@ -140,37 +120,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     };
   }, []);
 
-  /** Fetches the latest 30 notifications for `userId` and updates unread badge state. */
-  const loadNotificationsForUser = useCallback(
-    async (userId: string) => {
-      setNotificationsLoading(true);
-      try {
-        const { data, error } = await supabase
-          .from('notifications')
-          .select('id, user_id, title, message, type, is_read, action_url, event_id, created_at')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
-          .limit(30);
-
-        if (!error && data) {
-          const rows = data as Notification[];
-          setNotifications(rows);
-          setUnreadCount(rows.filter((n) => !n.is_read).length);
-        }
-      } finally {
-        setNotificationsLoading(false);
-      }
-    },
-    [supabase]
-  );
-
-  /** Re-fetches notifications on demand (triggered when the user opens the notification bell). */
-  const refreshNotifications = useCallback(async () => {
-    if (!currentUser?.id) return;
-    await loadNotificationsForUser(currentUser.id);
-  }, [currentUser?.id, loadNotificationsForUser]);
-
-  // Authenticated, visibility-aware notification dispatch heartbeat with cross-tab throttle
+  // Authenticated, visibility-aware scheduled Telegram alert heartbeat with cross-tab throttle
   useEffect(() => {
     if (!authReady || !currentUser?.id) return;
 
@@ -215,59 +165,8 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     }
 
     let active = true;
-    let channel: any = null;
 
-    /** Subscribes a single Postgres Realtime channel for notifications belonging to `userId`. */
-    const subscribeNotifications = (userId: string) => {
-      if (channel) {
-        supabase.removeChannel(channel);
-        channel = null;
-      }
-      channel = supabase
-        .channel(`notifications-shared-${userId}`)
-        .on(
-          'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
-          (payload: any) => {
-            const newNotification = payload.new as Notification;
-            setNotifications((prev) => {
-              if (prev.some((n) => n.id === newNotification.id)) return prev;
-              const next = [newNotification, ...prev].slice(0, 30);
-              setUnreadCount(next.filter((n) => !n.is_read).length);
-              return next;
-            });
-          }
-        )
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
-          (payload: any) => {
-            const updated = payload.new as Notification;
-            setNotifications((prev) => {
-              const next = prev.map((n) => (n.id === updated.id ? updated : n));
-              setUnreadCount(next.filter((n) => !n.is_read).length);
-              return next;
-            });
-          }
-        )
-        .on(
-          'postgres_changes',
-          { event: 'DELETE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
-          (payload: any) => {
-            const deletedId = payload.old?.id;
-            if (deletedId) {
-              setNotifications((prev) => {
-                const next = prev.filter((n) => n.id !== deletedId);
-                setUnreadCount(next.filter((n) => !n.is_read).length);
-                return next;
-              });
-            }
-          }
-        )
-        .subscribe();
-    };
-
-    /** Performs one-time mount authentication, loads custom nav slots + notifications, and attaches Realtime. */
+    /** Performs one-time mount authentication and loads custom nav slots + owner flag. */
     async function initSessionAndShell() {
       try {
         const {
@@ -282,13 +181,11 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
         setCurrentUser(toUserSummary(user));
 
-        // Fetch profile nav_slots, owner role, and initial notifications in parallel using the same user
         const [profileRes, roleRes] = await Promise.all([
           supabase.from('profiles').select('nav_slots').eq('id', user.id).maybeSingle(),
           fetch('/api/auth/role', { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : { isOwner: false }))
             .catch(() => ({ isOwner: false })),
-          loadNotificationsForUser(user.id),
         ]);
 
         if (active) {
@@ -314,8 +211,6 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
             localStorage.setItem('bibo_mobile_nav_slots', JSON.stringify(remoteSlots));
           } catch {}
         }
-
-        if (active) subscribeNotifications(user.id);
       } catch (err) {
         console.warn('NavigationProvider init error:', err);
       } finally {
@@ -340,83 +235,14 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       } else {
         setCurrentUser(null);
         setIsOwner(false);
-        setNotifications([]);
-        setUnreadCount(0);
-        if (channel) {
-          supabase.removeChannel(channel);
-          channel = null;
-        }
       }
     });
 
     return () => {
       active = false;
       subscription?.unsubscribe?.();
-      if (channel) supabase.removeChannel(channel);
     };
-  }, [supabase, loadNotificationsForUser]);
-
-  /** Marks a single notification row as read and decrements the unread badge count. */
-  const markNotificationRead = useCallback(
-    async (notificationId: string) => {
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('id', notificationId);
-
-      if (!error) {
-        setNotifications((prev) => {
-          const next = prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n));
-          setUnreadCount(next.filter((n) => !n.is_read).length);
-          return next;
-        });
-      }
-    },
-    [supabase]
-  );
-
-  /** Marks every unread notification belonging to the current user as read. */
-  const markAllNotificationsRead = useCallback(async () => {
-    if (!currentUser?.id) return;
-    const { error } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('user_id', currentUser.id)
-      .eq('is_read', false);
-
-    if (!error) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
-    }
-  }, [supabase, currentUser?.id]);
-
-  /** Permanently deletes a notification row by ID and syncs local state. */
-  const deleteNotificationById = useCallback(
-    async (notificationId: string) => {
-      const { error } = await supabase.from('notifications').delete().eq('id', notificationId);
-      if (!error) {
-        setNotifications((prev) => {
-          const next = prev.filter((n) => n.id !== notificationId);
-          setUnreadCount(next.filter((n) => !n.is_read).length);
-          return next;
-        });
-      }
-    },
-    [supabase]
-  );
-
-  /** Clears all notifications for the current user in Supabase and resets badge state. */
-  const clearAllNotifications = useCallback(async () => {
-    if (!currentUser?.id || notifications.length === 0) return;
-    const { error } = await supabase
-      .from('notifications')
-      .delete()
-      .eq('user_id', currentUser.id);
-    if (!error) {
-      setNotifications([]);
-      setUnreadCount(0);
-    }
-  }, [supabase, currentUser?.id, notifications.length]);
+  }, [supabase]);
 
   /** Assigns a navigation tool ID to one of the 4 customizable mobile bottom bar slots and persists to DB. */
   const updateSlot = async (slotIndex: 0 | 1 | 2 | 3, itemId: string) => {
@@ -481,14 +307,6 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         authReady,
         isOwner,
         currentUser,
-        notifications,
-        unreadCount,
-        notificationsLoading,
-        refreshNotifications,
-        markNotificationRead,
-        markAllNotificationsRead,
-        deleteNotificationById,
-        clearAllNotifications,
       }}
     >
       {children}

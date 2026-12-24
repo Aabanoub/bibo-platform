@@ -276,36 +276,6 @@ Keep it warm, structured, and concise.
           return { userId, status: 'save_error' };
         }
 
-        // -- Create notification (idempotent per user + day) --
-        const summaryEventId = `daily_summary_${dateLabel}`;
-        const { data: existingNotif } = await supabase
-          .from('notifications')
-          .select('id')
-          .eq('user_id', userId)
-          .eq('event_id', summaryEventId)
-          .maybeSingle();
-
-        const notifError = existingNotif
-          ? null
-          : (
-              await supabase.from('notifications').insert({
-                user_id: userId,
-                title: `📋 Your Daily Summary for ${dateLabel}`,
-                message: `You completed ${tasks?.length ?? 0} task(s) and ${habits?.length ?? 0} habit(s) today. Tap to read your full briefing.`,
-                action_url: '/dashboard',
-                event_id: summaryEventId,
-                is_read: false,
-                created_at: new Date().toISOString(),
-              })
-            ).error;
-
-        if (notifError) {
-          console.error(
-            `[daily-summary] notification error for user ${userId}:`,
-            notifError,
-          );
-        }
-
         return { userId, status: 'success' };
       } catch (userErr) {
         console.error(

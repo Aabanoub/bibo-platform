@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
+import { sendTelegramNotification } from '@/lib/notifications';
 import { useNavigation } from '@/context/NavigationContext';
 import { useDebounce } from '@/hooks/useDebounce';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
@@ -478,23 +479,16 @@ export default function FinanceClient({
 
         setTransactions((prev) => [newRow, ...prev]);
 
-        // Create in-app notification without blocking save completion
-        void supabase
-          .from('notifications')
-          .insert({
-            user_id: user.id,
-            title: formType === 'income' ? '💰 Income Recorded' : '💸 Expense Recorded',
-            message: `${formType === 'income' ? 'Received' : 'Spent'} $${amount.toFixed(2)} on ${formCategory}${
-              formDesc ? ` (${formDesc})` : ''
-            }.`,
-            type: 'info',
-            is_read: false,
-            action_url: '/finance',
-          })
-          .then(
-            () => {},
-            () => {}
-          );
+        // Deliver finance update to Telegram without blocking save completion
+        sendTelegramNotification({
+          userId: user.id,
+          title: formType === 'income' ? 'Income Recorded' : 'Expense Recorded',
+          message: `${formType === 'income' ? 'Received' : 'Spent'} $${amount.toFixed(2)} on ${formCategory}${
+            formDesc ? ` (${formDesc})` : ''
+          }.`,
+          category: 'finance',
+          actionUrl: '/finance',
+        }).catch(() => {});
 
         // Check if this newly recorded income matches salary distribution trigger
         if (

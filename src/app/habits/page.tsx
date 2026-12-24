@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
+import { sendTelegramNotification } from '@/lib/notifications';
 import { toLocalDateStr, parseLocalDate } from '@/lib/date-utils';
 import type { Habit, HabitLog, HabitFrequency, TaskFolder } from '@/types';
 import { getExamDaysLeft, isEssentialExamHabit, EXAM_SURVIVAL_THRESHOLD_DAYS } from '@/lib/exam-survival';
@@ -497,17 +498,14 @@ export default function HabitsPage() {
           ]);
         }
 
-        // create notification on completion
-        try {
-          await supabase.from('notifications').insert({
-            user_id: user.id,
-            title: 'Habit Completed! 🎉',
-            message: `You completed "${habit.name}" for today. Keep the streak going!`,
-            type: 'habit',
-            is_read: false,
-            action_url: '/habits',
-          });
-        } catch {}
+        // Deliver habit completion streak alert to Telegram
+        sendTelegramNotification({
+          userId: user.id,
+          title: 'Habit Completed!',
+          message: `You completed "${habit.name}" for today. Keep the streak going!`,
+          category: 'habit',
+          actionUrl: '/habits',
+        }).catch(() => {});
       }
     } catch (e: any) {
       console.error('toggleHabit error:', e);

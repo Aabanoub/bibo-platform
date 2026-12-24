@@ -34,12 +34,8 @@ import {
 } from 'lucide-react';
 import { useNavigation, AVAILABLE_NAV_OPTIONS, NAV_OPTIONS_MAP } from '@/context/NavigationContext';
 import {
-  inspectNotificationCapabilities,
-  requestNotificationPermission,
-  unsubscribePushNotifications,
   fetchNotificationPreferences,
   updateNotificationPreferences,
-  DeviceDiagnostics,
 } from '@/lib/notifications';
 import type { NotificationPreference } from '@/types';
 
@@ -143,38 +139,13 @@ export default function SettingsPage() {
   const [nameSaved, setNameSaved] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
-  // Notification Diagnostics & Preferences State
+  // Telegram Alert Preferences State
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreference | null>(null);
   const [savingPref, setSavingPref] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<DeviceDiagnostics | null>(null);
-  const [serverVapid, setServerVapid] = useState<{ isConfigured: boolean; publicKey?: string } | null>(null);
-  const [requestingPerm, setRequestingPerm] = useState(false);
-
-  /**
-   * Queries live browser notification capabilities (permission, service worker,
-   * push subscription) and fetches server VAPID configuration status from
-   * `/api/notifications`.
-   */
-  const refreshDiagnostics = async () => {
-    try {
-      const diag = await inspectNotificationCapabilities();
-      setDiagnostics(diag);
-
-      const res = await fetch('/api/notifications');
-      if (res.ok) {
-        const data = await res.json();
-        setServerVapid(data.vapid);
-      }
-    } catch (err) {
-      console.warn('Diagnostics query error:', err);
-    }
-  };
+  const [testingTgAlert, setTestingTgAlert] = useState(false);
+  const [tgAlertStatus, setTgAlertStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    /**
-     * Loads the authenticated user's profile details, saved notification
-     * preferences, and current device notification diagnostics on mount.
-     */
     async function loadUser() {
       const {
         data: { user: authUser },
@@ -198,13 +169,10 @@ export default function SettingsPage() {
         });
         setFullName(name);
 
-        // Load user notification preferences & inspect capabilities
         try {
           const prefs = await fetchNotificationPreferences(authUser.id);
           setNotifPrefs(prefs);
         } catch {}
-
-        await refreshDiagnostics();
       }
     }
 
@@ -212,15 +180,9 @@ export default function SettingsPage() {
   }, [supabase]);
 
   // -------------------------------------------------------------------------
-  // Notification & Profile Update Handlers
+  // Telegram Alert & Profile Update Handlers
   // -------------------------------------------------------------------------
 
-  /**
-   * Optimistically toggles a boolean notification channel or category
-   * preference and persists the update to Supabase.
-   *
-   * @param key - Field name on `NotificationPreference` to invert.
-   */
   const handleTogglePref = async (key: keyof NotificationPreference) => {
     if (!user?.id || !notifPrefs || savingPref) return;
     const currentVal = Boolean(notifPrefs[key]);
@@ -237,22 +199,26 @@ export default function SettingsPage() {
     }
   };
 
-  /**
-   * Prompts the browser for push notification permission, refreshes device
-   * diagnostics, and enables `push_enabled` and `browser_enabled` preferences
-   * if a subscription is obtained.
-   */
-  const handleRequestPermission = async () => {
-    setRequestingPerm(true);
+  /** Sends a test alert through `/api/notifications/test` to verify Telegram delivery. */
+  const handleSendTelegramTestAlert = async () => {
+    setTestingTgAlert(true);
+    setTgAlertStatus(null);
     try {
-      const sub = await requestNotificationPermission(user?.id);
-      await refreshDiagnostics();
-      if (sub && user?.id) {
-        await updateNotificationPreferences(user.id, { push_enabled: true, browser_enabled: true });
-        setNotifPrefs((prev) => (prev ? { ...prev, push_enabled: true, browser_enabled: true } : null));
+      const res = await fetch('/api/notifications/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setTgAlertStatus('Test notification delivered to your Telegram!');
+      } else {
+        setTgAlertStatus(data?.error || 'Could not send Telegram test alert.');
       }
+    } catch {
+      setTgAlertStatus('Network error sending Telegram test alert.');
     } finally {
-      setRequestingPerm(false);
+      setTestingTgAlert(false);
     }
   };
 
@@ -899,7 +865,7 @@ export default function SettingsPage() {
             )}
           </div>
 
-          {/* Notifications & Alerts (Collapsible) */}
+          {/* Telegram Alerts & Categories (Collapsible) */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">
             <button
               type="button"
@@ -918,25 +884,13 @@ export default function SettingsPage() {
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm font-semibold text-white">Notifications &amp; Alerts</h2>
-                    <span
-                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                        diagnostics?.isSubscribed || diagnostics?.permission === 'granted'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : diagnostics?.permission === 'denied'
-                          ? 'bg-red-500/20 text-red-300'
-                          : 'bg-amber-500/20 text-amber-300'
-                      }`}
-                    >
-                      {diagnostics?.isSubscribed || diagnostics?.permission === 'granted'
-                        ? 'Enabled'
-                        : diagnostics?.permission === 'denied'
-                        ? 'Blocked in Browser'
-                        : 'Enable Alerts'}
+                    <h2 className="text-sm font-semibold text-white">Telegram Alert Categories</h2>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">
+                      Telegram Only
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 truncate mt-0.5">
-                    Task reminders, countdown alerts, and daily study summaries
+                    All reminders, habits, countdowns &amp; finance updates deliver to Telegram
                   </p>
                 </div>
               </div>
@@ -953,182 +907,74 @@ export default function SettingsPage() {
             </button>
 
             {openSections.notifications && (
-              <div className="px-5 sm:px-6 pb-6 pt-2 space-y-6 border-t border-zinc-800/80 animate-fade-in">
-                {/* Intro & simple Enable button */}
+              <div className="px-5 sm:px-6 pb-6 pt-2 space-y-5 border-t border-zinc-800/80 animate-fade-in">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <p className="text-xs text-zinc-400">
-                    Choose which reminders you want to receive on this device.
+                    Choose which alerts Evolve sends to your Telegram bot chat (configured below).
                   </p>
-                  {diagnostics?.permission !== 'granted' && (
-                    <button
-                      type="button"
-                      onClick={handleRequestPermission}
-                      disabled={requestingPerm}
-                      className="flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3.5 py-1.5 transition disabled:opacity-50 self-start sm:self-auto"
-                    >
-                      {requestingPerm ? <Loader2 size={12} className="animate-spin" /> : <Bell size={12} />}
-                      <span>Enable Push Alerts</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleSendTelegramTestAlert}
+                    disabled={testingTgAlert}
+                    className="flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold px-3.5 py-1.5 transition disabled:opacity-50 self-start sm:self-auto"
+                  >
+                    {testingTgAlert ? <Loader2 size={12} className="animate-spin" /> : <Bell size={12} />}
+                    <span>{testingTgAlert ? 'Sending...' : 'Test Telegram Alert'}</span>
+                  </button>
                 </div>
 
-                {/* 1. Notification Preferences & Channel Controls */}
-                <div className="space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                      Channel Delivery & Category Preferences
-                    </span>
-                    <span className="text-[10px] text-zinc-500">
-                      Synchronized across all your devices
-                    </span>
-                  </div>
+                {tgAlertStatus && (
+                  <p className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-cyan-300">
+                    {tgAlertStatus}
+                  </p>
+                )}
 
-                  {/* Master Channel Controls */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-white block">In-App Notifications</span>
-                        <span className="text-[10px] text-zinc-500 block">Notification bell & badge</span>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(notifPrefs?.in_app_enabled)}
-                        aria-label="Toggle In-App Notifications"
-                        onClick={() => handleTogglePref('in_app_enabled')}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          notifPrefs?.in_app_enabled ? 'bg-blue-600' : 'bg-zinc-800'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                            notifPrefs?.in_app_enabled ? 'translate-x-5' : 'translate-x-0'
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-3">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block">
+                    Telegram Reminder Categories:
+                  </span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
+                    {[
+                      { key: 'task_reminders' as const, label: 'Task Deadlines & Reminders', icon: CheckSquare, desc: 'Upcoming & scheduled task reminders' },
+                      { key: 'countdown_reminders' as const, label: 'Countdown Milestones', icon: Clock, desc: '1-day, 1-hour & exact event alerts' },
+                      { key: 'finance_alerts' as const, label: 'Finance Updates', icon: Wallet, desc: 'Recorded transactions & budget alerts' },
+                      { key: 'salary_reminders' as const, label: 'Payday Reminders', icon: Wallet, desc: 'Monthly salary planning prompts' },
+                      { key: 'habit_reminders' as const, label: 'Habit Streaks', icon: Activity, desc: 'Daily check-ins & streak celebrations' },
+                      { key: 'ai_notifications' as const, label: 'Daily Briefings', icon: Sparkles, desc: 'Morning plans & daily summaries' },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      const isEnabled = notifPrefs ? Boolean(notifPrefs[item.key]) : true;
+
+                      return (
+                        <div
+                          key={item.key}
+                          onClick={() => handleTogglePref(item.key)}
+                          className={`flex items-start justify-between gap-3 p-3 rounded-xl border transition cursor-pointer ${
+                            isEnabled
+                              ? 'border-zinc-700 bg-zinc-900/60 text-zinc-100'
+                              : 'border-zinc-800/60 bg-zinc-950 text-zinc-500 opacity-60'
                           }`}
-                        />
-                      </button>
-                    </div>
-
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-white block">Browser Popups</span>
-                        <span className="text-[10px] text-zinc-500 block">Native OS banner alerts</span>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(notifPrefs?.browser_enabled)}
-                        aria-label="Toggle Browser Popups"
-                        onClick={() => handleTogglePref('browser_enabled')}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          notifPrefs?.browser_enabled ? 'bg-blue-600' : 'bg-zinc-800'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                            notifPrefs?.browser_enabled ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-white block">Push Alerts</span>
-                        <span className="text-[10px] text-zinc-500 block">Deliver reminders even when closed</span>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(notifPrefs?.push_enabled)}
-                        aria-label="Toggle Push Alerts"
-                        onClick={() => handleTogglePref('push_enabled')}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          notifPrefs?.push_enabled ? 'bg-blue-600' : 'bg-zinc-800'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                            notifPrefs?.push_enabled ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Granular Category Toggles */}
-                  <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-3">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block">
-                      Reminder Categories:
-                    </span>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-                      {[
-                        { key: 'task_reminders' as const, label: 'Task Deadlines & Reminders', icon: CheckSquare, desc: 'Upcoming & scheduled task reminders' },
-                        { key: 'countdown_reminders' as const, label: 'Countdown Milestones', icon: Clock, desc: '1-day, 1-hour & exact event alerts' },
-                        { key: 'finance_alerts' as const, label: 'Finance Updates', icon: Wallet, desc: 'Recorded transactions & budget alerts' },
-                        { key: 'salary_reminders' as const, label: 'Payday Reminders', icon: Wallet, desc: 'Monthly salary planning prompts' },
-                        { key: 'habit_reminders' as const, label: 'Habit Streaks', icon: Activity, desc: 'Daily check-ins & streak celebrations' },
-                        { key: 'ai_notifications' as const, label: 'Daily Briefings', icon: Sparkles, desc: 'Morning plans & daily summaries' },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        const isEnabled = notifPrefs ? Boolean(notifPrefs[item.key]) : true;
-
-                        return (
-                          <div
-                            key={item.key}
-                            onClick={() => handleTogglePref(item.key)}
-                            className={`flex items-start justify-between gap-3 p-3 rounded-xl border transition cursor-pointer ${
-                              isEnabled
-                                ? 'border-zinc-700 bg-zinc-900/60 text-zinc-100'
-                                : 'border-zinc-800/60 bg-zinc-950 text-zinc-500 opacity-60'
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <Icon size={16} className={`mt-0.5 shrink-0 ${isEnabled ? 'text-cyan-400' : 'text-zinc-600'}`} />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-xs truncate">{item.label}</div>
+                              <div className="text-[10px] text-zinc-500 leading-tight mt-0.5">{item.desc}</div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
+                              isEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'
                             }`}
                           >
-                            <div className="flex items-start gap-2.5 min-w-0">
-                              <Icon size={16} className={`mt-0.5 shrink-0 ${isEnabled ? 'text-blue-400' : 'text-zinc-600'}`} />
-                              <div className="min-w-0">
-                                <div className="font-semibold text-xs truncate">{item.label}</div>
-                                <div className="text-[10px] text-zinc-500 leading-tight mt-0.5">{item.desc}</div>
-                              </div>
-                            </div>
-                            <span
-                              className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
-                                isEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'
-                              }`}
-                            >
-                              {isEnabled ? 'ON' : 'OFF'}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                            {isEnabled ? 'ON' : 'OFF'}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-
-                {/* Mobile Push Guidance (Only shown when helpful for end users) */}
-                {(diagnostics?.isIOS && !diagnostics.isStandalone) || diagnostics?.isAndroid ? (
-                  <div className="space-y-3">
-                    {diagnostics?.isIOS && !diagnostics.isStandalone && (
-                      <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-950/40 to-purple-950/40 border border-indigo-500/30 text-xs space-y-2 animate-fade-in">
-                        <div className="flex items-center gap-2 font-bold text-indigo-300">
-                          <Smartphone className="w-4 h-4 text-indigo-400" />
-                          <span>Enable Notifications on iPhone</span>
-                        </div>
-                        <p className="text-zinc-300 text-[11px] leading-relaxed">
-                          Tap <strong>Share</strong> (<Share2 className="w-3.5 h-3.5 inline mx-0.5 text-blue-400" />) → <strong>Add to Home Screen</strong>, then open Evolve from your Home Screen.
-                        </p>
-                      </div>
-                    )}
-
-                    {diagnostics?.isAndroid && (
-                      <div className="p-3 rounded-xl bg-blue-950/20 border border-blue-800/30 text-[11px] text-blue-300 flex items-start gap-2.5">
-                        <Smartphone className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                        <span>
-                          Ensure browser notifications are allowed in Android <em>Settings &gt; Apps &gt; Chrome &gt; Notifications</em>.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                ) : null}
               </div>
             )}
           </div>
