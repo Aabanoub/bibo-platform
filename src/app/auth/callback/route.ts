@@ -55,15 +55,23 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    // 1. PKCE code exchange flow
+    // 1. PKCE code exchange flow (OAuth & email confirmations)
     if (code) {
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
       if (!exchangeError) {
         return response;
       }
       console.warn('Auth code exchange notice:', exchangeError.message);
-      // If code exchange failed (e.g. cross-device verification where code_verifier cookie was in another browser),
-      // Supabase has marked the email as verified on its backend. Redirect user to login with success banner.
+
+      if (searchParams.get('flow') === 'oauth') {
+        const oauthError = encodeURIComponent(
+          exchangeError.message || 'Google sign-in could not be completed. Please try again.'
+        );
+        return NextResponse.redirect(`${origin}/login?error=${oauthError}`);
+      }
+
+      // If email PKCE exchange failed (e.g. opened in a different browser without code_verifier cookie),
+      // Supabase has already marked the email as verified on its backend.
       return NextResponse.redirect(
         `${origin}/login?confirmed=true&info=${encodeURIComponent('Email verified successfully! Please sign in with your email and password.')}`
       );

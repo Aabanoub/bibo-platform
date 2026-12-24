@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, FormEvent } from 'react';
+import { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EvolveLogoMark from '@/components/EvolveLogoMark';
 import {
@@ -120,13 +120,19 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [quipIndex, setQuipIndex] = useState(0);
   const [message, setMessage] = useState<{
     type: 'error' | 'success' | 'info';
     text: string;
     canResend?: boolean;
   } | null>(null);
+
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '';
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
 
   const activeQuip = WITTY_QUIPS[quipIndex % WITTY_QUIPS.length];
   const passwordMeter = useMemo(() => getPasswordHumor(password), [password]);
@@ -221,6 +227,145 @@ export default function LoginPage() {
   }, [router, supabase]);
 
   /**
+   * Resets the Cloudflare Turnstile widget cleanly so single-use tokens can be refreshed.
+   */
+  const resetTurnstile = () => {
+    setTurnstileToken('');
+    if (typeof window === 'undefined') return;
+    const api = (window as any).turnstile;
+    if (api && turnstileWidgetIdRef.current !== null) {
+      try {
+        api.reset(turnstileWidgetIdRef.current);
+      } catch {
+        // Ignore stale widget handle
+      }
+    }
+  };
+
+  // Mount and explicitly render Cloudflare Turnstile during Create Account when configured
+  useEffect(() => {
+    if (mode !== 'signup' || !turnstileSiteKey || typeof window === 'undefined') {
+      setTurnstileToken('');
+      return;
+    }
+
+    let cancelled = false;
+
+    const mountWidget = () => {
+      const api = (window as any).turnstile;
+      if (cancelled || !api || !turnstileContainerRef.current) return;
+
+      if (turnstileWidgetIdRef.current !== null) {
+        try {
+          api.remove(turnstileWidgetIdRef.current);
+        } catch {
+          // Ignore cleanup race
+        }
+        turnstileWidgetIdRef.current = null;
+      }
+
+      turnstileContainerRef.current.innerHTML = '';
+      turnstileWidgetIdRef.current = api.render(turnstileContainerRef.current, {
+        sitekey: turnstileSiteKey,
+        theme: 'dark',
+        size: 'flexible',
+        callback: (token: string) => {
+          if (!cancelled) setTurnstileToken(token);
+        },
+        'expired-callback': () => {
+          if (!cancelled) setTurnstileToken('');
+        },
+        'error-callback': () => {
+          if (!cancelled) setTurnstileToken('');
+        },
+      });
+    };
+
+    if ((window as any).turnstile) {
+      mountWidget();
+    } else {
+      let script = document.querySelector<HTMLScriptElement>(
+        'script[data-turnstile-api="true"]'
+      );
+      if (!script) {
+        script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.dataset.turnstileApi = 'true';
+        document.head.appendChild(script);
+      }
+      script.addEventListener('load', mountWidget);
+
+      return () => {
+        cancelled = true;
+        script?.removeEventListener('load', mountWidget);
+        const api = (window as any).turnstile;
+        if (api && turnstileWidgetIdRef.current !== null) {
+          try {
+            api.remove(turnstileWidgetIdRef.current);
+          } catch {
+            // Ignore cleanup race
+          }
+          turnstileWidgetIdRef.current = null;
+        }
+      };
+    }
+
+    return () => {
+      cancelled = true;
+      const api = (window as any).turnstile;
+      if (api && turnstileWidgetIdRef.current !== null) {
+        try {
+          api.remove(turnstileWidgetIdRef.current);
+        } catch {
+          // Ignore cleanup race
+        }
+        turnstileWidgetIdRef.current = null;
+      }
+    };
+  }, [mode, turnstileSiteKey]);
+
+  /**
+   * Starts Google OAuth sign-in / account creation and routes back via `/auth/callback`.
+   */
+  async function handleGoogleSignIn() {
+    setOauthLoading(true);
+    setMessage(null);
+
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('bibo_user_gender', gender);
+      }
+
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const nextPath = encodeURIComponent(getSafeRedirect());
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${origin}/auth/callback?flow=oauth&next=${nextPath}`,
+        },
+      });
+
+      if (error) {
+        setMessage({
+          type: 'error',
+          text:
+            error.message ||
+            'Google sign-in is not ready yet—please verify Google provider credentials in auth settings.',
+        });
+        setOauthLoading(false);
+      }
+    } catch (err: any) {
+      setMessage({
+        type: 'error',
+        text: err?.message || 'Could not start Google sign-in right now.',
+      });
+      setOauthLoading(false);
+    }
+  }
+
+  /**
    * Handles form submissions across Sign In, instant zero-cost Create Account,
    * and Forgot Password flows.
    */
@@ -284,6 +429,15 @@ export default function LoginPage() {
           return;
         }
 
+        if (turnstileSiteKey && !turnstileToken) {
+          setMessage({
+            type: 'error',
+            text: 'Please complete the quick human verification check below first!',
+          });
+          setLoading(false);
+          return;
+        }
+
         const signupRes = await fetch('/api/auth/signup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -292,11 +446,13 @@ export default function LoginPage() {
             password,
             fullName: fullName.trim(),
             gender,
+            turnstileToken,
           }),
         });
 
         const signupPayload = await signupRes.json().catch(() => ({}));
         if (!signupRes.ok) {
+          resetTurnstile();
           setMessage({
             type: 'error',
             text:
@@ -865,10 +1021,17 @@ export default function LoginPage() {
                 </div>
               )}
 
+              {/* Cloudflare Turnstile Anti-Bot Shield (Create Account) */}
+              {mode === 'signup' && turnstileSiteKey && (
+                <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/60 p-2.5">
+                  <div ref={turnstileContainerRef} className="w-full min-w-0" />
+                </div>
+              )}
+
               {/* Primary CTA */}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || oauthLoading}
                 className={`group relative flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r px-5 py-3 text-sm font-black tracking-wide text-white shadow-xl transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${accentGradient}`}
               >
                 {loading ? (
@@ -903,6 +1066,59 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
+
+            {/* Instant Google OAuth Section */}
+            {mode !== 'forgot_password' && (
+              <div className="mt-4 space-y-3">
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-slate-800" />
+                  <span className="mx-3 shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    or quick access
+                  </span>
+                  <div className="flex-grow border-t border-slate-800" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={loading || oauthLoading}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-2xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 text-sm font-bold text-slate-100 transition-all hover:border-slate-500 hover:bg-slate-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {oauthLoading ? (
+                    <div
+                      className="h-4 w-4 animate-spin rounded-full border-2 border-slate-400 border-t-white"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <svg
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        fill="#EA4335"
+                        d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.04 3.02l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.41-.19-2.08H12z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 22c2.75 0 5.06-.91 6.75-2.46l-3.3-2.56c-.91.61-2.08.97-3.45.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A10 10 0 0 0 12 22z"
+                      />
+                      <path
+                        fill="#4A90E2"
+                        d="M6.3 13.75A6.01 6.01 0 0 1 6 12c0-.61.11-1.2.3-1.75V7.61H2.89A10 10 0 0 0 2 12c0 1.61.39 3.13 1.07 4.39l3.23-2.64z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M12 6.05c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 2.99 14.74 2 12 2A10 10 0 0 0 2.89 7.61l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z"
+                      />
+                    </svg>
+                  )}
+                  <span>
+                    {oauthLoading ? 'Connecting to Google...' : 'Continue with Google'}
+                  </span>
+                </button>
+              </div>
+            )}
 
             {/* Forgot password back link */}
             {mode === 'forgot_password' && (

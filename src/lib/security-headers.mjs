@@ -13,7 +13,7 @@ export function buildContentSecurityPolicy(
   isProd = process.env.NODE_ENV === 'production',
   nonce = ''
 ) {
-  const scriptTokens = ["'self'"];
+  const scriptTokens = ["'self'", 'https://challenges.cloudflare.com'];
   if (nonce) {
     scriptTokens.push(`'nonce-${nonce}'`);
   }
@@ -27,7 +27,8 @@ export function buildContentSecurityPolicy(
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.supabase.co",
     "font-src 'self' data:",
-    "connect-src 'self' http://127.0.0.1:5000 http://localhost:5000 https://*.supabase.co wss://*.supabase.co https://speed.cloudflare.com https://locate.measurementlab.net https://*.measurement-lab.org wss://*.measurement-lab.org",
+    "connect-src 'self' http://127.0.0.1:5000 http://localhost:5000 https://*.supabase.co wss://*.supabase.co https://speed.cloudflare.com https://locate.measurementlab.net https://*.measurement-lab.org wss://*.measurement-lab.org https://challenges.cloudflare.com",
+    "frame-src 'self' https://challenges.cloudflare.com",
     "media-src 'self' blob: data:",
     "worker-src 'self' blob:",
     "manifest-src 'self'",

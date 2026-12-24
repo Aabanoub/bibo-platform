@@ -6,6 +6,7 @@ import {
   normalizeSignupEmail,
 } from '@/lib/signup-rate-limit';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { verifyTurnstileToken } from '@/lib/turnstile';
 
 export const dynamic = 'force-dynamic';
 
@@ -116,6 +117,32 @@ export async function POST(request: NextRequest) {
 
     const gender: 'female' | 'male' = body.gender === 'female' ? 'female' : 'male';
     const resolvedName = rawName || cleanEmail.split('@')[0] || 'Evolver';
+
+    if (process.env.TURNSTILE_SECRET_KEY) {
+      const turnstileToken =
+        typeof body.turnstileToken === 'string' ? body.turnstileToken.trim() : '';
+      if (!turnstileToken) {
+        return NextResponse.json(
+          { error: 'Please complete the quick human verification check first.' },
+          { status: 400 }
+        );
+      }
+
+      const turnstileResult = await verifyTurnstileToken({
+        token: turnstileToken,
+        remoteIp: clientIp,
+      });
+
+      if (!turnstileResult.ok) {
+        return NextResponse.json(
+          {
+            error:
+              'Human verification expired or failed—please refresh the check box and try again.',
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     const supabaseAdmin = getSupabaseAdmin({ requireServiceRole: true });
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
