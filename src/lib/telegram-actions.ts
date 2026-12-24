@@ -14,8 +14,6 @@ import {
   type VisionAnalysisMode,
 } from '@/lib/ai-media-server';
 import { normalizeExamTableResult } from '@/lib/exam-table';
-import { parseDurationToMinutes } from '@/lib/course-sync';
-import { syncCourseLessonsForUser } from '@/lib/course-sync-server';
 import {
   answerTelegramCallbackQuery,
   getConfiguredTelegramChatId,
@@ -1127,38 +1125,44 @@ export async function handleTelegramPhotoMessage(
     return;
   }
 
-  // Syllabus / Teacher Course Video Screenshot mode (with deduplication & duration sync)
+  // Syllabus photo mode
   const lessons = Array.isArray(data?.lessons) ? data.lessons.slice(0, 25) : [];
   if (lessons.length === 0) {
-    await sendTelegramMarkdown(token, chatId, '📸 Could not extract structured lessons from that course/syllabus photo.');
+    await sendTelegramMarkdown(token, chatId, '📸 Could not extract structured lessons from that syllabus photo.');
     return;
   }
 
-  const folderName = String(data?.folder_name || 'Course Videos').slice(0, 80);
-  const syncRes = await syncCourseLessonsForUser(supabase, userId, {
-    folderName,
-    platform: 'Telegram Course Scan',
-    lessons: lessons.map((l: any) => ({
-      title: String(l.title || 'Lesson').slice(0, 180),
-      durationMinutes: parseDurationToMinutes(l.estimated_duration || l.duration, 30),
-    })),
-    notifyTelegram: false,
-  });
+  const folderName = String(data?.folder_name || 'Scanned Course').slice(0, 80);
+  const { data: folderRow } = await supabase
+    .from('task_folders')
+    .insert({
+      user_id: userId,
+      name: folderName,
+      due_date: typeof data?.deadline === 'string' ? data.deadline : null,
+      color: 'purple',
+      icon: 'book',
+    })
+    .select('id')
+    .single();
 
-  if (syncRes.folderId && typeof data?.deadline === 'string') {
-    await supabase
-      .from('task_folders')
-      .update({ due_date: data.deadline })
-      .eq('id', syncRes.folderId)
-      .eq('user_id', userId);
+  if (folderRow?.id) {
+    await supabase.from('tasks').insert(
+      lessons.map((l: any) => ({
+        user_id: userId,
+        folder_id: folderRow.id,
+        title: String(l.title || 'Lesson').slice(0, 180),
+        priority: l.priority || 'medium',
+        difficulty: l.difficulty || 'medium',
+        estimated_duration: Number(l.estimated_duration) || 30,
+        status: 'todo',
+      }))
+    );
   }
 
   await sendTelegramMarkdown(
     token,
     chatId,
-    syncRes.addedCount > 0
-      ? `🎬 *Course Synced → ${cleanMd(syncRes.folderName)}*\nAdded *${syncRes.addedCount}* new lesson(s) (${syncRes.totalMinutesAdded} min total · skipped ${syncRes.skippedCount} duplicate)!`
-      : `✅ *Course Already Synced:* All *${lessons.length}* video(s) from *${cleanMd(syncRes.folderName)}* are already in Tasks!`,
+    `🎓 *Syllabus Imported!*\nCreated folder *${cleanMd(folderName)}* with *${lessons.length} lessons*!`,
     { inline_keyboard: [[{ text: '🎯 View Tasks', callback_data: 'cmd:/tasks' }]] }
   );
 }
