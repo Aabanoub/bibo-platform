@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildBlueprintMarkdownNote,
+  buildNewYearKickoffTelegramMessages,
   getNewYearCountdown,
+  isNewYearStartedInTimezone,
   normalizeNewYearBlueprint,
 } from '@/lib/new-year';
 
@@ -117,5 +119,44 @@ describe('new-year 2027 helpers', () => {
     expect(md).not.toContain('Hidden Folder');
     expect(md).toContain('Morning Walk');
     expect(md).not.toContain('Disabled Habit');
+  });
+
+  it('strictly gates new year activation to 00:00:00 Jan 1 in the user timezone', () => {
+    // 2026-12-31T21:59:59Z is 23:59:59 Dec 31, 2026 in Africa/Cairo (UTC+2)
+    const oneSecBefore = new Date('2026-12-31T21:59:59.000Z');
+    expect(isNewYearStartedInTimezone(oneSecBefore, 2027, 'Africa/Cairo')).toBe(false);
+
+    // 2026-12-31T22:00:01Z is 00:00:01 Jan 1, 2027 in Africa/Cairo (UTC+2)
+    const oneSecAfter = new Date('2026-12-31T22:00:01.000Z');
+    expect(isNewYearStartedInTimezone(oneSecAfter, 2027, 'Africa/Cairo')).toBe(true);
+  });
+
+  it('builds complete Telegram kickoff messages listing all habits and tasks cleanly', () => {
+    const bp = normalizeNewYearBlueprint({
+      vision_title: '2027 Evolution',
+      mantra: 'Every day counts',
+      folders: [
+        {
+          name: 'Learn AI',
+          tasks: [
+            { title: 'Lesson 1: Neural Nets', estimated_duration: 45, priority: 'high' },
+            { title: 'مراجعة نحو', estimated_duration: 30, priority: 'medium' },
+          ],
+        },
+      ],
+      habits: [
+        { name: 'Morning Focus Sprint', frequency: 'daily', icon: '🔥' },
+        { name: 'Weekly Review', frequency: 'weekly', icon: '🎯' },
+      ],
+    });
+
+    const chunks = buildNewYearKickoffTelegramMessages('Abanoub', bp, 2027);
+    const full = chunks.join('\n');
+    expect(full).toContain('Happy New Year 2027, Abanoub');
+    expect(full).toContain('Morning Focus Sprint');
+    expect(full).toContain('Weekly Review');
+    expect(full).toContain('Learn AI');
+    expect(full).toContain('Lesson 1: Neural Nets');
+    expect(full).toContain('مراجعة نحو');
   });
 });

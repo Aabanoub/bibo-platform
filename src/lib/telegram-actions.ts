@@ -16,10 +16,11 @@ import {
 } from '@/lib/ai-media-server';
 import { generateStructuredJson } from '@/lib/ai-providers';
 import {
-  commitNewYearBlueprint,
+  buildNewYearKickoffTelegramMessages,
   computeWrapped2026Stats,
   getNewYearCountdown,
   normalizeNewYearBlueprint,
+  queueOrCommitNewYearBlueprint,
   type NewYearPlanBlueprint,
 } from '@/lib/new-year';
 import { normalizeExamTableResult } from '@/lib/exam-table';
@@ -518,10 +519,16 @@ export async function handleFastTelegramCommand(
 ): Promise<TelegramRichResponse | null> {
   const trimmed = rawText.trim();
   if (/^\/(?:newyear|2027|wrapped)(?:@\w+)?$/i.test(trimmed)) {
-    const [countdown, stats] = await Promise.all([
+    const [countdown, stats, vaultRes] = await Promise.all([
       Promise.resolve(getNewYearCountdown()),
       computeWrapped2026Stats(supabase, userId),
+      supabase
+        .from('new_year_queued_plans')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .eq('status', 'queued'),
     ]);
+    const queuedCount = vaultRes.count ?? 0;
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://bibo-platform.vercel.app').replace(
       /\/+$/,
       ''
@@ -533,13 +540,19 @@ export async function handleFastTelegramCommand(
           ? `🎆 *Happy New Year ${countdown.targetYear}, ${cleanMd(senderName)}!*`
           : `🎆 *Countdown to ${countdown.targetYear}: ${countdown.days}d ${countdown.hours}h ${countdown.minutes}m*`,
         '',
+        ...(queuedCount > 0 && !countdown.isPostNewYear
+          ? [
+              `🔒 *2027 Midnight Vault:* ${queuedCount} plan(s) waiting safely — nothing enters 2026 until 00:00 on Jan 1, ${countdown.targetYear}!`,
+              '',
+            ]
+          : []),
         '📊 *Your 2026 Wrapped Snapshot:*',
         `• Tasks completed: *${stats.tasksCompleted}*`,
         `• Habit check-ins: *${stats.habitCheckins}* across *${stats.totalHabits}* habits`,
         `• Deep focus: *${stats.focusMinutes} min* (${stats.studySessions} sessions)`,
         `• Notes written: *${stats.notesWritten}*`,
         '',
-        `📄 *Tip:* Send any *2027 Year Plan PDF* here (from ChatGPT/Claude/Gemini) and I will turn it into real Tasks & Habits automatically — or co-think with AI at ${siteUrl}/new-year`,
+        `📄 *Tip:* Send any *2027 Year Plan PDF* here and I will lock it in for 00:00 Jan 1 (never cluttering 2026!) — or co-think with AI at ${siteUrl}/new-year`,
       ].join('\n'),
       replyMarkup: {
         inline_keyboard: [
@@ -1537,43 +1550,54 @@ Preserve Arabic/English text accurately.`,
     return;
   }
 
-  const result = await commitNewYearBlueprint(supabase, userId, blueprint, { saveNote: true });
-
-  const folderSummary = result.folderNames
-    .slice(0, 5)
-    .map((n) => `• 📁 ${cleanMd(n)}`)
-    .join('\n');
-  const habitSummary = result.habitNames
-    .slice(0, 5)
-    .map((n) => `• 🔥 ${cleanMd(n)}`)
-    .join('\n');
-
-  const lines: string[] = [
-    `🎆 *2027 Plan Imported: ${cleanMd(blueprint.vision_title)}*`,
-    `_${cleanMd(blueprint.mantra)}_`,
-    '',
-    `✅ *Added to Evolve:*`,
-    `• 📁 *${result.foldersCreated}* new folder(s)${result.foldersReused ? ` (+${result.foldersReused} merged)` : ''}`,
-    `• 🎯 *${result.tasksCreated}* roadmap task(s)`,
-    `• 🔥 *${result.habitsCreated}* new habit(s)${result.habitsSkippedDuplicate ? ` (${result.habitsSkippedDuplicate} already tracked)` : ''}`,
-  ];
-
-  if (folderSummary) {
-    lines.push('', '*Goal Folders:*', folderSummary);
-  }
-  if (habitSummary) {
-    lines.push('', '*Habits:*', habitSummary);
-  }
-
-  await sendTelegramMarkdown(token, chatId, lines.join('\n'), {
-    inline_keyboard: [
-      [
-        { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
-        { text: '🔥 Habits', callback_data: 'cmd:/habits' },
-      ],
-      ...(result.noteId
-        ? [[{ text: '🗑 Undo Saved Note', callback_data: `undo:notes:${result.noteId}` }]]
-        : []),
-    ],
+  const outcome = await queueOrCommitNewYearBlueprint(supabase, userId, blueprint, {
+    saveNote: true,
+    targetYear: 2027,
   });
+
+  if (outcome.status === 'queued') {
+    const folderCount = blueprint.folders.filter((f) => f.selected !== false).length;
+    const habitCount = blueprint.habits.filter((h) => h.selected !== false).length;
+    const folderNamesPreview = blueprint.folders
+      .filter((f) => f.selected !== false)
+      .slice(0, 5)
+      .map((f) => `• 📁 ${cleanMd(f.name)} (${f.tasks.length} tasks)`)
+      .join('\n');
+
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      [
+        `🔒 *Locked in Your 2027 Midnight Vault: ${cleanMd(blueprint.vision_title)}*`,
+        `_${cleanMd(blueprint.mantra)}_`,
+        '',
+        `⏳ Nothing was added to your 2026 Tasks or Habits yet!`,
+        `At *00:00 on January 1, 2027* (${outcome.timezone}), Evolve will unlock *${folderCount} folder(s)*, *${totalTasks} task(s)*, and *${habitCount} habit(s)* automatically — and message you the complete kickoff list right here.`,
+        ...(folderNamesPreview ? ['', '*Queued Folders:*', folderNamesPreview] : []),
+      ].join('\n')
+    );
+    return;
+  }
+
+  const kickoffChunks = buildNewYearKickoffTelegramMessages('Friend', blueprint, 2027);
+  for (let i = 0; i < kickoffChunks.length; i++) {
+    await sendTelegramMarkdown(
+      token,
+      chatId,
+      kickoffChunks[i],
+      i === kickoffChunks.length - 1
+        ? {
+            inline_keyboard: [
+              [
+                { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
+                { text: '🔥 Habits', callback_data: 'cmd:/habits' },
+              ],
+              ...(outcome.result?.noteId
+                ? [[{ text: '🗑 Undo Saved Note', callback_data: `undo:notes:${outcome.result.noteId}` }]]
+                : []),
+            ],
+          }
+        : undefined
+    );
+  }
 }

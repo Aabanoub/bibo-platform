@@ -22,6 +22,9 @@ import {
   TrendingUp,
   StickyNote,
   AlertCircle,
+  Lock,
+  Trash2,
+  Edit3,
 } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 import { FOLDER_COLORS } from '@/lib/folder-styles';
@@ -32,12 +35,16 @@ import {
   type CommitBlueprintResult,
   type NewYearCountdownState,
   type NewYearPlanBlueprint,
+  type QueuedNewYearPlanRecord,
   type Wrapped2026Stats,
 } from '@/lib/new-year';
 
 export interface NewYearClientProps {
   initialStats: Wrapped2026Stats | null;
   initialUserName?: string;
+  initialQueuedPlans?: QueuedNewYearPlanRecord[];
+  initialNewYearStarted?: boolean;
+  initialTimezone?: string;
 }
 
 type StudioTab = 'co_think' | 'import_pdf' | 'wrapped';
@@ -45,17 +52,27 @@ type StudioTab = 'co_think' | 'import_pdf' | 'wrapped';
 /**
  * Interactive 2027 New Year Transformation Studio.
  * Combines a live 2027 countdown, real 2026 Wrapped stats & AI reflection,
- * interactive AI goal co-thinking, external AI Plan PDF/Markdown upload, and
- * customizable 1-click import into Evolve `task_folders`, `tasks`, `habits`, and `notes`.
+ * interactive AI goal co-thinking, external Plan PDF/Markdown upload, and a
+ * Midnight Vault that holds 2027 goals safely until Jan 1, 2027 00:00 before
+ * adding Tasks, Habits, and sending the full Telegram kickoff message.
  */
 export default function NewYearClient({
   initialStats,
   initialUserName = 'Achiever',
+  initialQueuedPlans = [],
+  initialNewYearStarted = false,
+  initialTimezone = 'Africa/Cairo',
 }: NewYearClientProps) {
   const [activeTab, setActiveTab] = useState<StudioTab>('co_think');
   const [countdown, setCountdown] = useState<NewYearCountdownState>(() =>
     getNewYearCountdown(new Date(), 2027)
   );
+  const [queuedPlans, setQueuedPlans] = useState<QueuedNewYearPlanRecord[]>(initialQueuedPlans);
+  const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
+  const [newYearStarted, setNewYearStarted] = useState<boolean>(initialNewYearStarted);
+  const [userTimezone, setUserTimezone] = useState<string>(initialTimezone);
+  const [queuedBanner, setQueuedBanner] = useState<string | null>(null);
+  const midnightReleaseAttemptedRef = useRef(false);
 
   // Wrapped state
   const [stats, setStats] = useState<Wrapped2026Stats | null>(initialStats);
@@ -86,11 +103,31 @@ export default function NewYearClient({
   const [saveBlueprintNote, setSaveBlueprintNote] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Live 1-second New Year 2027 countdown tick
+  // Live 1-second New Year 2027 countdown tick + automatic midnight vault check
   useEffect(() => {
     setCountdown(getNewYearCountdown(new Date(), 2027));
     const timer = setInterval(() => {
-      setCountdown(getNewYearCountdown(new Date(), 2027));
+      const next = getNewYearCountdown(new Date(), 2027);
+      setCountdown(next);
+      if (next.isPostNewYear && !midnightReleaseAttemptedRef.current) {
+        midnightReleaseAttemptedRef.current = true;
+        fetch('/api/ai/new-year')
+          .then((r) => r.json())
+          .then((json) => {
+            if (typeof json.newYearStarted === 'boolean') {
+              setNewYearStarted(json.newYearStarted);
+            }
+            if (Array.isArray(json.queuedPlans)) {
+              setQueuedPlans(json.queuedPlans);
+            }
+            if (json.justReleasedCount > 0) {
+              invalidateSwrCache('tasks_state_');
+              invalidateSwrCache('notes_list');
+              invalidateSwrCache('dashboard_');
+            }
+          })
+          .catch(() => {});
+      }
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -302,16 +339,17 @@ export default function NewYearClient({
     };
   }, [blueprint]);
 
-  /** Commits selected folders, tasks, habits, and summary note into Supabase. */
+  /** Commits immediately if 2027 has started, or locks safely in the 2027 Midnight Vault beforehand. */
   const handleCommitPlan = async () => {
     if (!blueprint) return;
     if (selectionCounts.tasks === 0 && selectionCounts.habits === 0) {
-      setError('Select at least one task or habit to add to Evolve.');
+      setError('Select at least one task or habit to save.');
       return;
     }
 
     setCommitting(true);
     setError(null);
+    setQueuedBanner(null);
     try {
       const res = await fetch('/api/ai/new-year', {
         method: 'POST',
@@ -320,19 +358,49 @@ export default function NewYearClient({
           mode: 'commit',
           blueprint,
           saveNote: saveBlueprintNote,
+          queuedId: editingQueuedId,
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not save 2027 Blueprint.');
 
-      invalidateSwrCache('tasks_state_');
-      invalidateSwrCache('notes_list');
-      invalidateSwrCache('dashboard_');
-      setCommitResult(json.result);
+      if (json.timezone) setUserTimezone(json.timezone);
+
+      if (json.status === 'queued' && json.queuedPlan) {
+        setQueuedPlans((prev) => {
+          const exists = prev.some((q) => q.id === json.queuedPlan.id);
+          return exists
+            ? prev.map((q) => (q.id === json.queuedPlan.id ? json.queuedPlan : q))
+            : [json.queuedPlan, ...prev];
+        });
+        setEditingQueuedId(null);
+        setQueuedBanner(
+          `Locked in your 2027 Vault! Nothing has been added to your 2026 Tasks or Habits yet. At 00:00 on Jan 1, 2027 (${json.timezone || userTimezone}), all folders, tasks, and habits will unlock automatically and a full kickoff list will be sent to Telegram.`
+        );
+      } else {
+        invalidateSwrCache('tasks_state_');
+        invalidateSwrCache('notes_list');
+        invalidateSwrCache('dashboard_');
+        setCommitResult(json.result);
+      }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to launch 2027 plan.');
+      setError(err instanceof Error ? err.message : 'Failed to save 2027 plan.');
     } finally {
       setCommitting(false);
+    }
+  };
+
+  /** Removes a queued blueprint from the 2027 Midnight Vault. */
+  const handleDeleteQueuedPlan = async (id: string) => {
+    try {
+      const res = await fetch(`/api/ai/new-year?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Could not remove queued plan.');
+      setQueuedPlans((prev) => prev.filter((q) => q.id !== id));
+      if (editingQueuedId === id) setEditingQueuedId(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Delete failed.');
     }
   };
 
@@ -433,6 +501,81 @@ export default function NewYearClient({
           <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-rose-400" />
           <span>{error}</span>
         </div>
+      )}
+
+      {queuedBanner && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3.5 text-sm text-amber-100">
+          <Lock className="h-4 w-4 mt-0.5 shrink-0 text-amber-400" />
+          <span>{queuedBanner}</span>
+        </div>
+      )}
+
+      {/* 2027 Midnight Vault (Queued Blueprints held safely until Jan 1 00:00) */}
+      {queuedPlans.length > 0 && !newYearStarted && (
+        <section className="rounded-2xl border border-amber-500/30 bg-slate-900/75 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-amber-400 shrink-0" />
+              <h2 className="text-sm font-bold text-white">
+                2027 Midnight Vault ({queuedPlans.length} Locked)
+              </h2>
+            </div>
+            <span className="text-[11px] text-amber-300/90">
+              Unlocks automatically at 00:00 Jan 1, 2027 ({userTimezone}) + Telegram kickoff
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {queuedPlans.map((qp) => {
+              const fCount = qp.blueprint?.folders?.filter((f) => f.selected !== false).length || 0;
+              const tCount =
+                qp.blueprint?.folders
+                  ?.filter((f) => f.selected !== false)
+                  .reduce(
+                    (s, f) => s + (f.tasks?.filter((t) => t.selected !== false).length || 0),
+                    0
+                  ) || 0;
+              const hCount = qp.blueprint?.habits?.filter((h) => h.selected !== false).length || 0;
+              return (
+                <div
+                  key={qp.id}
+                  className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p dir="auto" className="text-xs font-bold text-white truncate">
+                      {qp.blueprint?.vision_title || '2027 Blueprint'}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {fCount} folders · {tCount} tasks · {hCount} habits
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBlueprint(qp.blueprint);
+                        setEditingQueuedId(qp.id);
+                        setCommitResult(null);
+                        setQueuedBanner(null);
+                      }}
+                      title="Edit queued plan"
+                      className="p-1.5 rounded-lg bg-slate-800 text-amber-300 hover:bg-slate-700"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteQueuedPlan(qp.id)}
+                      title="Remove from vault"
+                      className="p-1.5 rounded-lg bg-slate-800 text-rose-400 hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* TAB 1: Co-Think 2027 Plan with AI */}
@@ -979,31 +1122,51 @@ export default function NewYearClient({
             </div>
           ) : (
             <div className="flex flex-col gap-3 border-t border-slate-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={saveBlueprintNote}
-                  onChange={(e) => setSaveBlueprintNote(e.target.checked)}
-                  className="h-4 w-4 rounded accent-amber-500"
-                />
-                <span>Also pin full 2027 Blueprint summary inside Notes</span>
-              </label>
+              <div className="flex flex-col gap-1">
+                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={saveBlueprintNote}
+                    onChange={(e) => setSaveBlueprintNote(e.target.checked)}
+                    className="h-4 w-4 rounded accent-amber-500"
+                  />
+                  <span>Also pin full 2027 Blueprint summary inside Notes</span>
+                </label>
+                {!newYearStarted && (
+                  <span className="text-[11px] text-amber-300/80 pl-6">
+                    Tasks &amp; habits stay locked until 00:00 Jan 1, 2027 ({userTimezone}), then launch with a Telegram kickoff message.
+                  </span>
+                )}
+              </div>
 
               <button
                 type="button"
                 onClick={handleCommitPlan}
                 disabled={committing || (selectionCounts.tasks === 0 && selectionCounts.habits === 0)}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-6 py-3 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:opacity-50"
+                className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-50 ${
+                  newYearStarted
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-emerald-500/20'
+                    : 'bg-gradient-to-r from-amber-400 to-orange-500 shadow-amber-500/20'
+                }`}
               >
                 {committing ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Saving to Tasks &amp; Habits...</span>
+                    <span>{newYearStarted ? 'Launching 2027 Plan...' : 'Locking into Vault...'}</span>
                   </>
-                ) : (
+                ) : newYearStarted ? (
                   <>
                     <Rocket className="h-4 w-4" />
                     <span>Launch My 2027 Plan into Tasks &amp; Habits</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    <span>
+                      {editingQueuedId
+                        ? 'Update 2027 Vault Plan'
+                        : 'Lock into 2027 Vault (Unlocks Midnight Jan 1)'}
+                    </span>
                   </>
                 )}
               </button>

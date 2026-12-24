@@ -1,6 +1,7 @@
 import DashboardClient from '@/components/DashboardClient';
 import { createServerClient } from '@/lib/supabase-server';
 import { fetchDashboardSummary, type DashboardData } from '@/lib/dashboard-stats';
+import { releaseDueNewYearPlans } from '@/lib/new-year-release';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,9 @@ export default async function DashboardPage() {
     } = await supabase.auth.getUser();
 
     if (user) {
+      await releaseDueNewYearPlans(supabase, process.env.TELEGRAM_BOT_TOKEN?.trim() || '', {
+        onlyUserId: user.id,
+      }).catch(() => null);
       initialUserName =
         user.user_metadata?.full_name ||
         user.user_metadata?.name ||

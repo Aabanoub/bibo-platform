@@ -86,6 +86,53 @@ export interface CommitBlueprintResult {
   habitNames: string[];
 }
 
+export interface QueuedNewYearPlanRecord {
+  id: string;
+  user_id: string;
+  target_year: number;
+  timezone: string;
+  blueprint: NewYearPlanBlueprint;
+  save_note: boolean;
+  status: 'queued' | 'launching' | 'launched' | 'cancelled';
+  launched_at: string | null;
+  telegram_sent: boolean;
+  commit_summary: CommitBlueprintResult | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QueueOrCommitResult {
+  status: 'queued' | 'launched';
+  timezone: string;
+  targetYear: number;
+  queuedPlan: QueuedNewYearPlanRecord | null;
+  result: CommitBlueprintResult | null;
+}
+
+/**
+ * Checks whether local calendar year in `timeZone` has reached or passed `targetYear`
+ * (strictly `false` up until 23:59:59 Dec 31 and `true` at/after 00:00:00 Jan 1).
+ */
+export function isNewYearStartedInTimezone(
+  now: Date = new Date(),
+  targetYear: number = 2027,
+  timeZone: string = 'Africa/Cairo'
+): boolean {
+  try {
+    const yearStr = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+    }).format(now);
+    const parsedYear = Number(yearStr);
+    if (Number.isFinite(parsedYear) && parsedYear > 0) {
+      return parsedYear >= targetYear;
+    }
+  } catch {
+    // Fallback to host local year if an invalid IANA timezone is passed
+  }
+  return now.getFullYear() >= targetYear;
+}
+
 export const NEW_YEAR_PILLARS = [
   { id: 'academic', label: 'Study & Exams', emoji: '🎓' },
   { id: 'health', label: 'Fitness & Sleep', emoji: '💪' },
@@ -672,5 +719,189 @@ export async function commitNewYearBlueprint(
     createdHabitIds,
     folderNames,
     habitNames,
+  };
+}
+
+/** Strips Telegram Markdown tokens cleanly so dynamic Arabic/English text never breaks parsing. */
+function cleanTelegramMd(raw: string): string {
+  return String(raw || '').replace(/[*_`[\]]/g, '');
+}
+
+/**
+ * Formats a celebratory New Year kickoff message (chunked cleanly under Telegram's
+ * 4,096-character limit) listing EVERY habit and EVERY task/folder scheduled
+ * for the new year so nothing is missed.
+ */
+export function buildNewYearKickoffTelegramMessages(
+  userName: string,
+  blueprint: NewYearPlanBlueprint,
+  targetYear: number = 2027
+): string[] {
+  const normalized = normalizeNewYearBlueprint(blueprint);
+  const activeHabits = normalized.habits.filter((h) => h.selected !== false);
+  const activeFolders = normalized.folders.filter((f) => f.selected !== false);
+
+  const allLines: string[] = [
+    `🎆 *Happy New Year ${targetYear}, ${cleanTelegramMd(userName)}!*`,
+    `🚀 *Your ${targetYear} Plan Is Now Live in Evolve:* _${cleanTelegramMd(normalized.vision_title)}_`,
+    `💬 _"${cleanTelegramMd(normalized.mantra)}"_`,
+  ];
+
+  allLines.push('', `🔥 *${targetYear} Habits (${activeHabits.length}):*`);
+  if (activeHabits.length === 0) {
+    allLines.push('• No new habits queued.');
+  } else {
+    for (const h of activeHabits) {
+      allLines.push(
+        `• ${h.icon} *${cleanTelegramMd(h.name)}* _(${h.frequency})_${
+          h.description ? ` — ${cleanTelegramMd(h.description)}` : ''
+        }`
+      );
+    }
+  }
+
+  allLines.push('', `📁 *${targetYear} Folders & Tasks:*`);
+  if (activeFolders.length === 0) {
+    allLines.push('• No task folders queued.');
+  } else {
+    for (const folder of activeFolders) {
+      const tasks = folder.tasks.filter((t) => t.selected !== false);
+      allLines.push(
+        '',
+        `📂 *${cleanTelegramMd(folder.name)}* (${tasks.length} tasks${
+          folder.due_date ? ` · goal ${folder.due_date}` : ''
+        })`
+      );
+      for (const t of tasks) {
+        allLines.push(
+          `  • 🎯 ${cleanTelegramMd(t.title)} _(${t.estimated_duration}m · ${t.priority})_`
+        );
+      }
+    }
+  }
+
+  allLines.push(
+    '',
+    '✨ _All tasks & study blocks are waiting for you inside Evolve Tasks & Habits!_'
+  );
+
+  // Chunk into Telegram-safe blocks (< 3500 chars each) so long plans never fail or truncate
+  const MAX_CHUNK = 3500;
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const line of allLines) {
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > MAX_CHUNK && current) {
+      chunks.push(current);
+      current = line;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) chunks.push(current);
+
+  return chunks.length > 0 ? chunks : [`🎆 *Happy New Year ${targetYear}!*`];
+}
+
+/**
+ * Enforces the New Year Midnight rule:
+ * - **Before Jan 1 of `targetYear` (even 1 minute before midnight):** Holds the
+ *   blueprint safely inside `new_year_queued_plans` (`status = 'queued'`) without
+ *   touching `tasks`, `task_folders`, or `habits`.
+ * - **At or after Jan 1 `00:00` of `targetYear`:** Immediately commits folders,
+ *   tasks, calendar schedule blocks, and habits into Supabase.
+ */
+export async function queueOrCommitNewYearBlueprint(
+  supabase: SupabaseClient,
+  userId: string,
+  blueprint: NewYearPlanBlueprint,
+  options: {
+    saveNote?: boolean;
+    targetYear?: number;
+    timeZone?: string;
+    existingQueuedId?: string | null;
+  } = {}
+): Promise<QueueOrCommitResult> {
+  const targetYear = options.targetYear || 2027;
+  const normalized = normalizeNewYearBlueprint(blueprint);
+  const saveNote = options.saveNote !== false;
+
+  let resolvedTz = options.timeZone?.trim() || '';
+  if (!resolvedTz) {
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('telegram_timezone')
+      .eq('id', userId)
+      .maybeSingle();
+    resolvedTz = prof?.telegram_timezone || 'Africa/Cairo';
+  }
+
+  const started = isNewYearStartedInTimezone(new Date(), targetYear, resolvedTz);
+
+  if (!started) {
+    const payload = {
+      user_id: userId,
+      target_year: targetYear,
+      timezone: resolvedTz,
+      blueprint: normalized,
+      save_note: saveNote,
+      status: 'queued' as const,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (options.existingQueuedId) {
+      const { data: updated, error } = await supabase
+        .from('new_year_queued_plans')
+        .update(payload)
+        .eq('id', options.existingQueuedId)
+        .eq('user_id', userId)
+        .eq('status', 'queued')
+        .select('*')
+        .single();
+      if (error) throw error;
+      return {
+        status: 'queued',
+        timezone: resolvedTz,
+        targetYear,
+        queuedPlan: updated as QueuedNewYearPlanRecord,
+        result: null,
+      };
+    }
+
+    const { data: inserted, error } = await supabase
+      .from('new_year_queued_plans')
+      .insert(payload)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return {
+      status: 'queued',
+      timezone: resolvedTz,
+      targetYear,
+      queuedPlan: inserted as QueuedNewYearPlanRecord,
+      result: null,
+    };
+  }
+
+  const result = await commitNewYearBlueprint(supabase, userId, normalized, { saveNote });
+  await supabase.from('new_year_queued_plans').insert({
+    user_id: userId,
+    target_year: targetYear,
+    timezone: resolvedTz,
+    blueprint: normalized,
+    save_note: saveNote,
+    status: 'launched',
+    launched_at: new Date().toISOString(),
+    telegram_sent: false,
+    commit_summary: result,
+  });
+
+  return {
+    status: 'launched',
+    timezone: resolvedTz,
+    targetYear,
+    queuedPlan: null,
+    result,
   };
 }

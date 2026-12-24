@@ -3,14 +3,101 @@ import { createServerClient } from '@/lib/supabase-server';
 import { generatePlainText, generateStructuredJson } from '@/lib/ai-providers';
 import { parseNewYearPlanPdfWithGemini } from '@/lib/ai-media-server';
 import {
-  commitNewYearBlueprint,
   computeWrapped2026Stats,
+  isNewYearStartedInTimezone,
   normalizeNewYearBlueprint,
+  queueOrCommitNewYearBlueprint,
   type NewYearPlanBlueprint,
 } from '@/lib/new-year';
+import { releaseDueNewYearPlans } from '@/lib/new-year-release';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+/**
+ * Handles `GET /api/ai/new-year` to release any queued plans whose New Year
+ * midnight has arrived and return the signed-in user's queued 2027 Vault plans.
+ */
+export async function GET() {
+  try {
+    const supabase = await createServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+
+    const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
+    const releaseSummary = await releaseDueNewYearPlans(supabase, botToken, {
+      onlyUserId: user.id,
+    });
+
+    const [{ data: profile }, { data: queuedPlans }] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('telegram_timezone')
+        .eq('id', user.id)
+        .maybeSingle(),
+      supabase
+        .from('new_year_queued_plans')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('status', 'queued')
+        .order('created_at', { ascending: false }),
+    ]);
+
+    const timezone = profile?.telegram_timezone || 'Africa/Cairo';
+    const newYearStarted = isNewYearStartedInTimezone(new Date(), 2027, timezone);
+
+    return NextResponse.json({
+      queuedPlans: queuedPlans || [],
+      timezone,
+      newYearStarted,
+      justReleasedCount: releaseSummary.launched,
+    });
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Could not fetch 2027 vault.' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * Handles `DELETE /api/ai/new-year?id=...` so the user can remove/cancel a
+ * queued 2027 plan before midnight Jan 1.
+ */
+export async function DELETE(req: NextRequest) {
+  try {
+    const supabase = await createServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+    const id = req.nextUrl.searchParams.get('id');
+    if (!id) {
+      return NextResponse.json({ error: 'Plan id is required.' }, { status: 400 });
+    }
+
+    const { error } = await supabase
+      .from('new_year_queued_plans')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .eq('status', 'queued');
+
+    if (error) throw error;
+    return NextResponse.json({ ok: true });
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Could not delete queued plan.' },
+      { status: 500 }
+    );
+  }
+}
 
 /**
  * Handles `POST /api/ai/new-year` for all 2027 New Year Experience workflows:
@@ -221,10 +308,12 @@ My 2026 Context:
       if (!body?.blueprint) {
         return NextResponse.json({ error: 'Blueprint payload is required.' }, { status: 400 });
       }
-      const result = await commitNewYearBlueprint(supabase, user.id, body.blueprint, {
+      const outcome = await queueOrCommitNewYearBlueprint(supabase, user.id, body.blueprint, {
         saveNote: body?.saveNote !== false,
+        targetYear: 2027,
+        existingQueuedId: typeof body?.queuedId === 'string' ? body.queuedId : null,
       });
-      return NextResponse.json({ result });
+      return NextResponse.json(outcome);
     }
 
     return NextResponse.json({ error: 'Unsupported New Year AI mode.' }, { status: 400 });

@@ -9,6 +9,7 @@ import {
   getConfiguredTelegramChatId,
   sendTelegramMarkdown,
 } from '@/lib/telegram-actions';
+import { releaseDueNewYearPlans } from '@/lib/new-year-release';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -103,14 +104,16 @@ export async function GET(req: NextRequest) {
     const tgToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
 
     // Fast path for 5-minute GitHub Actions / external scheduler hitting per-user Telegram schedules
+    // AND releasing any queued New Year 2027 blueprints once midnight Jan 1 arrives in user's timezone
     if (modeParam === 'telegram_schedules') {
-      if (!tgToken) {
-        return NextResponse.json({ checked: 0, sent: 0, skipped: 'No bot token' });
-      }
-      const dispatchRes = await dispatchDueTelegramSchedules(supabase, tgToken);
+      const [dispatchRes, nyRes] = await Promise.all([
+        tgToken ? dispatchDueTelegramSchedules(supabase, tgToken) : Promise.resolve({ checked: 0, sent: 0 }),
+        releaseDueNewYearPlans(supabase, tgToken || ''),
+      ]);
       return NextResponse.json({
         mode: 'telegram_schedules',
         ...dispatchRes,
+        newYearReleased: nyRes,
       });
     }
 
@@ -322,9 +325,14 @@ Keep it warm, structured, and concise.
 
     const succeeded = results.filter((r) => r.status === 'success').length;
 
-    // Optional Morning / Evening Telegram Chief of Staff + per-user scheduled Telegram messages
+    // Optional Morning / Evening Telegram Chief of Staff + per-user scheduled Telegram messages + New Year midnight vault
     let telegramDispatched = false;
     let customSchedulesSent = 0;
+    try {
+      await releaseDueNewYearPlans(supabase, tgToken || '');
+    } catch (nyErr) {
+      console.warn('[daily-summary] New Year release warning:', nyErr);
+    }
     if (tgToken) {
       try {
         const schedRes = await dispatchDueTelegramSchedules(supabase, tgToken);

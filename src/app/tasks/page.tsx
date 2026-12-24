@@ -1,5 +1,6 @@
 import TasksClient from '@/components/TasksClient';
 import { createServerClient } from '@/lib/supabase-server';
+import { releaseDueNewYearPlans } from '@/lib/new-year-release';
 import type { Task, TaskFolder } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,9 @@ export default async function TasksPage() {
 
     if (user) {
       initialUserId = user.id;
+      await releaseDueNewYearPlans(supabase, process.env.TELEGRAM_BOT_TOKEN?.trim() || '', {
+        onlyUserId: user.id,
+      }).catch(() => null);
       const [tasksRes, foldersRes] = await Promise.all([
         supabase
           .from('tasks')
