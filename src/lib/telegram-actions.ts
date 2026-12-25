@@ -384,8 +384,8 @@ export async function dispatchDueTelegramSchedules(
       .split(':')
       .map(Number);
     const targetMinutes = (sh || 0) * 60 + (sm || 0);
-    // Allow up to 180-minute catch-up window so GitHub Actions queue delays or Vercel daily cron never miss a scheduled briefing
-    if (localMinutes < targetMinutes || localMinutes > targetMinutes + 180) {
+    // Allow up to 360-minute (6-hour) catch-up window so heavily throttled GitHub Actions queues still deliver same-day briefings
+    if (localMinutes < targetMinutes || localMinutes > targetMinutes + 360) {
       continue;
     }
 
