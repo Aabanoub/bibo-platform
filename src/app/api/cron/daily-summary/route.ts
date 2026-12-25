@@ -10,6 +10,7 @@ import {
   sendTelegramMarkdown,
 } from '@/lib/telegram-actions';
 import { releaseDueNewYearPlans } from '@/lib/new-year-release';
+import { dispatchDueScheduledNotifications } from '@/lib/notification-dispatcher';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -102,17 +103,22 @@ export async function GET(req: NextRequest) {
     const modeParam = req.nextUrl.searchParams.get('mode');
     const tgToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
 
-    // Fast path for 5-minute GitHub Actions / external scheduler hitting per-user Telegram schedules
-    // AND releasing any queued New Year 2027 blueprints once midnight Jan 1 arrives in user's timezone
+    // Fast path for 5-minute external/GitHub cron hitting ALL Telegram schedules,
+    // scheduled task/countdown reminders, AND releasing New Year 2027 vault plans
     if (modeParam === 'telegram_schedules') {
-      const [dispatchRes, nyRes] = await Promise.all([
+      const [dispatchRes, nyRes, notifRes] = await Promise.all([
         tgToken ? dispatchDueTelegramSchedules(supabase, tgToken) : Promise.resolve({ checked: 0, sent: 0 }),
         releaseDueNewYearPlans(supabase, tgToken || ''),
+        dispatchDueScheduledNotifications(supabase),
       ]);
       return NextResponse.json({
         mode: 'telegram_schedules',
         ...dispatchRes,
         newYearReleased: nyRes,
+        notificationsDispatched: {
+          total: notifRes.total,
+          sentCount: notifRes.sentCount,
+        },
       });
     }
 

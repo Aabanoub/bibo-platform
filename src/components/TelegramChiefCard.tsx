@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -65,6 +65,7 @@ export default function TelegramChiefCard() {
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [sendingNow, setSendingNow] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const hasLoadedInitialRef = useRef(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -84,7 +85,7 @@ export default function TelegramChiefCard() {
     }
   };
 
-  const refreshDraftPreview = async (overrideSections?: TelegramScheduleSections) => {
+  const refreshDraftPreview = useCallback(async (overrideSections?: TelegramScheduleSections) => {
     setLoadingDraft(true);
     setFeedback(null);
     try {
@@ -104,14 +105,18 @@ export default function TelegramChiefCard() {
     } finally {
       setLoadingDraft(false);
     }
-  };
+  }, [sections]);
 
   useEffect(() => {
     if (isOpen) {
       loadData().then(() => {
-        if (!customMessage) refreshDraftPreview();
+        if (!hasLoadedInitialRef.current) {
+          hasLoadedInitialRef.current = true;
+          void refreshDraftPreview();
+        }
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const handleSaveTelegramLink = async () => {

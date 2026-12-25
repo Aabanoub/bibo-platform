@@ -389,6 +389,30 @@ export async function dispatchDueTelegramSchedules(
       continue;
     }
 
+    // If created today AFTER its target send time had already passed by >14 minutes, wait until tomorrow
+    if (sched.created_at) {
+      try {
+        const createdDt = new Date(sched.created_at);
+        const createdParts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).formatToParts(createdDt);
+        const gp = (type: string) => createdParts.find((p) => p.type === type)?.value || '';
+        const createdLocalDate = `${gp('year')}-${gp('month')}-${gp('day')}`;
+        const createdLocalMinutes = (Number(gp('hour')) % 24) * 60 + Number(gp('minute'));
+        if (createdLocalDate === localDate && createdLocalMinutes > targetMinutes + 14) {
+          continue;
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+
     const sections: TelegramScheduleSections = {
       tasks: true,
       habits: true,

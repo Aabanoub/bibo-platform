@@ -52,7 +52,10 @@ export default function PaydayChecklistCard({
   const [archiving, setArchiving] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
 
-  const checklist: ChecklistItem[] = cycle.checklist || [];
+  const checklist: ChecklistItem[] = useMemo(
+    () => cycle.checklist || [],
+    [cycle.checklist]
+  );
 
   // Tally Calculations
   const { completedCount, totalCount, distributedAmount, remainingAmount, isAllDone } =
