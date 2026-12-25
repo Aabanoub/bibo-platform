@@ -6,6 +6,7 @@ import { sendTelegramNotification } from '@/lib/notifications';
 import { toLocalDateStr, parseLocalDate } from '@/lib/date-utils';
 import type { Habit, HabitLog, HabitFrequency, TaskFolder } from '@/types';
 import { getExamDaysLeft, isEssentialExamHabit, EXAM_SURVIVAL_THRESHOLD_DAYS } from '@/lib/exam-survival';
+import CollapsibleSection from '@/components/ui/CollapsibleSection';
 import {
   Plus,
   Trash2,
@@ -701,47 +702,56 @@ export default function HabitsPage() {
           </div>
         )}
 
-        {/* Stats Bar */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Habits</p>
-              <p className="text-xl sm:text-2xl font-bold text-purple-400 mt-0.5 tabular-nums">{habits.length}</p>
+        {/* Secondary Stats Bar (Collapsed by Default with Live Peek Summary) */}
+        <CollapsibleSection
+          storageKey="habits_stats_drawer"
+          className="mb-5"
+          title="Habit Metrics & Best Streaks"
+          summary={`${todayCompleted}/${todayTotal} today (${todayRate}%) · Best streak: ${habits.length > 0 ? Math.max(...habits.map((h) => computeStreak(habitLogs(h.id), h.frequency))) : 0}d`}
+          icon={<BarChart3 className="w-4 h-4" />}
+          accent="purple"
+        >
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Habits</p>
+                <p className="text-xl sm:text-2xl font-bold text-purple-400 mt-0.5 tabular-nums">{habits.length}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/25 text-purple-300 shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/25 text-purple-300 shrink-0">
-              <Sparkles className="w-4 h-4" />
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Done Today</p>
+                <p className="text-xl sm:text-2xl font-bold text-emerald-400 mt-0.5 tabular-nums">{todayCompleted}/{todayTotal}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Today&apos;s Rate</p>
+                <p className="text-xl sm:text-2xl font-bold text-cyan-400 mt-0.5 tabular-nums">{todayRate}%</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 shrink-0">
+                <BarChart3 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Best Streak</p>
+                <p className="text-xl sm:text-2xl font-bold text-amber-400 mt-0.5 tabular-nums">
+                  {habits.length > 0 ? Math.max(...habits.map((h) => computeStreak(habitLogs(h.id), h.frequency))) : 0}d
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-300 shrink-0">
+                <Flame className="w-4 h-4" />
+              </div>
             </div>
           </div>
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Done Today</p>
-              <p className="text-xl sm:text-2xl font-bold text-emerald-400 mt-0.5 tabular-nums">{todayCompleted}/{todayTotal}</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 shrink-0">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Today&apos;s Rate</p>
-              <p className="text-xl sm:text-2xl font-bold text-cyan-400 mt-0.5 tabular-nums">{todayRate}%</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 shrink-0">
-              <BarChart3 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Best Streak</p>
-              <p className="text-xl sm:text-2xl font-bold text-amber-400 mt-0.5 tabular-nums">
-                {habits.length > 0 ? Math.max(...habits.map((h) => computeStreak(habitLogs(h.id), h.frequency))) : 0}d
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-300 shrink-0">
-              <Flame className="w-4 h-4" />
-            </div>
-          </div>
-        </div>
+        </CollapsibleSection>
 
         {/* Add Habit Form */}
         {showForm && (

@@ -34,6 +34,7 @@ import {
 import { CATEGORIES, CATEGORY_EMOJI, QUICK_AMOUNTS } from '@/lib/finance-constants';
 import DopamineEconomyCard from '@/components/DopamineEconomyCard';
 import PaydayChecklistCard from '@/components/PaydayChecklistCard';
+import CollapsibleSection from '@/components/ui/CollapsibleSection';
 import {
   SalaryPlan,
   SalaryCycle,
@@ -822,51 +823,6 @@ export default function FinanceClient({
           </div>
         </div>
 
-        {/* ── AI CFO CASHFLOW FORECAST CARD ── */}
-        {transactions.length > 0 && (
-          <div
-            className={`mb-4 rounded-2xl border p-3.5 sm:p-4 transition-all ${
-              cfoForecast.riskLevel === 'alert'
-                ? 'bg-rose-950/25 border-rose-500/35'
-                : cfoForecast.riskLevel === 'caution'
-                ? 'bg-amber-950/25 border-amber-500/35'
-                : 'bg-emerald-950/20 border-emerald-500/25'
-            }`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>AI CFO Cashflow Forecast</span>
-                </p>
-                <p className="text-xs sm:text-sm text-slate-200 font-medium">
-                  {cfoForecast.cfoHeadline}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] shrink-0">
-                <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
-                  Burn: ${cfoForecast.dailyBurnRate.toFixed(2)}/d
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
-                  Safe/day: ${cfoForecast.safeDailySpend.toFixed(2)}
-                </span>
-                {cfoForecast.topCategory && (
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-amber-300 font-medium">
-                    Top: {cfoForecast.topCategory.name} ({cfoForecast.topCategory.sharePct}%)
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── DOPAMINE ECONOMY (STUDY & HABITS REWARD BUDGET) ── */}
-        <DopamineEconomyCard
-          transactions={transactions}
-          currency={salaryPlan?.currency || 'EGP'}
-          onRedeemTreat={openTreatRedeemModal}
-        />
-
         {/* Filters Bar: Opens directly below the Scope & Filters bar */}
         {showFilters && (
           <div className="mb-4 p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 animate-in fade-in duration-150 shadow-md">
@@ -1042,46 +998,120 @@ export default function FinanceClient({
           </div>
         </div>
 
-        {/* Daily Spending Graph */}
-        <div className="mb-6 p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs sm:text-sm font-semibold text-slate-300">
-              Daily Spending Trends — {currentMonthName}
-            </h2>
-            <span className="text-[10px] text-slate-500">
-              Peak: ${actualMaxSpending.toFixed(2)}
-            </span>
-          </div>
-
-          <div className="flex items-end gap-[2px] sm:gap-1 h-28 sm:h-32 pt-2">
-            {dailySpending.map((d) => (
+        {/* ── COLLAPSIBLE INSIGHTS DRAWER (AI CFO FORECAST + DOPAMINE ECONOMY + SPEND GRAPH) ── */}
+        <CollapsibleSection
+          storageKey="fin_insights_drawer"
+          className="mb-6"
+          title="Cashflow Forecast, Spend Trends & Reward Budget"
+          badge={
+            cfoForecast.riskLevel === 'alert'
+              ? 'Alert'
+              : cfoForecast.riskLevel === 'caution'
+              ? 'Caution'
+              : undefined
+          }
+          summary={
+            transactions.length > 0
+              ? `Burn $${cfoForecast.dailyBurnRate.toFixed(2)}/d · Safe $${cfoForecast.safeDailySpend.toFixed(2)}/d · Peak $${actualMaxSpending.toFixed(2)}`
+              : 'View AI cashflow forecast, monthly spend chart & reward budget'
+          }
+          icon={<Sparkles className="w-4 h-4" />}
+          accent={
+            cfoForecast.riskLevel === 'alert'
+              ? 'rose'
+              : cfoForecast.riskLevel === 'caution'
+              ? 'amber'
+              : 'emerald'
+          }
+        >
+          <div className="space-y-4">
+            {/* AI CFO Cashflow Forecast Card */}
+            {transactions.length > 0 && (
               <div
-                key={d.day}
-                className="flex-1 flex flex-col items-center justify-end h-full group relative"
+                className={`rounded-2xl border p-3.5 sm:p-4 transition-all ${
+                  cfoForecast.riskLevel === 'alert'
+                    ? 'bg-rose-950/25 border-rose-500/35'
+                    : cfoForecast.riskLevel === 'caution'
+                    ? 'bg-amber-950/25 border-amber-500/35'
+                    : 'bg-emerald-950/20 border-emerald-500/25'
+                }`}
               >
-                <div
-                  className="w-full rounded-t-sm transition-all group-hover:opacity-100 min-h-[3px]"
-                  style={{
-                    height: d.amount > 0 ? `${(d.amount / maxSpending) * 100}%` : '3px',
-                    backgroundColor: d.amount > 0 ? '#10b981' : '#334155',
-                    opacity: d.amount > 0 ? 0.85 : 0.25,
-                  }}
-                />
-                {/* Hover Tooltip */}
-                <div className="absolute bottom-full mb-1.5 hidden group-hover:flex flex-col items-center z-20 pointer-events-none">
-                  <div className="bg-slate-800 text-[10px] text-white font-medium rounded-lg px-2 py-1 whitespace-nowrap shadow-xl border border-slate-700">
-                    Day {d.day}: ${d.amount.toFixed(2)}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>AI CFO Cashflow Forecast</span>
+                    </p>
+                    <p className="text-xs sm:text-sm text-slate-200 font-medium">
+                      {cfoForecast.cfoHeadline}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] shrink-0">
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
+                      Burn: ${cfoForecast.dailyBurnRate.toFixed(2)}/d
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300 font-mono">
+                      Safe/day: ${cfoForecast.safeDailySpend.toFixed(2)}
+                    </span>
+                    {cfoForecast.topCategory && (
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-amber-300 font-medium">
+                        Top: {cfoForecast.topCategory.name} ({cfoForecast.topCategory.sharePct}%)
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
+            )}
+
+            {/* Dopamine Economy (Study & Habits Reward Budget) */}
+            <DopamineEconomyCard
+              transactions={transactions}
+              currency={salaryPlan?.currency || 'EGP'}
+              onRedeemTreat={openTreatRedeemModal}
+            />
+
+            {/* Daily Spending Graph */}
+            <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-xs sm:text-sm font-semibold text-slate-300">
+                  Daily Spending Trends — {currentMonthName}
+                </h2>
+                <span className="text-[10px] text-slate-500">
+                  Peak: ${actualMaxSpending.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="flex items-end gap-[2px] sm:gap-1 h-28 sm:h-32 pt-2">
+                {dailySpending.map((d) => (
+                  <div
+                    key={d.day}
+                    className="flex-1 flex flex-col items-center justify-end h-full group relative"
+                  >
+                    <div
+                      className="w-full rounded-t-sm transition-all group-hover:opacity-100 min-h-[3px]"
+                      style={{
+                        height: d.amount > 0 ? `${(d.amount / maxSpending) * 100}%` : '3px',
+                        backgroundColor: d.amount > 0 ? '#10b981' : '#334155',
+                        opacity: d.amount > 0 ? 0.85 : 0.25,
+                      }}
+                    />
+                    {/* Hover Tooltip */}
+                    <div className="absolute bottom-full mb-1.5 hidden group-hover:flex flex-col items-center z-20 pointer-events-none">
+                      <div className="bg-slate-800 text-[10px] text-white font-medium rounded-lg px-2 py-1 whitespace-nowrap shadow-xl border border-slate-700">
+                        Day {d.day}: ${d.amount.toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between mt-1.5 text-[10px] text-slate-500">
+                <span>Day 1</span>
+                <span>Day {Math.floor(dailySpending.length / 2)}</span>
+                <span>Day {dailySpending.length}</span>
+              </div>
+            </div>
           </div>
-          <div className="flex justify-between mt-1.5 text-[10px] text-slate-500">
-            <span>Day 1</span>
-            <span>Day {Math.floor(dailySpending.length / 2)}</span>
-            <span>Day {dailySpending.length}</span>
-          </div>
-        </div>
+        </CollapsibleSection>
 
         {/* ── TRANSACTIONS LIST ── */}
         <div className="rounded-2xl bg-slate-900/90 border border-slate-800 shadow-md overflow-hidden">

@@ -24,6 +24,7 @@ import {
 } from '@/lib/spend-focus-correlation';
 import SpendFocusHeatmapCard from '@/components/SpendFocusHeatmapCard';
 import LifeWallCard from '@/components/LifeWallCard';
+import CollapsibleSection from '@/components/ui/CollapsibleSection';
 import {
   Sparkles,
   CheckCircle2,
@@ -589,42 +590,56 @@ Score out of 10 with brief justification based specifically on this 7-day window
           </div>
         </div>
 
-        {/* 30-Day Spend & Focus Correlation Heatmap */}
-        <SpendFocusHeatmapCard matrix={spendFocusMatrix} />
+        {/* Deep Analytics Drawer (Heatmaps, 365-Day Life Wall & Cross-Domain AI Correlations) */}
+        <CollapsibleSection
+          storageKey="review_deep_analytics"
+          title="30-Day Heatmaps, 365-Day Life Wall & Correlations"
+          summary={
+            correlations?.bullets?.[0] ||
+            'Spend & focus correlation grid, yearly visual activity wall & study pace calibration'
+          }
+          icon={<Sparkles size={16} />}
+          accent="purple"
+        >
+          <div className="space-y-6">
+            {/* 30-Day Spend & Focus Correlation Heatmap */}
+            <SpendFocusHeatmapCard matrix={spendFocusMatrix} />
 
-        {/* 365-Day Visual Study & Life Wall + Shareable Snapshot Card */}
-        <LifeWallCard userName={userName} />
+            {/* 365-Day Visual Study & Life Wall + Shareable Snapshot Card */}
+            <LifeWallCard userName={userName} />
 
-        {/* Cross-Domain Life Correlations */}
-        {correlations && correlations.bullets.length > 0 && (
-          <div className="rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-950/25 via-zinc-900 to-zinc-900 p-4 sm:p-5 space-y-2.5">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <h3 className="text-xs sm:text-sm font-bold text-purple-300 flex items-center gap-2 uppercase tracking-wider">
-                <Sparkles size={15} className="text-purple-400" />
-                <span>Cross-Domain Life Correlations (30-Day AI Intelligence)</span>
-              </h3>
-              {calibration && calibration.totalSamples >= 2 && (
-                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
-                  Study Pace: {calibration.overallBiasRatio}x
-                </span>
-              )}
-            </div>
-            <ul className="space-y-1.5 text-xs sm:text-sm text-zinc-200">
-              {correlations.bullets.map((b, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="text-purple-400 mt-0.5">•</span>
-                  <span>{b}</span>
-                </li>
-              ))}
-              {calibration && calibration.totalSamples >= 2 && (
-                <li className="flex items-start gap-2">
-                  <span className="text-indigo-400 mt-0.5">•</span>
-                  <span>{calibration.headline}</span>
-                </li>
-              )}
-            </ul>
+            {/* Cross-Domain Life Correlations */}
+            {correlations && correlations.bullets.length > 0 && (
+              <div className="rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-950/25 via-zinc-900 to-zinc-900 p-4 sm:p-5 space-y-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-purple-300 flex items-center gap-2 uppercase tracking-wider">
+                    <Sparkles size={15} className="text-purple-400" />
+                    <span>Cross-Domain Life Correlations (30-Day AI Intelligence)</span>
+                  </h3>
+                  {calibration && calibration.totalSamples >= 2 && (
+                    <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
+                      Study Pace: {calibration.overallBiasRatio}x
+                    </span>
+                  )}
+                </div>
+                <ul className="space-y-1.5 text-xs sm:text-sm text-zinc-200">
+                  {correlations.bullets.map((b, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-purple-400 mt-0.5">•</span>
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                  {calibration && calibration.totalSamples >= 2 && (
+                    <li className="flex items-start gap-2">
+                      <span className="text-indigo-400 mt-0.5">•</span>
+                      <span>{calibration.headline}</span>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
           </div>
-        )}
+        </CollapsibleSection>
 
         {/* AI Review Output with Rich Markdown + Tables */}
         {aiReview && (

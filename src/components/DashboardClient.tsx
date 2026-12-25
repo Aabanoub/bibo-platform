@@ -24,6 +24,7 @@ import { useNavigation } from '@/context/NavigationContext';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import CountdownWidget from '@/components/CountdownWidget';
 import ExamSurvivalBanner from '@/components/ExamSurvivalBanner';
+import CollapsibleSection from '@/components/ui/CollapsibleSection';
 import { getNewYearCountdown, type NewYearCountdownState } from '@/lib/new-year';
 import {
   type DashboardData,
@@ -432,50 +433,10 @@ export default function DashboardClient({
       {/* Anchored Countdown Timer & Push Reminders */}
       <CountdownWidget />
 
-      {/* New Year 2027 Transformation Studio Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-r from-[#1a1528] via-[#15182e] to-[#0f172a] p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                <Sparkles size={12} />
-                New Year 2027 Studio
-              </span>
-              {nyCountdown && (
-                <span className="text-xs font-semibold text-amber-200/90 tabular-nums">
-                  {nyCountdown.isPostNewYear
-                    ? 'Happy 2027!'
-                    : `${nyCountdown.days}d ${nyCountdown.hours}h ${nyCountdown.minutes}m to 2027`}
-                </span>
-              )}
-            </div>
-            <p className="text-sm font-bold text-white">
-              Co-think your 2027 goals with AI or import an external Year Plan PDF into Tasks &amp; Habits
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href="/new-year"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 hover:brightness-110 transition"
-            >
-              <Sparkles size={14} />
-              <span>Design 2027 Plan</span>
-            </Link>
-            <Link
-              href="/new-year"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition"
-            >
-              <Upload size={14} />
-              <span>Upload Plan PDF</span>
-            </Link>
-          </div>
-        </div>
-      </section>
-
       {/* Exam Survival Mode (Auto-activates when an exam is <= 5 days away) */}
       <ExamSurvivalBanner />
 
-      {/* Summary Cards */}
+      {/* Summary Cards (Primary Daily Overview) */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {summaryCards.map((card) => (
           <Link
@@ -508,64 +469,112 @@ export default function DashboardClient({
         ))}
       </section>
 
-      {/* Platform Apps & AI Suite (Filtered dynamically against Mobile Bottom Nav) */}
-      {platformTools.length > 0 && (
-        <section>
-          <h2 className="mb-3 flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-2">
-              <Sparkles size={15} className="text-blue-400" />
-              Platform Apps & Tools
-            </span>
-          </h2>
-          <div
-            className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-              platformTools.length >= 3 ? 'lg:grid-cols-3 xl:grid-cols-4' : 'lg:grid-cols-2'
-            }`}
-          >
-            {platformTools.map((tool) => (
-              <Link
-                key={tool.title}
-                href={tool.href}
-                className={`group relative overflow-hidden rounded-2xl border ${tool.border} bg-gradient-to-br ${tool.gradient} p-4 transition hover:border-opacity-60 hover:scale-[1.01] active:scale-[0.98]`}
-              >
-                <div className="flex items-center gap-3 mb-2">
-                  <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${tool.iconBg}`}>
-                    {tool.icon}
-                  </div>
-                  <h3 className="font-semibold text-white text-sm">{tool.title}</h3>
+      {/* Secondary: Apps, Quick Actions & Seasonal Studio (Collapsed by Default) */}
+      {(platformTools.length > 0 || quickActions.length > 0) && (
+        <CollapsibleSection
+          storageKey="dash_tools_drawer"
+          title="Workspace Apps & Quick Actions"
+          badge={`${platformTools.length + quickActions.length} shortcuts`}
+          summary="Focus Timer, AI Chat, Weekly Review, Quick Add & utilities"
+          icon={<Zap size={16} />}
+          accent="blue"
+        >
+          <div className="space-y-6">
+            {platformTools.length > 0 && (
+              <div>
+                <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <Sparkles size={14} className="text-blue-400" />
+                  Platform Apps &amp; Tools
+                </h2>
+                <div
+                  className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+                    platformTools.length >= 3 ? 'lg:grid-cols-3 xl:grid-cols-4' : 'lg:grid-cols-2'
+                  }`}
+                >
+                  {platformTools.map((tool) => (
+                    <Link
+                      key={tool.title}
+                      href={tool.href}
+                      className={`group relative overflow-hidden rounded-2xl border ${tool.border} bg-gradient-to-br ${tool.gradient} p-4 transition hover:border-opacity-60 hover:scale-[1.01] active:scale-[0.98]`}
+                    >
+                      <div className="flex items-center gap-3 mb-2">
+                        <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${tool.iconBg}`}>
+                          {tool.icon}
+                        </div>
+                        <h3 className="font-semibold text-white text-sm">{tool.title}</h3>
+                      </div>
+                      <p className="text-xs text-slate-400">{tool.desc}</p>
+                    </Link>
+                  ))}
                 </div>
-                <p className="text-xs text-slate-400">{tool.desc}</p>
-              </Link>
-            ))}
+              </div>
+            )}
+
+            {quickActions.length > 0 && (
+              <div>
+                <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <Zap size={13} className="text-yellow-400" />
+                  Quick Actions
+                </h2>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                  {quickActions.map((action) => (
+                    <Link
+                      key={action.label}
+                      href={action.href}
+                      className="group flex items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/40 px-4 py-3.5 transition-all duration-200 hover:border-slate-600 hover:bg-slate-800/70 active:scale-95"
+                    >
+                      <span className={`${action.color} transition-transform duration-200 group-hover:scale-110`}>
+                        {action.icon}
+                      </span>
+                      <span className="text-sm font-medium text-slate-300 group-hover:text-white">
+                        {action.label}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        </section>
+        </CollapsibleSection>
       )}
 
-      {/* Quick Actions (Filtered dynamically against Mobile Bottom Nav) */}
-      {quickActions.length > 0 && (
-        <section>
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
-            <Zap size={14} className="text-yellow-400" />
-            Quick Actions
-          </h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {quickActions.map((action) => (
-              <Link
-                key={action.label}
-                href={action.href}
-                className="group flex items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/40 px-4 py-3.5 transition-all duration-200 hover:border-slate-600 hover:bg-slate-800/70 active:scale-95"
-              >
-                <span className={`${action.color} transition-transform duration-200 group-hover:scale-110`}>
-                  {action.icon}
-                </span>
-                <span className="text-sm font-medium text-slate-300 group-hover:text-white">
-                  {action.label}
-                </span>
-              </Link>
-            ))}
+      {/* Secondary: New Year 2027 Studio Banner (Collapsed by Default) */}
+      <CollapsibleSection
+        storageKey="dash_ny_2027"
+        title="New Year 2027 Transformation Studio"
+        badge={
+          nyCountdown
+            ? nyCountdown.isPostNewYear
+              ? 'Happy 2027!'
+              : `${nyCountdown.days}d ${nyCountdown.hours}h left`
+            : '2027 Plan'
+        }
+        summary="Co-think your 2027 goals with AI or import a Year Plan PDF"
+        icon={<Sparkles size={16} />}
+        accent="amber"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-semibold text-white">
+            Co-think your 2027 goals with AI or import an external Year Plan PDF into Tasks &amp; Habits
+          </p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/new-year"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 hover:brightness-110 transition"
+            >
+              <Sparkles size={14} />
+              <span>Design 2027 Plan</span>
+            </Link>
+            <Link
+              href="/new-year"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition"
+            >
+              <Upload size={14} />
+              <span>Upload Plan PDF</span>
+            </Link>
           </div>
-        </section>
-      )}
+        </div>
+      </CollapsibleSection>
     </div>
   );
 }
