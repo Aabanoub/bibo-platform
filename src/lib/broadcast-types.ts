@@ -299,6 +299,32 @@ export function toYouTubeEmbedUrl(url: string): string | null {
   return null;
 }
 
+function sanitizeCssColor(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim().slice(0, 64);
+  if (!trimmed || /[;{}()\\<>'"`]/.test(trimmed) && !/^(?:rgba?|hsla?)\(\s*[\d.,\s%]+\)$/i.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+/** Escapes quotes, parentheses, backslashes, and whitespace for safe `url("...")` CSS interpolation. */
+export function toSafeCssUrl(raw: unknown): string {
+  const safe = sanitizePopupUrl(raw);
+  if (!safe) return '';
+  const map: Record<string, string> = {
+    '"': '%22',
+    "'": '%27',
+    '(': '%28',
+    ')': '%29',
+    '\\': '%5C',
+    '\n': '%0A',
+    '\r': '%0D',
+    '\t': '%09',
+  };
+  return safe.replace(/["'()\\\n\r\t]/g, (ch) => map[ch] || '');
+}
+
 function clamp(n: unknown, min: number, max: number, fallback: number): number {
   const num = Number(n);
   if (!Number.isFinite(num)) return fallback;
@@ -319,11 +345,9 @@ export function sanitizeBroadcastPayload(raw: any): Omit<PopupBroadcast, 'id'> {
 
   const background: CanvasBackground = {
     type: bgType,
-    color: typeof rawBg.color === 'string' ? rawBg.color.slice(0, 64) : '#0f172a',
-    gradientFrom:
-      typeof rawBg.gradientFrom === 'string' ? rawBg.gradientFrom.slice(0, 64) : '#0f172a',
-    gradientTo:
-      typeof rawBg.gradientTo === 'string' ? rawBg.gradientTo.slice(0, 64) : '#312e81',
+    color: sanitizeCssColor(rawBg.color, '#0f172a'),
+    gradientFrom: sanitizeCssColor(rawBg.gradientFrom, '#0f172a'),
+    gradientTo: sanitizeCssColor(rawBg.gradientTo, '#312e81'),
     gradientAngle: Math.round(clamp(rawBg.gradientAngle, 0, 360, 135)),
     imageUrl: sanitizePopupUrl(rawBg.imageUrl),
   };
@@ -369,13 +393,13 @@ export function sanitizeBroadcastPayload(raw: any): Omit<PopupBroadcast, 'id'> {
       fontWeight,
       fontStyle: item?.fontStyle === 'italic' ? 'italic' : 'normal',
       textAlign,
-      textColor: typeof item?.textColor === 'string' ? item.textColor.slice(0, 64) : '#ffffff',
+      textColor: sanitizeCssColor(item?.textColor, '#ffffff'),
       fillColor:
-        typeof item?.fillColor === 'string' ? item.fillColor.slice(0, 64) : '#3b82f6',
-      fillGradientTo:
-        typeof item?.fillGradientTo === 'string' ? item.fillGradientTo.slice(0, 64) : '',
-      borderColor:
-        typeof item?.borderColor === 'string' ? item.borderColor.slice(0, 64) : 'rgba(255,255,255,0.2)',
+        item?.fillColor === 'transparent'
+          ? 'transparent'
+          : sanitizeCssColor(item?.fillColor, '#3b82f6'),
+      fillGradientTo: item?.fillGradientTo ? sanitizeCssColor(item.fillGradientTo, '') : '',
+      borderColor: sanitizeCssColor(item?.borderColor, 'rgba(255,255,255,0.2)'),
       borderWidth: Math.round(clamp(item?.borderWidth, 0, 20, 0)),
       borderRadius: Math.round(clamp(item?.borderRadius, 0, 999, 12)),
       shadow: Boolean(item?.shadow),
@@ -417,10 +441,7 @@ export function sanitizeBroadcastPayload(raw: any): Omit<PopupBroadcast, 'id'> {
     background,
     elements,
     backdrop_style: backdrop,
-    border_color:
-      typeof raw?.border_color === 'string'
-        ? raw.border_color.slice(0, 64)
-        : 'rgba(56,189,248,0.35)',
+    border_color: sanitizeCssColor(raw?.border_color, 'rgba(56,189,248,0.35)'),
     border_radius: Math.round(clamp(raw?.border_radius, 0, 48, 24)),
     starts_at: parseDateIso(raw?.starts_at),
     expires_at: parseDateIso(raw?.expires_at),

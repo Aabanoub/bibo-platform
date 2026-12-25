@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     let mode: VisionAnalysisMode = 'receipt';
 
     const contentType = req.headers.get('content-type') || '';
-    const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+    const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
     const ALLOWED_IMAGE_MIME = new Set([
       'image/jpeg',
       'image/png',
@@ -46,7 +46,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'No image file uploaded.' }, { status: 400 });
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        return NextResponse.json({ error: 'Image exceeds 10 MB limit.' }, { status: 413 });
+        return NextResponse.json(
+          { error: 'Image exceeds the 4 MB upload limit. Please compress or resize it first.' },
+          { status: 413 }
+        );
       }
 
       mimeType = file.type || 'image/jpeg';
@@ -64,7 +67,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Unsupported image MIME type.' }, { status: 400 });
       }
       if (base64Data.length > Math.ceil(MAX_IMAGE_BYTES * 1.4)) {
-        return NextResponse.json({ error: 'Image payload exceeds 10 MB limit.' }, { status: 413 });
+        return NextResponse.json(
+          { error: 'Image payload exceeds the 4 MB upload limit.' },
+          { status: 413 }
+        );
       }
     }
 

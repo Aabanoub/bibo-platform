@@ -133,8 +133,14 @@ export async function POST(req: NextRequest) {
       if (!file) {
         return NextResponse.json({ error: 'Please select a PDF or plan document to upload.' }, { status: 400 });
       }
-      if (file.size > 15 * 1024 * 1024) {
-        return NextResponse.json({ error: 'Plan file must be under 15 MB.' }, { status: 413 });
+      if (file.size > 4 * 1024 * 1024) {
+        return NextResponse.json(
+          {
+            error:
+              'Plan file exceeds the 4 MB web upload limit. Export a lighter PDF or paste/send larger PDFs directly to @bibo_platform1522_bot on Telegram (up to 15 MB).',
+          },
+          { status: 413 }
+        );
       }
 
       const fileName = ((file as File).name || '').toLowerCase();

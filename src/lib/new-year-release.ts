@@ -5,7 +5,8 @@ import {
   isNewYearStartedInTimezone,
   type QueuedNewYearPlanRecord,
 } from '@/lib/new-year';
-import { getConfiguredTelegramChatId, sendTelegramMarkdown } from '@/lib/telegram-client';
+import { sendTelegramMarkdown } from '@/lib/telegram-client';
+import { resolveUserTelegramChatId } from '@/lib/telegram-notify';
 
 export interface ReleaseNewYearPlansSummary {
   checked: number;
@@ -76,7 +77,11 @@ export async function releaseDueNewYearPlans(
         .eq('id', row.user_id)
         .maybeSingle();
 
-      const targetChatId = profile?.telegram_chat_id || getConfiguredTelegramChatId();
+      const targetChatId = await resolveUserTelegramChatId({
+        supabase,
+        userId: row.user_id,
+        prefetchedChatId: profile?.telegram_chat_id,
+      });
       const userName = profile?.full_name || 'Friend';
 
       let tgOk = false;
@@ -89,22 +94,6 @@ export async function releaseDueNewYearPlans(
         }
         if (tgOk) telegramSentCount++;
       }
-
-      // Create an idempotent celebratory in-app notification too
-      await supabase
-        .from('notifications')
-        .insert({
-          user_id: row.user_id,
-          title: `🎆 Happy New Year ${targetYear}! Your Plan Is Live`,
-          message: `Unlocked ${result.foldersCreated} folder(s), ${result.tasksCreated} tasks, and ${result.habitsCreated} habits for ${targetYear}.`,
-          type: 'ai',
-          action_url: '/tasks',
-          event_id: `new_year_launch_${targetYear}_${row.id}`,
-          is_read: false,
-          created_at: nowIso,
-        })
-        .select('id')
-        .maybeSingle();
 
       await supabase
         .from('new_year_queued_plans')

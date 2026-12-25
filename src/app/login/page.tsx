@@ -133,6 +133,7 @@ export default function LoginPage() {
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '';
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  const hasRedirectedRef = useRef(false);
 
   const activeQuip = WITTY_QUIPS[quipIndex % WITTY_QUIPS.length];
   const passwordMeter = useMemo(() => getPasswordHumor(password), [password]);
@@ -204,7 +205,10 @@ export default function LoginPage() {
 
       supabase.auth.getUser().then(({ data }: any) => {
         if (data?.user) {
-          router.push(getSafeRedirect());
+          if (!hasRedirectedRef.current) {
+        hasRedirectedRef.current = true;
+        router.push(getSafeRedirect());
+      }
         }
       });
     }
@@ -216,7 +220,10 @@ export default function LoginPage() {
           text: 'You are in! Firing up your command center...',
         });
         setTimeout(() => {
-          router.push(getSafeRedirect());
+          if (!hasRedirectedRef.current) {
+        hasRedirectedRef.current = true;
+        router.push(getSafeRedirect());
+      }
         }, 350);
       }
     });
@@ -413,7 +420,10 @@ export default function LoginPage() {
           return;
         }
 
-        const passwordError = validatePlainTextField(password, 'Password');
+        const passwordError =
+          !password || /[\x00-\x1F\x7F]/.test(password)
+            ? 'Please enter a valid password without control characters.'
+            : null;
         if (passwordError) {
           setMessage({ type: 'error', text: passwordError });
           setLoading(false);
@@ -487,13 +497,19 @@ export default function LoginPage() {
           type: 'success',
           text: 'Account minted & verified instantly! Teleporting you inside...',
         });
+        if (!hasRedirectedRef.current) {
+        hasRedirectedRef.current = true;
         router.push(getSafeRedirect());
+      }
         return;
       }
 
       // 3. Sign In Mode
       if (mode === 'signin') {
-        const passwordError = validatePlainTextField(password, 'Password');
+        const passwordError =
+          !password || /[\x00-\x1F\x7F]/.test(password)
+            ? 'Please enter a valid password without control characters.'
+            : null;
         if (passwordError) {
           setMessage({ type: 'error', text: passwordError });
           setLoading(false);
@@ -507,7 +523,10 @@ export default function LoginPage() {
 
         if (!error) {
           setMessage({ type: 'success', text: 'Access granted! Opening your dashboard...' });
-          router.push(getSafeRedirect());
+          if (!hasRedirectedRef.current) {
+        hasRedirectedRef.current = true;
+        router.push(getSafeRedirect());
+      }
           return;
         }
 

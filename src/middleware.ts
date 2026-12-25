@@ -72,8 +72,8 @@ export async function middleware(request: NextRequest) {
   const userEmail = (user?.email || '').toLowerCase().trim();
 
   // Check if this specific user is locked for updates / maintenance
-  // Locked either via LOCKED_EMAILS env variable (comma-separated: e.g. "user@example.com")
-  // OR via Supabase user_metadata / app_metadata: { is_locked: true }
+  // Locked strictly via server-controlled LOCKED_EMAILS env variable OR Supabase app_metadata: { is_locked: true }
+  // (Never trust client-editable user_metadata for access locks.)
   const lockedEmailsRaw = process.env.LOCKED_EMAILS || '';
   const lockedEmails = lockedEmailsRaw
     .split(',')
@@ -84,7 +84,6 @@ export async function middleware(request: NextRequest) {
     isAuthenticated &&
     userEmail &&
     (lockedEmails.includes(userEmail) ||
-      (user?.user_metadata as any)?.is_locked === true ||
       (user?.app_metadata as any)?.is_locked === true);
 
   // If this user is locked for updates

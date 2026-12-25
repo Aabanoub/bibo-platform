@@ -44,9 +44,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const passwordError = validatePlainTextField(password, 'Password');
-    if (passwordError) {
-      return NextResponse.json({ error: passwordError }, { status: 400 });
+    if (password.length > 256) {
+      return NextResponse.json(
+        { error: 'Password exceeds maximum length.' },
+        { status: 400 }
+      );
     }
 
     // Verify the account password against Supabase Auth
@@ -142,14 +144,18 @@ export async function POST(req: NextRequest) {
         'habits',
         'tasks',
         'task_folders',
+        'daily_schedule_items',
+        'active_study_timers',
         'transactions',
         'notes',
         'chat_messages',
+        'chat_sessions',
         'daily_summaries',
         'countdown_events',
-        'notifications',
+        'user_memories',
+        'telegram_schedules',
+        'new_year_queued_plans',
         'scheduled_notifications',
-        'push_subscriptions',
         'notification_preferences',
       ];
 

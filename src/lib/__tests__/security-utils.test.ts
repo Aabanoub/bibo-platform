@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSubscriptionSafe, safeSecretEqual } from '@/lib/security-utils';
+import { safeSecretEqual } from '@/lib/security-utils';
 import { sanitizeRedirectPath, sanitizeSvgMarkup } from '@/lib/url-safety';
 import { shouldSkipMiddlewareAuth } from '@/lib/security-headers.mjs';
 
@@ -41,19 +41,6 @@ describe('url-safety & security-utils', () => {
       expect(safeSecretEqual('Bearer secret-123', 'Bearer secret-12')).toBe(false);
       expect(safeSecretEqual('', '')).toBe(false);
       expect(safeSecretEqual('Bearer x', null)).toBe(false);
-    });
-  });
-
-  describe('parseSubscriptionSafe', () => {
-    it('parses valid JSON strings, passes through objects, and returns null on invalid input', () => {
-      expect(parseSubscriptionSafe('{"endpoint":"https://push.example/1"}')).toEqual({
-        endpoint: 'https://push.example/1',
-      });
-      expect(parseSubscriptionSafe({ endpoint: 'https://push.example/2' })).toEqual({
-        endpoint: 'https://push.example/2',
-      });
-      expect(parseSubscriptionSafe('{bad json')).toBeNull();
-      expect(parseSubscriptionSafe(null)).toBeNull();
     });
   });
 

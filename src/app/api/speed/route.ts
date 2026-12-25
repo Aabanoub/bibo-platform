@@ -1,6 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createServerClient } from '@supabase/ssr';
 
 export const runtime = 'edge';
+
+/** Verifies the caller has an authenticated Supabase session on Edge runtime. */
+async function requireEdgeUser(request: NextRequest): Promise<boolean> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey || url.includes('placeholder')) return false;
+
+  const supabase = createServerClient(url, anonKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll() {},
+    },
+  });
+
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return Boolean(user);
+  } catch {
+    return false;
+  }
+}
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, no-transform',
@@ -42,6 +68,13 @@ function getRandomBlocks(): [Uint8Array, Uint8Array] {
  * @returns JSON ping response or binary `application/octet-stream` response with `NO_CACHE_HEADERS`.
  */
 export async function GET(request: NextRequest) {
+  if (!(await requireEdgeUser(request))) {
+    return NextResponse.json(
+      { ok: false, error: 'Unauthorized' },
+      { status: 401, headers: NO_CACHE_HEADERS }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get('mode') || 'ping';
 
@@ -111,6 +144,13 @@ export async function GET(request: NextRequest) {
  * @returns JSON `{ ok: true, receivedBytes, ts }`, or `400` `{ ok: false, error }` if the stream aborts.
  */
 export async function POST(request: NextRequest) {
+  if (!(await requireEdgeUser(request))) {
+    return NextResponse.json(
+      { ok: false, error: 'Unauthorized' },
+      { status: 401, headers: NO_CACHE_HEADERS }
+    );
+  }
+
   const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
   let receivedBytes = 0;
 

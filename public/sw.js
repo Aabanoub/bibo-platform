@@ -1,104 +1,73 @@
 /// <reference lib="webworker" />
-// Service Worker Version: 2.1.0-notifications-hardened
+// Service Worker Version: 3.0.0-telegram-first-pwa
 
-// ── Install — claim immediately on all platforms ───────────────────────────
-self.addEventListener('install', () => {
-  self.skipWaiting();
-});
+const CACHE_NAME = 'evolve-static-v3';
+const PRECACHE_URLS = [
+  '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/logo-sm.webp',
+];
 
-// ── Activate — claim clients immediately ────────────────────────────────────
-self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
-});
-
-// ── Push Event ──────────────────────────────────────────────────────────────
-self.addEventListener('push', (event) => {
-  /** @type {PushEvent} */
-  const pushEvent = event;
-
-  let data = {
-    title: 'Evolve',
-    body: 'You have a new update in your Life OS.',
-    url: '/',
-    tag: 'evolve-notification',
-  };
-
-  if (pushEvent.data) {
-    try {
-      data = { ...data, ...pushEvent.data.json() };
-    } catch {
-      data.body = pushEvent.data.text();
-    }
-  }
-
-  // Mobile & desktop compliant notification options using verified raster PNG assets
-  const options = {
-    body: data.body,
-    icon: '/icon-192.png',
-    badge: '/favicon-32x32.png',
-    tag: data.tag || 'evolve-notification',
-    renotify: true,
-    vibrate: [100, 50, 100],
-    data: {
-      url: data.url || '/',
-      timestamp: data.timestamp || Date.now(),
-    },
-  };
-
-  try {
-    pushEvent.waitUntil(self.registration.showNotification(data.title, options));
-  } catch (err) {
-    // Ultra-safe fallback for older engines
-    pushEvent.waitUntil(
-      self.registration.showNotification(data.title, {
-        body: data.body,
-        icon: '/icon-192.png',
-      })
-    );
-  }
-});
-
-// ── Notification Click ──────────────────────────────────────────────────────
-self.addEventListener('notificationclick', (event) => {
-  /** @type {NotificationEvent} */
-  const clickEvent = event;
-
-  clickEvent.notification.close();
-
-  if (clickEvent.action === 'dismiss') return;
-
-  const targetUrl = clickEvent.notification.data?.url || '/';
-
-  clickEvent.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      // 1. If an exact matching window is already open, focus it
-      for (const client of windowClients) {
-        if (client.url.includes(targetUrl) && 'focus' in client) {
-          return client.focus();
-        }
-      }
-
-      // 2. If any Evolve tab is open, navigate it to target and focus
-      if (windowClients.length > 0 && 'navigate' in windowClients[0]) {
-        return windowClients[0].navigate(targetUrl).then((c) => c?.focus());
-      }
-
-      // 3. Otherwise open a new window
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    })
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+      .then(() => self.skipWaiting())
   );
 });
 
-// ── Periodic Background Sync (Free PWA Background Dispatch) ─────────────────
-self.addEventListener('periodicsync', (event) => {
-  if (event.tag === 'evolve-notifications-check') {
-    event.waitUntil(fetch('/api/cron/notifications').catch(() => {}));
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
   }
 });
 
-// ── Notification Close (Optional Analytics / Clean-up) ──────────────────────
-self.addEventListener('notificationclose', () => {
-  // Gracefully handled
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never cache dynamic API, auth, or Next.js RSC/SSR HTML requests
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/auth/') ||
+    req.mode === 'navigate'
+  ) {
+    return;
+  }
+
+  // Cache-first for immutable Next static chunks & app icons/images
+  if (
+    url.pathname.startsWith('/_next/static/') ||
+    /\.(?:png|jpg|jpeg|webp|avif|svg|ico|woff2)$/i.test(url.pathname)
+  ) {
+    event.respondWith(
+      caches.match(req).then(
+        (cached) =>
+          cached ||
+          fetch(req).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+            }
+            return res;
+          })
+      )
+    );
+  }
 });

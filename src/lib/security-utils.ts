@@ -23,21 +23,3 @@ export function safeSecretEqual(
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
-
-/**
- * Safely parses a stored push subscription column without throwing on malformed JSON.
- *
- * @param raw - Subscription JSON string or pre-parsed object.
- * @returns Parsed object with optional `endpoint`, or `null` on parse error.
- */
-export function parseSubscriptionSafe(raw: unknown): { endpoint?: string } | null {
-  if (!raw) return null;
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw) as { endpoint?: string };
-    } catch {
-      return null;
-    }
-  }
-  return typeof raw === 'object' ? (raw as { endpoint?: string }) : null;
-}

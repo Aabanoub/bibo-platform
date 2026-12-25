@@ -17,6 +17,11 @@ import {
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+/** Strips Markdown control characters from Telegram display names. */
+function cleanMdForStart(raw: string): string {
+  return String(raw || '').replace(/[*_`[\]]/g, '');
+}
+
 /**
  * Resolves a trusted same-origin base URL strictly from verified server environment variables
  * (never from the untrusted client `Host` header) to prevent SSRF and secret leakage.
@@ -168,13 +173,63 @@ export async function POST(req: NextRequest) {
 
     const chatId = message.chat.id;
     const senderName = String(message.from?.first_name || 'User').slice(0, 80);
+    const rawIncomingText = typeof message.text === 'string' ? message.text.trim() : '';
+
+    // 1b. Handle 1-tap Telegram account linking deep links: `/start link_<token>`
+    if (/^\/start\s+link_[a-zA-Z0-9_-]{8,128}$/.test(rawIncomingText) && supabaseAdmin) {
+      const linkToken = rawIncomingText.replace(/^\/start\s+link_/, '').trim();
+      const { data: tokenRow } = await supabaseAdmin
+        .from('telegram_link_tokens')
+        .select('token, user_id, expires_at')
+        .eq('token', linkToken)
+        .maybeSingle();
+
+      if (!tokenRow || Date.parse(tokenRow.expires_at) <= Date.now()) {
+        await sendTelegramMarkdown(
+          token,
+          chatId,
+          '⚠️ That link token has expired or is invalid. Open *Settings → Telegram Assistant* in Evolve and tap Connect again.'
+        );
+        return NextResponse.json({ status: 'ok', mode: 'link-expired' });
+      }
+
+      const { error: bindErr } = await supabaseAdmin
+        .from('profiles')
+        .update({
+          telegram_chat_id: String(chatId),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', tokenRow.user_id);
+
+      await supabaseAdmin.from('telegram_link_tokens').delete().eq('token', linkToken);
+
+      if (bindErr) {
+        const isDuplicate = bindErr.code === '23505';
+        await sendTelegramMarkdown(
+          token,
+          chatId,
+          isDuplicate
+            ? '⚠️ This Telegram chat is already connected to a different Evolve account. Unlink it there first.'
+            : '⚠️ Could not connect your Telegram right now. Please try again.'
+        );
+        return NextResponse.json({ status: 'ok', mode: 'link-error' });
+      }
+
+      await sendTelegramMarkdown(
+        token,
+        chatId,
+        `✅ *Telegram Connected, ${cleanMdForStart(senderName)}!*\n\nYour Evolve tasks, habits, reminders, and briefings are now linked securely to this chat (\`${chatId}\`). Try \`/status\` or return to Settings!`
+      );
+      return NextResponse.json({ status: 'ok', mode: 'link-success' });
+    }
+
     const ownerUserId = supabaseAdmin
       ? await resolveTelegramUserIdForChat(supabaseAdmin, chatId)
       : null;
 
     // Allow unlinked users to run /start cleanly so they receive their Chat ID to link in Settings
     if (!ownerUserId) {
-      const rawText = typeof message.text === 'string' ? message.text.trim() : '';
+      const rawText = rawIncomingText;
       if (rawText === '/start' || rawText === '/help') {
         const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://bibo-platform.vercel.app').replace(
           /\/+$/,
@@ -183,7 +238,7 @@ export async function POST(req: NextRequest) {
         await sendTelegramMarkdown(
           token,
           chatId,
-          `👋 *Welcome to Evolve, ${senderName}!*\n\n🆔 *Your Telegram Chat ID:* \`${chatId}\`\n\nPaste this Chat ID inside *Settings → Telegram Scheduler* at ${siteUrl}/settings to link your account and customize your scheduled briefings!`
+          `👋 *Welcome to Evolve, ${cleanMdForStart(senderName)}!*\n\n🆔 *Your Telegram Chat ID:* \`${chatId}\`\n\nUse *Connect in 1 Tap* or paste this Chat ID inside *Settings → Telegram Assistant* at ${siteUrl}/settings to link your account!`
         );
         return NextResponse.json({ status: 'ok', mode: 'link-prompt' });
       }

@@ -45,6 +45,9 @@ export default function TelegramChiefCard() {
   const [chatId, setChatId] = useState('');
   const [timezone, setTimezone] = useState('Africa/Cairo');
   const [botUsername, setBotUsername] = useState('bibo_platform1522_bot');
+  const [linkUrl, setLinkUrl] = useState('https://t.me/bibo_platform1522_bot');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [awaitingVerification, setAwaitingVerification] = useState(false);
   const [savingLink, setSavingLink] = useState(false);
 
   const [schedules, setSchedules] = useState<TelegramSchedule[]>([]);
@@ -72,6 +75,7 @@ export default function TelegramChiefCard() {
       setChatId(json.chatId || '');
       setTimezone(json.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Cairo');
       if (json.botUsername) setBotUsername(json.botUsername);
+      if (json.linkUrl) setLinkUrl(json.linkUrl);
       setSchedules(Array.isArray(json.schedules) ? json.schedules : []);
     } catch (err: unknown) {
       setFeedback(err instanceof Error ? err.message : 'Failed to load Telegram settings');
@@ -117,11 +121,22 @@ export default function TelegramChiefCard() {
       const res = await fetch('/api/telegram/schedule', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chatId, timezone }),
+        body: JSON.stringify({
+          chatId,
+          timezone,
+          ...(awaitingVerification && verificationCode ? { verificationCode } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to save Telegram Chat ID');
-      setFeedback('Telegram Chat ID & timezone saved!');
+      if (json.verificationRequired) {
+        setAwaitingVerification(true);
+        setFeedback(json.message || 'Enter the 6-digit verification code sent to your Telegram.');
+      } else {
+        setAwaitingVerification(false);
+        setVerificationCode('');
+        setFeedback('Telegram Chat ID & timezone saved!');
+      }
     } catch (err: unknown) {
       setFeedback(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -283,20 +298,30 @@ export default function TelegramChiefCard() {
             <>
               {/* 1. Link Personal Telegram Chat ID */}
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
                     Step 1 · Connect Your Telegram
                   </h3>
-                  <span className="text-[11px] text-zinc-400">
-                    Send <code className="text-sky-300">/start</code> to{' '}
-                    <code className="text-white">@{botUsername}</code> to get your Chat ID
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30 transition"
+                    >
+                      <Send size={11} />
+                      <span>Connect in 1 Tap (@{botUsername})</span>
+                    </a>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <input
                     type="text"
                     value={chatId}
-                    onChange={(e) => setChatId(e.target.value)}
+                    onChange={(e) => {
+                      setChatId(e.target.value);
+                      setAwaitingVerification(false);
+                    }}
                     placeholder="Your Telegram Chat ID (e.g. 1137530616)"
                     className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
                   />
@@ -314,9 +339,25 @@ export default function TelegramChiefCard() {
                     className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3.5 py-2 text-xs font-bold text-white transition disabled:opacity-50"
                   >
                     {savingLink ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
-                    <span>Save Connection</span>
+                    <span>{awaitingVerification ? 'Verify & Connect' : 'Save Connection'}</span>
                   </button>
                 </div>
+                {awaitingVerification && (
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Enter 6-digit Telegram verification code"
+                      className="sm:w-64 rounded-lg border border-amber-500/50 bg-zinc-900 px-3 py-2 text-xs text-white placeholder-zinc-400 focus:border-amber-400 focus:outline-none"
+                    />
+                    <span className="text-[11px] text-amber-300">
+                      Check @{botUsername} on Telegram for your 6-digit code, then tap Verify &amp; Connect.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* 2. Saved Scheduled Messages List */}

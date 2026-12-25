@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { createServerClient } from '@/lib/supabase-server';
+import { isOwnerUser } from '@/lib/admin-auth';
+import { getSupabaseAdmin, hasValidServiceRoleKey } from '@/lib/supabase-admin';
 import { buildCustomTelegramMessage, sendTelegramMarkdown } from '@/lib/telegram-actions';
+import { resolveUserTelegramChatId } from '@/lib/telegram-notify';
 import type { TelegramScheduleSections } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -43,12 +47,33 @@ export async function GET() {
 
     if (schedErr) throw schedErr;
 
-    const fallbackEnvChat = process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim() || null;
+    const ownerFallbackChat = isOwnerUser(user)
+      ? process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim() || null
+      : null;
+
+    let linkUrl = 'https://t.me/bibo_platform1522_bot';
+    if (hasValidServiceRoleKey()) {
+      try {
+        const admin = getSupabaseAdmin({ requireServiceRole: true });
+        const token = crypto.randomBytes(12).toString('hex');
+        const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+        await admin.from('telegram_link_tokens').delete().eq('user_id', user.id);
+        await admin.from('telegram_link_tokens').insert({
+          token,
+          user_id: user.id,
+          expires_at: expiresAt,
+        });
+        linkUrl = `https://t.me/bibo_platform1522_bot?start=link_${token}`;
+      } catch {
+        // Fallback to standard bot URL
+      }
+    }
 
     return NextResponse.json({
-      chatId: profile?.telegram_chat_id || fallbackEnvChat || '',
+      chatId: profile?.telegram_chat_id || ownerFallbackChat || '',
       timezone: profile?.telegram_timezone || 'Africa/Cairo',
       botUsername: 'bibo_platform1522_bot',
+      linkUrl,
       botConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()),
       schedules: schedules || [],
     });
@@ -77,10 +102,111 @@ export async function PATCH(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}));
     const chatId = typeof body?.chatId === 'string' ? body.chatId.trim().slice(0, 64) : '';
+    const verificationCode =
+      typeof body?.verificationCode === 'string' ? body.verificationCode.trim() : '';
     const timezone =
       typeof body?.timezone === 'string' && body.timezone.trim()
         ? body.timezone.trim().slice(0, 64)
         : 'Africa/Cairo';
+
+    const { data: existingProfile } = await supabase
+      .from('profiles')
+      .select('telegram_chat_id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const currentChatId = String(existingProfile?.telegram_chat_id || '').trim();
+    const isUnlinking = chatId === '';
+    const isUnchanged = chatId === currentChatId;
+    const isOwnerUsingEnvChat =
+      isOwnerUser(user) &&
+      Boolean(process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim()) &&
+      chatId === process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim();
+
+    if (!isUnlinking && !isUnchanged && !isOwnerUsingEnvChat) {
+      if (!/^-?\d{5,20}$/.test(chatId)) {
+        return NextResponse.json(
+          { error: 'Telegram Chat ID must be a valid numeric ID (send /start to the bot).' },
+          { status: 400 }
+        );
+      }
+
+      const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+      if (token && hasValidServiceRoleKey()) {
+        const admin = getSupabaseAdmin({ requireServiceRole: true });
+
+        // Check if Chat ID is already bound to another Evolve account
+        const { data: taken } = await admin
+          .from('profiles')
+          .select('id')
+          .eq('telegram_chat_id', chatId)
+          .neq('id', user.id)
+          .maybeSingle();
+
+        if (taken) {
+          return NextResponse.json(
+            { error: 'That Telegram Chat ID is already connected to another Evolve account.' },
+            { status: 409 }
+          );
+        }
+
+        if (!verificationCode) {
+          const otp = String(crypto.randomInt(100000, 999999));
+          const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+          await admin.from('telegram_link_tokens').delete().eq('user_id', user.id);
+          await admin.from('telegram_link_tokens').insert({
+            token: otp,
+            user_id: user.id,
+            pending_chat_id: chatId,
+            expires_at: expiresAt,
+          });
+
+          const sentOtp = await sendTelegramMarkdown(
+            token,
+            chatId,
+            `🔐 *Evolve Verification Code:* \`${otp}\`\n\nEnter this 6-digit code in *Settings → Telegram Assistant* within 10 minutes to connect this chat.`
+          );
+          if (!sentOtp) {
+            return NextResponse.json(
+              {
+                error:
+                  'Could not message that Chat ID. Make sure you pressed Start on @bibo_platform1522_bot first (or use Connect in 1 Tap).',
+              },
+              { status: 400 }
+            );
+          }
+
+          // Save timezone update immediately while awaiting OTP confirmation
+          await supabase
+            .from('profiles')
+            .update({ telegram_timezone: timezone, updated_at: new Date().toISOString() })
+            .eq('id', user.id);
+
+          return NextResponse.json({
+            verificationRequired: true,
+            timezone,
+            message: 'Sent a 6-digit verification code to your Telegram! Enter it below to confirm.',
+          });
+        }
+
+        const { data: codeRow } = await admin
+          .from('telegram_link_tokens')
+          .select('token, pending_chat_id, expires_at')
+          .eq('user_id', user.id)
+          .eq('token', verificationCode)
+          .eq('pending_chat_id', chatId)
+          .maybeSingle();
+
+        if (!codeRow || Date.parse(codeRow.expires_at) <= Date.now()) {
+          return NextResponse.json(
+            { error: 'Invalid or expired verification code. Click Save Connection to send a fresh code.' },
+            { status: 400 }
+          );
+        }
+
+        await admin.from('telegram_link_tokens').delete().eq('token', verificationCode);
+      }
+    }
 
     const { error } = await supabase
       .from('profiles')
@@ -91,7 +217,15 @@ export async function PATCH(req: NextRequest) {
       })
       .eq('id', user.id);
 
-    if (error) throw error;
+    if (error) {
+      if (error.code === '23505') {
+        return NextResponse.json(
+          { error: 'That Telegram Chat ID is already connected to another Evolve account.' },
+          { status: 409 }
+        );
+      }
+      throw error;
+    }
     return NextResponse.json({ ok: true, chatId, timezone });
   } catch (err: unknown) {
     console.error('[/api/telegram/schedule PATCH] Error:', err);
@@ -143,14 +277,16 @@ export async function POST(req: NextRequest) {
 
     if (action === 'send_now') {
       const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-      const targetChatId =
-        (typeof body?.chatId === 'string' && body.chatId.trim()) ||
-        profile?.telegram_chat_id ||
-        process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim();
+      const targetChatId = await resolveUserTelegramChatId({
+        supabase,
+        userId: user.id,
+        userEmail: user.email,
+        prefetchedChatId: profile?.telegram_chat_id,
+      });
 
       if (!token || !targetChatId) {
         return NextResponse.json(
-          { error: 'Connect your Telegram Chat ID first to send messages.' },
+          { error: 'Connect and verify your Telegram Chat ID first to send messages.' },
           { status: 400 }
         );
       }

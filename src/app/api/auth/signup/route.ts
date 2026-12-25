@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isOwnerEmail } from '@/lib/admin-auth';
 import { validatePlainTextField } from '@/lib/input-validation';
 import {
   checkSignupRateLimit,
@@ -11,15 +12,21 @@ import { verifyTurnstileToken } from '@/lib/turnstile';
 export const dynamic = 'force-dynamic';
 
 /**
- * Extracts a best-effort client IP string from request headers for
- * lightweight public signup abuse protection.
+ * Extracts a trusted client IP string from Vercel/Cloudflare proxy headers
+ * before falling back to generic `x-forwarded-for`.
  */
 function getClientIp(request: NextRequest): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for');
+  if (vercelIp) return vercelIp.split(',')[0]?.trim() || 'unknown';
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp) return cfIp.trim();
+  const realIp = request.headers.get('x-real-ip');
+  if (realIp) return realIp.trim();
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     return forwarded.split(',')[0]?.trim() || 'unknown';
   }
-  return request.headers.get('x-real-ip')?.trim() || 'unknown';
+  return 'unknown';
 }
 
 /**
@@ -62,6 +69,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const supabaseAdmin = getSupabaseAdmin({ requireServiceRole: true });
+
+    // Enforce distributed Postgres sliding-window rate limit across serverless instances
+    try {
+      const { data: dbLimit } = await supabaseAdmin
+        .rpc('consume_signup_rate_limit', {
+          p_key: `signup:${clientIp}`,
+          p_window_seconds: 900,
+          p_max_requests: 10,
+        })
+        .maybeSingle();
+
+      const limitRow = dbLimit as { allowed?: boolean; retry_after_seconds?: number } | null;
+      if (limitRow && limitRow.allowed === false) {
+        const retrySec = Math.max(1, Number(limitRow.retry_after_seconds) || 60);
+        return NextResponse.json(
+          {
+            error: `Easy there, speedrunner! Too many signup attempts—please try again in ${retrySec}s.`,
+          },
+          { status: 429, headers: { 'Retry-After': String(retrySec) } }
+        );
+      }
+    } catch {
+      // Non-fatal fallback to in-memory limiter already evaluated above
+    }
+
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json(
@@ -83,6 +116,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (isOwnerEmail(cleanEmail)) {
+      return NextResponse.json(
+        {
+          error:
+            'This email is reserved. Please sign in with your existing owner credentials or Google OAuth.',
+        },
+        { status: 403 }
+      );
+    }
+
     const rawName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
     const nameTextError = validatePlainTextField(rawName, 'Full name', {
       allowEmpty: true,
@@ -98,9 +141,11 @@ export async function POST(request: NextRequest) {
     }
 
     const password = typeof body.password === 'string' ? body.password : '';
-    const passwordTextError = validatePlainTextField(password, 'Password');
-    if (passwordTextError) {
-      return NextResponse.json({ error: passwordTextError }, { status: 400 });
+    if (!password || /[\x00-\x1F\x7F]/.test(password)) {
+      return NextResponse.json(
+        { error: 'Please enter a valid password without control characters.' },
+        { status: 400 }
+      );
     }
     if (password.length < 6) {
       return NextResponse.json(
@@ -117,6 +162,13 @@ export async function POST(request: NextRequest) {
 
     const gender: 'female' | 'male' = body.gender === 'female' ? 'female' : 'male';
     const resolvedName = rawName || cleanEmail.split('@')[0] || 'Evolver';
+
+    if (process.env.NODE_ENV === 'production' && !process.env.TURNSTILE_SECRET_KEY) {
+      return NextResponse.json(
+        { error: 'Human verification is not configured on the server.' },
+        { status: 503 }
+      );
+    }
 
     if (process.env.TURNSTILE_SECRET_KEY) {
       const turnstileToken =
@@ -144,11 +196,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const supabaseAdmin = getSupabaseAdmin({ requireServiceRole: true });
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
       email: cleanEmail,
       password,
       email_confirm: true,
+      app_metadata: {
+        signup_channel: 'instant_password',
+        email_verified_by_inbox: false,
+      },
       user_metadata: {
         full_name: resolvedName,
         name: resolvedName,

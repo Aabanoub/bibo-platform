@@ -3,6 +3,7 @@ import {
   sanitizeBroadcastPayload,
   sanitizePopupUrl,
   shouldDisplayBroadcast,
+  toSafeCssUrl,
   toYouTubeEmbedUrl,
 } from '../broadcast-types';
 
@@ -84,5 +85,26 @@ describe('broadcast-types', () => {
     expect(
       shouldDisplayBroadcast(always, new Date(now - 1_000).toISOString(), now)
     ).toBe(true);
+  });
+
+  it('escapes CSS url() breakouts and strips unsafe color tokens', () => {
+    expect(toSafeCssUrl('https://cdn.example.com/a)b"c.png')).toBe(
+      'https://cdn.example.com/a%29b%22c.png'
+    );
+    const cleaned = sanitizeBroadcastPayload({
+      background: {
+        type: 'solid',
+        color: 'red; background-image: url(evil)',
+      },
+      elements: [
+        {
+          id: 'e1',
+          type: 'text',
+          fillColor: 'blue; position: fixed',
+        },
+      ],
+    });
+    expect(cleaned.background.color).toBe('#0f172a');
+    expect(cleaned.elements[0].fillColor).toBe('#3b82f6');
   });
 });

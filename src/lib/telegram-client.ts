@@ -39,7 +39,8 @@ export function isTelegramChatAllowed(chatId: string | number): boolean {
 
 /**
  * Sends a Markdown-formatted message (with optional Inline Keyboard buttons) via
- * the Telegram Bot API.
+ * the Telegram Bot API, automatically retrying as plain text if Markdown entity
+ * parsing fails (`HTTP 400`) so user alerts are never dropped silently.
  */
 export async function sendTelegramMarkdown(
   token: string,
@@ -58,7 +59,23 @@ export async function sendTelegramMarkdown(
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     });
-    return res.ok;
+    if (res.ok) return true;
+
+    // Fallback to plain text if Markdown syntax in user text caused Telegram HTTP 400
+    if (res.status === 400) {
+      const plainText = text.replace(/[*_`[\]]/g, '');
+      const fallbackRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: plainText,
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        }),
+      });
+      return fallbackRes.ok;
+    }
+    return false;
   } catch (err) {
     console.error('[Telegram] Send failure:', err);
     return false;

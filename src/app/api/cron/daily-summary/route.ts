@@ -25,9 +25,8 @@ export const maxDuration = 60;
  *
  * @returns Object `{ startISO, endISO, dateLabel }` for querying today's records.
  */
-function todayRange() {
+function todayRange(tz = 'Africa/Cairo') {
   const now = new Date();
-  const tz = 'Africa/Cairo';
   const dateLabel = getDateStrInTimeZone(tz, now);
   // Compute UTC offset of target timezone at today's UTC noon to get exact local midnight bounds
   const [y, m, d] = dateLabel.split('-').map(Number);
@@ -117,12 +116,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const { startISO, endISO, dateLabel } = todayRange();
+    const defaultRange = todayRange('Africa/Cairo');
 
     // ---- Fetch all users ----
     const { data: profiles, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, full_name');
+      .select('id, full_name, telegram_timezone');
 
     if (profilesError) {
       console.error('[daily-summary] profiles error:', profilesError);
@@ -152,6 +151,9 @@ export async function GET(req: NextRequest) {
       try {
         const userId = profile.id;
         const name = profile.full_name || 'Abanoub';
+        const { startISO, endISO, dateLabel } = todayRange(
+          profile.telegram_timezone || 'Africa/Cairo'
+        );
 
         // -- Fetch tasks, transactions, and habit completions in parallel --
         const [{ data: tasks }, { data: transactions }, { data: habits }] = await Promise.all([
@@ -344,7 +346,7 @@ Keep it warm, structured, and concise.
 
     return NextResponse.json({
       message: `Daily summaries generated for ${succeeded}/${profiles.length} users.`,
-      date: dateLabel,
+      date: defaultRange.dateLabel,
       telegramDispatched,
       customSchedulesSent,
       results,

@@ -54,27 +54,42 @@ async function processDueNotifications(req: NextRequest) {
   const nowISO = new Date().toISOString();
 
   let dueItems: any[] = [];
+  let claimedByRpc = false;
   try {
-    let query = supabase
-      .from('scheduled_notifications')
-      .select(
-        'id, user_id, idempotency_key, title, message, category, action_url, scheduled_for, status, retry_count'
-      )
-      .eq('status', 'pending')
-      .lte('scheduled_for', nowISO)
-      .order('scheduled_for', { ascending: true })
-      .limit(50);
+    // Prefer atomic FOR UPDATE SKIP LOCKED claim RPC so concurrent runners never double-send
+    const { data: rpcClaimed, error: rpcErr } = await supabase.rpc(
+      'claim_due_scheduled_notifications',
+      {
+        p_limit: 50,
+        p_user_id: scopedUserId,
+      }
+    );
 
-    if (scopedUserId) {
-      query = query.eq('user_id', scopedUserId);
-    }
+    if (!rpcErr && Array.isArray(rpcClaimed)) {
+      dueItems = rpcClaimed;
+      claimedByRpc = true;
+    } else {
+      let query = supabase
+        .from('scheduled_notifications')
+        .select(
+          'id, user_id, idempotency_key, title, message, category, action_url, scheduled_for, status, retry_count'
+        )
+        .eq('status', 'pending')
+        .lte('scheduled_for', nowISO)
+        .order('scheduled_for', { ascending: true })
+        .limit(50);
 
-    const { data, error: fetchErr } = await query;
-    if (fetchErr) {
-      console.warn('[cron/notifications] Fetch warning:', fetchErr.message);
-      return NextResponse.json({ message: 'No notifications pending.', processed: 0 });
+      if (scopedUserId) {
+        query = query.eq('user_id', scopedUserId);
+      }
+
+      const { data, error: fetchErr } = await query;
+      if (fetchErr) {
+        console.warn('[cron/notifications] Fetch warning:', fetchErr.message);
+        return NextResponse.json({ message: 'No notifications pending.', processed: 0 });
+      }
+      dueItems = data || [];
     }
-    dueItems = data || [];
   } catch (err: any) {
     console.warn('[cron/notifications] Query error:', err?.message);
     return NextResponse.json({ message: 'No notifications processed.', processed: 0 });
@@ -88,11 +103,14 @@ async function processDueNotifications(req: NextRequest) {
     });
   }
 
-  const itemIds = dueItems.map((item) => item.id);
-  await supabase
-    .from('scheduled_notifications')
-    .update({ status: 'processing', updated_at: nowISO })
-    .in('id', itemIds);
+  if (!claimedByRpc) {
+    const itemIds = dueItems.map((item) => item.id);
+    await supabase
+      .from('scheduled_notifications')
+      .update({ status: 'processing', updated_at: nowISO })
+      .in('id', itemIds)
+      .eq('status', 'pending');
+  }
 
   const uniqueUserIds = Array.from(new Set(dueItems.map((item) => item.user_id)));
 

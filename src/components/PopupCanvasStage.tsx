@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  toSafeCssUrl,
   toYouTubeEmbedUrl,
   type CanvasBackground,
   type CanvasElement,
@@ -163,10 +164,11 @@ export default function PopupCanvasStage({
     onCommitElement,
   ]);
 
+  const safeBgUrl = background.type === 'image' ? toSafeCssUrl(background.imageUrl) : '';
   const bgStyle: React.CSSProperties =
-    background.type === 'image' && background.imageUrl
+    background.type === 'image' && safeBgUrl
       ? {
-          backgroundImage: `url(${background.imageUrl})`,
+          backgroundImage: `url("${safeBgUrl}")`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundColor: background.color || '#0f172a',
@@ -188,7 +190,11 @@ export default function PopupCanvasStage({
         : el.fillColor || 'transparent';
 
     const textBaseStyle: React.CSSProperties = {
-      fontSize: `${el.fontSize || 18}px`,
+      fontSize: `${
+        !interactive && scale > 0 && scale < 0.75
+          ? Math.min(48, Math.max(el.fontSize || 18, Math.round(13 / scale)))
+          : el.fontSize || 18
+      }px`,
       fontWeight:
         el.fontWeight === 'black' ? 900 : el.fontWeight === 'bold' ? 700 : 400,
       fontStyle: el.fontStyle || 'normal',

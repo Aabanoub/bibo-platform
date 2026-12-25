@@ -252,18 +252,12 @@ export interface TelegramSchedule {
 export interface NotificationPreference {
   id?: string;
   user_id: string;
-  in_app_enabled: boolean;
-  browser_enabled: boolean;
-  push_enabled: boolean;
   task_reminders: boolean;
   countdown_reminders: boolean;
   finance_alerts: boolean;
   salary_reminders: boolean;
   habit_reminders: boolean;
   ai_notifications: boolean;
-  quiet_hours_enabled: boolean;
-  quiet_hours_start: string;
-  quiet_hours_end: string;
   timezone: string;
   created_at?: string;
   updated_at?: string;

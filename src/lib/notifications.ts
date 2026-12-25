@@ -101,18 +101,12 @@ export async function scheduleBackgroundNotification(
 function getDefaultNotificationPreferences(userId: string): NotificationPreference {
   return {
     user_id: userId,
-    in_app_enabled: false,
-    browser_enabled: false,
-    push_enabled: true,
     task_reminders: true,
     countdown_reminders: true,
     finance_alerts: true,
     salary_reminders: true,
     habit_reminders: true,
     ai_notifications: true,
-    quiet_hours_enabled: false,
-    quiet_hours_start: '22:00',
-    quiet_hours_end: '08:00',
     timezone:
       typeof Intl !== 'undefined'
         ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'

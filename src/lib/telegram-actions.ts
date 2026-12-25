@@ -24,6 +24,7 @@ import {
   type NewYearPlanBlueprint,
 } from '@/lib/new-year';
 import { normalizeExamTableResult } from '@/lib/exam-table';
+import { resolveUserTelegramChatId } from '@/lib/telegram-notify';
 import {
   answerTelegramCallbackQuery,
   getConfiguredTelegramChatId,
@@ -329,13 +330,16 @@ export async function dispatchDueTelegramSchedules(
   const profileMap = new Map<string, any>(
     ((profiles as any[]) || []).map((p) => [p.id, p])
   );
-  const envFallbackChat = process.env.TELEGRAM_DEFAULT_CHAT_ID?.trim() || null;
   const now = new Date();
   let sentCount = 0;
 
   for (const sched of schedules as any[]) {
     const profile = profileMap.get(sched.user_id);
-    const targetChatId = profile?.telegram_chat_id || envFallbackChat;
+    const targetChatId = await resolveUserTelegramChatId({
+      supabase,
+      userId: sched.user_id,
+      prefetchedChatId: profile?.telegram_chat_id,
+    });
     if (!targetChatId) continue;
 
     const tz = sched.timezone || profile?.telegram_timezone || 'Africa/Cairo';
@@ -369,10 +373,10 @@ export async function dispatchDueTelegramSchedules(
     if (sched.days_mode === 'once' && sched.target_date && sched.target_date !== localDate) {
       continue;
     }
-    if (sched.days_mode === 'weekdays' && ['Fri', 'Sat', 'Sun'].includes(weekday) && weekday === 'Sun') {
-      // Allow Mon-Thu + Sun (Egypt) vs Sat-Sun weekend check below
-    }
-    const isWeekend = weekday === 'Fri' || weekday === 'Sat';
+    const usesFriSatWeekend = /^(Africa\/Cairo|Asia\/Riyadh|Asia\/Dubai|Asia\/Kuwait|Asia\/Qatar|Asia\/Bahrain|Asia\/Amman|Asia\/Baghdad)/i.test(tz);
+    const isWeekend = usesFriSatWeekend
+      ? weekday === 'Fri' || weekday === 'Sat'
+      : weekday === 'Sat' || weekday === 'Sun';
     if (sched.days_mode === 'weekdays' && isWeekend) continue;
     if (sched.days_mode === 'weekends' && !isWeekend) continue;
 
@@ -380,7 +384,8 @@ export async function dispatchDueTelegramSchedules(
       .split(':')
       .map(Number);
     const targetMinutes = (sh || 0) * 60 + (sm || 0);
-    if (localMinutes < targetMinutes || localMinutes > targetMinutes + 14) {
+    // Allow up to 180-minute catch-up window so GitHub Actions queue delays or Vercel daily cron never miss a scheduled briefing
+    if (localMinutes < targetMinutes || localMinutes > targetMinutes + 180) {
       continue;
     }
 

@@ -27,8 +27,11 @@ export async function POST(req: NextRequest) {
     if (!file) {
       return NextResponse.json({ error: 'No audio file provided.' }, { status: 400 });
     }
-    if (file.size > 25 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Audio clip exceeds 25 MB limit.' }, { status: 413 });
+    if (file.size > 4 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: 'Audio clip exceeds the 4 MB direct upload limit.' },
+        { status: 413 }
+      );
     }
 
     const { data: foldersData } = await supabase

@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
-import {
-  buildLiveChiefOfStaffBriefing,
-  getConfiguredTelegramChatId,
-  sendTelegramMarkdown,
-} from '@/lib/telegram-actions';
+import { buildLiveChiefOfStaffBriefing } from '@/lib/telegram-actions';
+import { resolveUserTelegramChatId, sendUserTelegramNotification } from '@/lib/telegram-notify';
+import { sendTelegramMarkdown } from '@/lib/telegram-client';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,10 +24,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
 
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('telegram_timezone')
+      .eq('id', user.id)
+      .maybeSingle();
+    const tz = profile?.telegram_timezone || 'Africa/Cairo';
+
     const modeParam = req.nextUrl.searchParams.get('mode');
-    const cairoHour = Number(
+    const localHour = Number(
       new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Africa/Cairo',
+        timeZone: tz,
         hour: 'numeric',
         hour12: false,
       }).format(new Date())
@@ -37,7 +42,7 @@ export async function GET(req: NextRequest) {
     const mode: 'morning' | 'evening' =
       modeParam === 'morning' || modeParam === 'evening'
         ? modeParam
-        : cairoHour >= 16
+        : localHour >= 16
         ? 'evening'
         : 'morning';
 
@@ -49,7 +54,11 @@ export async function GET(req: NextRequest) {
 
     const briefing = await buildLiveChiefOfStaffBriefing(supabase, user.id, mode, userName);
     const tokenConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
-    const chatId = getConfiguredTelegramChatId();
+    const chatId = await resolveUserTelegramChatId({
+      supabase,
+      userId: user.id,
+      userEmail: user.email,
+    });
 
     return NextResponse.json({
       mode,
@@ -94,12 +103,16 @@ export async function POST(req: NextRequest) {
 
     const briefing = await buildLiveChiefOfStaffBriefing(supabase, user.id, mode, userName);
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-    const chatId = getConfiguredTelegramChatId();
+    const chatId = await resolveUserTelegramChatId({
+      supabase,
+      userId: user.id,
+      userEmail: user.email,
+    });
 
     if (!token || !chatId) {
       const missing: string[] = [];
       if (!token) missing.push('TELEGRAM_BOT_TOKEN');
-      if (!chatId) missing.push('TELEGRAM_DEFAULT_CHAT_ID');
+      if (!chatId) missing.push('your linked Telegram Chat ID');
       return NextResponse.json(
         {
           sent: false,
@@ -107,7 +120,7 @@ export async function POST(req: NextRequest) {
           briefing,
           error: !token
             ? `Missing ${missing.join(' and ')} on the server.`
-            : 'TELEGRAM_DEFAULT_CHAT_ID is not configured yet. Send /start to your bot to get your Chat ID.',
+            : 'No Telegram chat ID linked to your profile yet. Link your Telegram under Settings -> Telegram Assistant.',
         },
         { status: 400 }
       );

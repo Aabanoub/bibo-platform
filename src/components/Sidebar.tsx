@@ -337,9 +337,15 @@ export default function Sidebar() {
             <EvolveLogoMark size={28} />
             <span
               className={`font-extrabold text-sm tracking-wide bg-clip-text text-transparent bg-gradient-to-r transition-all ${
-                isGirly
-                  ? 'from-pink-400 via-rose-300 to-purple-400'
-                  : 'from-violet-400 via-pink-300 to-cyan-400'
+                theme === 'forest-gravity'
+                  ? 'from-emerald-400 via-teal-300 to-lime-400'
+                  : theme === 'violet-dream'
+                  ? 'from-purple-400 via-fuchsia-300 to-pink-400'
+                  : theme === 'rose-aura'
+                  ? 'from-rose-400 via-pink-300 to-amber-200'
+                  : theme === 'ios-glass'
+                  ? 'from-sky-400 via-blue-400 to-indigo-300'
+                  : 'from-blue-400 via-cyan-300 to-indigo-400'
               }`}
             >
               Evolve

@@ -2201,7 +2201,7 @@ export default function DailyPlannerView({
             <div className="space-y-2">
               <h3 className="text-lg font-bold text-white tracking-tight">No Active Tasks to Schedule</h3>
               <p className="text-xs text-slate-300 leading-relaxed max-w-xs mx-auto">
-                You don't have any pending tasks right now. Create a new task in <strong className="text-white">Tasks & Folders</strong> to let the AI build your daily schedule!
+                You don&apos;t have any pending tasks right now. Create a new task in <strong className="text-white">Tasks &amp; Folders</strong> to let the AI build your daily schedule!
               </p>
             </div>
 

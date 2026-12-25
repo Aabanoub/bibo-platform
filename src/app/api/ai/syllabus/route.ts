@@ -70,10 +70,17 @@ Keep lessons in strict natural ascending numerical order (Lesson 1, Lesson 2...)
       rawText.slice(0, 8000)
     );
 
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('telegram_timezone')
+      .eq('id', user.id)
+      .maybeSingle();
+    const tz = profile?.telegram_timezone || 'Africa/Cairo';
+
     const folderName = customFolderName || aiParsed.folder_name || 'Course Study Plan';
     const deadline =
       deadlineInput ||
-      getDateStrInTimeZone('Africa/Cairo', new Date(Date.now() + 14 * 86400000));
+      getDateStrInTimeZone(tz, new Date(Date.now() + 14 * 86400000));
 
     const lessons = (aiParsed.lessons || [])
       .filter((l) => l?.title && String(l.title).trim().length > 0)
@@ -89,7 +96,7 @@ Keep lessons in strict natural ascending numerical order (Lesson 1, Lesson 2...)
         estimated_duration: Math.max(15, Math.min(120, Number(l.estimated_duration) || 45)),
       }));
 
-    const startDate = getDateStrInTimeZone('Africa/Cairo');
+    const startDate = getDateStrInTimeZone(tz);
     const distribution = calculateSmartDistribution(lessons, deadline, startDate);
 
     return NextResponse.json({

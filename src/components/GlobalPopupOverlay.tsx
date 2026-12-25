@@ -16,14 +16,28 @@ export default function GlobalPopupOverlay() {
   const { authReady, currentUser, isStudyLockdownActive } = useNavigation();
   const [queue, setQueue] = useState<PopupBroadcast[]>([]);
 
-  const fetchActiveBroadcasts = useCallback(async () => {
+  const lastFetchRef = React.useRef<number>(0);
+
+  const fetchActiveBroadcasts = useCallback(async (force = false) => {
     if (!authReady || !currentUser?.id || isStudyLockdownActive) return;
+    const now = Date.now();
+    if (!force && now - lastFetchRef.current < 5 * 60 * 1000) return;
+    lastFetchRef.current = now;
+
     try {
       const res = await fetch('/api/broadcasts/active', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.broadcasts)) {
-        setQueue(data.broadcasts);
+        // Filter out broadcasts already dismissed in this browser session (prevents 'always' spam on focus)
+        let sessionDismissed = new Set<string>();
+        try {
+          const raw = sessionStorage.getItem('evolve_dismissed_popups_session');
+          if (raw) sessionDismissed = new Set(JSON.parse(raw));
+        } catch {}
+        setQueue(
+          data.broadcasts.filter((b: PopupBroadcast) => !sessionDismissed.has(b.id))
+        );
       }
     } catch {
       // Ignore transient offline errors
@@ -31,10 +45,10 @@ export default function GlobalPopupOverlay() {
   }, [authReady, currentUser?.id, isStudyLockdownActive]);
 
   useEffect(() => {
-    fetchActiveBroadcasts();
+    fetchActiveBroadcasts(true);
 
     const onFocus = () => {
-      fetchActiveBroadcasts();
+      fetchActiveBroadcasts(false);
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
@@ -43,10 +57,16 @@ export default function GlobalPopupOverlay() {
   const current = queue[0];
   if (!current || isStudyLockdownActive) return null;
 
-  /** Marks the current popup as dismissed both locally and on Supabase. */
+  /** Marks the current popup as dismissed both locally (for this session) and on Supabase. */
   const handleDismiss = async () => {
     const dismissedId = current.id;
     setQueue((prev) => prev.filter((item) => item.id !== dismissedId));
+    try {
+      const raw = sessionStorage.getItem('evolve_dismissed_popups_session');
+      const arr = raw ? (JSON.parse(raw) as string[]) : [];
+      if (!arr.includes(dismissedId)) arr.push(dismissedId);
+      sessionStorage.setItem('evolve_dismissed_popups_session', JSON.stringify(arr));
+    } catch {}
     try {
       await fetch('/api/broadcasts/active', {
         method: 'POST',

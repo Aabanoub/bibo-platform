@@ -42,7 +42,6 @@ export const viewport: Viewport = {
   themeColor: '#070b14',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
 };
 
 /**
@@ -61,13 +60,6 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} dark`} suppressHydrationWarning>
       <head>
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
-        <link rel="apple-touch-icon-precomposed" sizes="180x180" href="/apple-touch-icon.png?v=2" />
-        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2" />
-        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=2" />
-        <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=2" />
-        <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=2" />
-        <link rel="manifest" href="/manifest.json?v=2" />
         <script
           nonce={nonce}
           suppressHydrationWarning

@@ -1030,14 +1030,6 @@ async function executeAgentToolInternal(
         return { toolResult: fail, executedAction: fail };
       }
 
-      await supabase.from('notifications').insert({
-        user_id: userId,
-        title: `✨ Smart Distributed ${insertedTasks.length} Tasks`,
-        message: plan.summary,
-        type: 'ai',
-        action_url: '/tasks',
-      });
-
       const ok: ActionExecuted = {
         type: 'distribute_tasks',
         success: true,

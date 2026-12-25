@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { sanitizeRedirectPath } from '@/lib/security-utils';
 import { extractUserAvatarUrl } from '@/lib/avatar-utils';
+import { getSupabaseAdmin, hasValidServiceRoleKey } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,6 +65,35 @@ export async function GET(request: NextRequest) {
         // Persist OAuth display name & Google profile picture into the user's Evolve profile
         const authUser = exchangeData?.user;
         if (authUser) {
+          // Neutralize pre-hijacked unverified instant-password accounts when real Google OAuth owner signs in
+          const provider = String(authUser.app_metadata?.provider || '').toLowerCase();
+          const providers = Array.isArray(authUser.app_metadata?.providers)
+            ? (authUser.app_metadata.providers as string[])
+            : [];
+          const isGoogleSignIn =
+            provider === 'google' || providers.includes('google') || searchParams.get('flow') === 'oauth';
+
+          if (
+            isGoogleSignIn &&
+            authUser.app_metadata?.signup_channel === 'instant_password' &&
+            authUser.app_metadata?.email_verified_by_inbox === false &&
+            hasValidServiceRoleKey()
+          ) {
+            try {
+              const admin = getSupabaseAdmin({ requireServiceRole: true });
+              await admin.auth.admin.updateUserById(authUser.id, {
+                password: `${crypto.randomUUID()}-${crypto.randomUUID()}`,
+                app_metadata: {
+                  ...authUser.app_metadata,
+                  email_verified_by_inbox: true,
+                  google_claimed: true,
+                },
+              });
+            } catch (claimErr) {
+              console.warn('[auth/callback] Could not rotate unverified password on OAuth claim:', claimErr);
+            }
+          }
+
           const avatarUrl = extractUserAvatarUrl(authUser);
           const resolvedName =
             authUser.user_metadata?.full_name ||

@@ -287,7 +287,29 @@ export function convertToolsToGeminiDeclarations(tools: AgentToolSpec[]): Functi
  * @returns True for `429`, `502`, `503`, or `402`.
  */
 function shouldCooldownStatus(status: number): boolean {
-  return status === 429 || status === 502 || status === 503 || status === 402;
+  return (
+    status === 429 ||
+    status === 502 ||
+    status === 503 ||
+    status === 402 ||
+    status === 404 ||
+    status === 400
+  );
+}
+
+/** Performs `fetch()` bounded by an `AbortController` timeout so stalled upstreams fail fast. */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 15_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -379,7 +401,7 @@ export async function generateStructuredJson<T = any>(
             return JSON.parse(cleaned) as T;
           }
         } else {
-          const res = await fetch(OPENAI_COMPAT_URLS[provider], {
+          const res = await fetchWithTimeout(OPENAI_COMPAT_URLS[provider], {
             method: 'POST',
             headers: buildOpenAiHeaders(provider, apiKey),
             body: JSON.stringify({
@@ -487,7 +509,7 @@ export async function generatePlainText(
                 { role: 'user', content: userPrompt },
               ]
             : [{ role: 'user', content: userPrompt }];
-          const res = await fetch(OPENAI_COMPAT_URLS[provider], {
+          const res = await fetchWithTimeout(OPENAI_COMPAT_URLS[provider], {
             method: 'POST',
             headers: buildOpenAiHeaders(provider, apiKey),
             body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
@@ -1082,8 +1104,10 @@ export async function freeWebSearch(query: string): Promise<{
 
   // Zero-cost DuckDuckGo Instant Answer API fallback
   try {
-    const ddgRes = await fetch(
-      `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1&skip_disambig=1`
+    const ddgRes = await fetchWithTimeout(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1&skip_disambig=1`,
+      {},
+      10_000
     );
     if (ddgRes.ok) {
       const ddg = await ddgRes.json();
@@ -1141,7 +1165,7 @@ export async function generateTextEmbedding768(
   if (!geminiKey || !clean) return null;
 
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${encodeURIComponent(
         geminiKey
       )}`,
@@ -1154,7 +1178,8 @@ export async function generateTextEmbedding768(
           taskType,
           outputDimensionality: 768,
         }),
-      }
+      },
+      12_000
     );
 
     if (!res.ok) return null;
