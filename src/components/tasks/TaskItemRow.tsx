@@ -62,13 +62,13 @@ export default function TaskItem({
   return (
     <div
       onClick={(e) => onEdit(task, e)}
-      className={`group relative flex items-start sm:items-center justify-between gap-3 p-3 sm:py-3 sm:px-3.5 rounded-xl border transition-all cursor-pointer ${isDone
-        ? 'bg-slate-900/40 border-slate-800/50 opacity-60 hover:opacity-90'
+      className={`group relative flex items-start sm:items-center justify-between gap-3 p-3.5 sm:px-4 rounded-2xl border transition-all duration-150 cursor-pointer ${isDone
+        ? 'bg-slate-900/35 border-slate-800/45 opacity-60 hover:opacity-90'
         : overdue
-          ? 'bg-red-950/20 border-red-800/40 hover:border-red-700/60 shadow-sm shadow-red-950/20'
+          ? 'bg-gradient-to-r from-red-950/30 to-slate-900/80 border-red-800/45 hover:border-red-600/60 shadow-sm shadow-red-950/20'
           : isInProgress
-            ? 'bg-blue-950/15 border-blue-800/40 hover:border-blue-700/60'
-            : 'bg-slate-900/80 border-slate-800/80 hover:border-slate-700 hover:bg-slate-900 shadow-sm'
+            ? 'bg-gradient-to-r from-blue-950/25 to-slate-900/85 border-blue-700/45 hover:border-blue-500/60 shadow-sm shadow-blue-950/20'
+            : 'bg-slate-900/70 backdrop-blur-sm border-slate-800/80 hover:border-slate-700 hover:bg-slate-900/95 shadow-sm'
         }`}
     >
       {/* LEFT: 1-Tap Checkbox & Content */}
@@ -220,15 +220,15 @@ export default function TaskItem({
         </div>
       </div>
 
-      {/* RIGHT: Quick Action Buttons */}
-      <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
+      {/* RIGHT: Quick Action Buttons (always accessible on touch/tablet, hover-revealed on desktop) */}
+      <div className="flex items-center gap-1 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity shrink-0">
         {/* Toggle In Progress / Todo */}
         {!isDone && (
           <button
             type="button"
             onClick={(e) => onToggleInProgress(task, e)}
             aria-label={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
-            className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-xs transition-colors ${isInProgress
+            className={`p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-xs transition-colors ${isInProgress
               ? 'bg-blue-600/30 text-blue-300 hover:bg-blue-600/50'
               : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
@@ -243,7 +243,7 @@ export default function TaskItem({
           type="button"
           onClick={(e) => onEdit(task, e)}
           aria-label="Edit task"
-          className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           title="Edit task"
         >
           <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -255,7 +255,7 @@ export default function TaskItem({
           disabled={isDeleting}
           onClick={(e) => onDelete(task.id, e)}
           aria-label="Delete task"
-          className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+          className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
           title="Delete task"
         >
           {isDeleting ? (

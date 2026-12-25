@@ -695,8 +695,8 @@ export default function FinanceClient({
   // ---------------------------------------------------------------------------
 
   return (
-    <div className="text-slate-100 pb-24">
-      <div className="max-w-6xl mx-auto px-2 sm:px-4">
+    <div className="text-slate-100 w-full pb-4">
+      <div className="w-full max-w-6xl mx-auto">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pt-2">
           <div className="flex items-center gap-2.5">

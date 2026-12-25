@@ -153,6 +153,27 @@ export default function TasksClient({
   const [userProfile, setUserProfile] = useState<any>(null);
   const [isNoScheduleAlertOpen, setIsNoScheduleAlertOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const [aiFolderFilter, setAiFolderFilter] = useState<'all' | 'active' | 'done'>('all');
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isToolsMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(event.target as Node)) {
+        setIsToolsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsToolsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isToolsMenuOpen]);
 
   // -------------------------------------------------------------------------
   // Schedule PDF Export & Workspace Layout Mode
@@ -2000,51 +2021,247 @@ export default function TasksClient({
     [folders, tasks]
   );
 
+  // High-priority Focus Spotlight items (overdue, due today, or actively in progress)
+  const focusSpotlightTasks = useMemo(() => {
+    const scope = selectedFolderId
+      ? selectedFolderId === 'unfiled'
+        ? tasks.filter((t) => !t.folder_id)
+        : tasks.filter((t) => t.folder_id === selectedFolderId)
+      : tasks;
+
+    return scope
+      .filter((t) => {
+        if (t.status === 'done') return false;
+        const folder = t.folder_id ? foldersMap.get(t.folder_id) : undefined;
+        return (
+          t.status === 'in_progress' ||
+          isTaskOverdue(t, folder) ||
+          isTaskDueToday(t, folder)
+        );
+      })
+      .sort((a, b) => {
+        if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
+        if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+        const fA = a.folder_id ? foldersMap.get(a.folder_id) : undefined;
+        const fB = b.folder_id ? foldersMap.get(b.folder_id) : undefined;
+        return calculateTaskScore(b, fB) - calculateTaskScore(a, fA);
+      });
+  }, [tasks, selectedFolderId, foldersMap]);
+
+  const progressRingCircumference = 2 * Math.PI * 18;
+  const progressRingOffset =
+    progressRingCircumference - (taskStats.percent / 100) * progressRingCircumference;
+
   // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
 
   return (
-    <div className="text-slate-100 max-w-4xl mx-auto pb-24 px-2 sm:px-4">
-      {/* ── HEADER ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pt-2">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-600/15 border border-blue-500/20 text-blue-400">
-              <CheckSquare className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-                Tasks
-                <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-normal border border-slate-700/60">
-                  {taskStats.active} open
-                </span>
-              </h1>
-              <p className="text-xs text-slate-400">
-                {loading
-                  ? 'Loading tasks...'
-                  : taskStats.total === 0
-                  ? 'No tasks created yet'
-                  : `${taskStats.done} of ${taskStats.total} completed (${taskStats.percent}%)`}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Global Progress Bar */}
-        {taskStats.total > 0 && (
-          <div className="flex items-center gap-3 bg-slate-900/80 border border-slate-800/80 px-3.5 py-2 rounded-xl">
-            <div className="w-24 sm:w-32 bg-slate-800 h-2 rounded-full overflow-hidden">
-              <div
-                className="bg-gradient-to-r from-blue-500 to-emerald-400 h-full rounded-full transition-all duration-500"
-                style={{ width: `${taskStats.percent}%` }}
+    <div className="text-slate-100 w-full max-w-6xl mx-auto pb-4">
+      {/* ── HERO HEADER ── */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5 pt-1">
+        <div className="flex items-center gap-3.5 min-w-0">
+          {/* Circular Completion Ring */}
+          <div
+            className="relative w-12 h-12 shrink-0 flex items-center justify-center rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm"
+            aria-label={`${taskStats.percent}% tasks completed`}
+          >
+            <svg className="w-11 h-11 -rotate-90" viewBox="0 0 44 44">
+              <circle
+                cx="22"
+                cy="22"
+                r="18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.5"
+                className="text-slate-800"
               />
-            </div>
-            <span className="text-xs font-semibold text-slate-300 min-w-[34px]">
+              <circle
+                cx="22"
+                cy="22"
+                r="18"
+                fill="none"
+                stroke="url(#tasksHeroRingGrad)"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeDasharray={progressRingCircumference}
+                strokeDashoffset={progressRingOffset}
+                className="transition-all duration-500"
+              />
+              <defs>
+                <linearGradient id="tasksHeroRingGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#3b82f6" />
+                  <stop offset="100%" stopColor="#10b981" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <span className="absolute text-[10px] font-bold text-white tabular-nums">
               {taskStats.percent}%
             </span>
           </div>
-        )}
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                Tasks
+              </h1>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800/90 text-slate-300 font-medium border border-slate-700/70">
+                {taskStats.active} open
+              </span>
+              {taskStats.overdue > 0 && (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 font-semibold border border-red-500/30">
+                  {taskStats.overdue} overdue
+                </span>
+              )}
+              {taskStats.today > 0 && (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 font-semibold border border-blue-500/30 hidden sm:inline-flex">
+                  {taskStats.today} due today
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5 truncate">
+              {loading
+                ? 'Syncing workspace...'
+                : taskStats.total === 0
+                ? 'Organize subjects, study plans & daily tasks cleanly'
+                : `${taskStats.done} of ${taskStats.total} completed across ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`}
+            </p>
+          </div>
+        </div>
+
+        {/* Consolidated Primary CTA + AI & Tools Menu */}
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end shrink-0">
+          {tasksViewMode === 'ai_folders' && (
+            <div className="relative" ref={toolsMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsToolsMenuOpen((prev) => !prev)}
+                aria-expanded={isToolsMenuOpen}
+                aria-haspopup="menu"
+                className="px-3.5 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all border border-slate-700/80 shadow-sm active:scale-95"
+              >
+                <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
+                <span>AI &amp; Tools</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                    isToolsMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isToolsMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-60 rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-1.5 z-40 space-y-1"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      setIsCurriculumModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-cyan-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-cyan-200 transition-colors"
+                  >
+                    <GraduationCap className="w-4 h-4 text-cyan-400 shrink-0" />
+                    <div>
+                      <p className="leading-tight">AI Course Builder</p>
+                      <p className="text-[10px] font-normal text-slate-400">
+                        Generate full study curriculum
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      setIsSyllabusModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-purple-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-purple-200 transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
+                    <div>
+                      <p className="leading-tight">AI Syllabus Scanner</p>
+                      <p className="text-[10px] font-normal text-slate-400">
+                        Turn notes or PDFs into lessons
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      handleOpenCreateFolder();
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-blue-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-200 transition-colors"
+                  >
+                    <FolderPlus className="w-4 h-4 text-blue-400 shrink-0" />
+                    <span>New Subject Folder</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isExportingPdf}
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      handleExportSchedulePdf();
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-slate-800 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-200 transition-colors disabled:opacity-50"
+                  >
+                    {isExportingPdf ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" />
+                    ) : (
+                      <FileDown className="w-4 h-4 text-purple-400 shrink-0" />
+                    )}
+                    <span>Export Schedule PDF</span>
+                  </button>
+
+                  {folders.length > 0 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
+                        if (Object.values(expandedFolders).some(Boolean)) {
+                          handleCollapseAll();
+                        } else {
+                          handleExpandAll();
+                        }
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-slate-800 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-300 border-t border-slate-800/80 mt-1 pt-2.5 transition-colors"
+                    >
+                      {Object.values(expandedFolders).some(Boolean) ? (
+                        <>
+                          <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                          <span>Collapse All Folders</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                          <span>Expand All Folders</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => openCreateTaskModal()}
+            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all shadow-md shadow-blue-600/25 active:scale-95"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>New Task</span>
+          </button>
+        </div>
       </div>
 
       {/* ── EXAM SURVIVAL STRIP (AUTO-ACTIVE WHEN EXAM <= 5 DAYS AWAY) ── */}
@@ -2123,90 +2340,82 @@ export default function TasksClient({
         </div>
       )}
 
-      {/* ── TOP-LEVEL VIEW SWITCHER (ONLY IN AI FOLDERS MODE - COMPLETELY REMOVED IN CLASSIC MODE) ── */}
+      {/* ── TOP-LEVEL VIEW SWITCHER + COMPACT CHECK-IN STRIP (AI FOLDERS MODE) ── */}
       {tasksViewMode === 'ai_folders' && (
-        <div
-          className={`flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 mb-5 overflow-x-auto shadow-sm transition-all duration-200 ${
-            isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveMainTab('tasks')}
-            className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-              activeMainTab === 'tasks'
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            <CheckSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="sm:hidden">Tasks</span>
-            <span className="hidden sm:inline">Tasks & Folders</span>
-          </button>
+        <div className="mb-5 space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            <div
+              className={`lg:col-span-7 flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 overflow-x-auto shadow-sm transition-all duration-200 ${
+                isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveMainTab('tasks')}
+                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  activeMainTab === 'tasks'
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="sm:hidden">Tasks</span>
+                <span className="hidden sm:inline">Tasks &amp; Folders</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveMainTab('planner')}
-            className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-              activeMainTab === 'planner'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/20'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-300 shrink-0" />
-            <span className="sm:hidden">AI Planner</span>
-            <span className="hidden sm:inline">AI Daily Planner</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveMainTab('planner')}
+                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  activeMainTab === 'planner'
+                    ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/20'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-300 shrink-0" />
+                <span className="sm:hidden">AI Planner</span>
+                <span className="hidden sm:inline">AI Daily Planner</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveMainTab('forecast')}
-            className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-              activeMainTab === 'forecast'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
-            <span className="sm:hidden">Forecast</span>
-            <span className="hidden sm:inline">Weekly Forecast</span>
-          </button>
-        </div>
-      )}
-
-      {/* ── DAILY MOOD & HOURS CHECK-IN (PSYCHOLOGY-AWARE DISTRIBUTION) ── */}
-      {tasksViewMode === 'ai_folders' && (
-        <div className="mb-5 rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/35 via-slate-900/90 to-slate-900/90 px-4 py-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
-                <Brain className="w-4 h-4 text-indigo-400" />
-                Today&apos;s Check-In:
-              </span>
-              <span className="text-xs text-slate-300">
-                Mood:{' '}
-                <strong className="text-white">
-                  {dailyMood === 'great' ? '🔥 Energized' : dailyMood === 'low' ? '😔 Low Energy' : '🙂 Steady'}
-                </strong>
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="text-xs text-slate-300">
-                Available: <strong className="text-cyan-300">{dailyHoursAvailable}h</strong>
-              </span>
-              {savingCheckIn && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />}
+              <button
+                type="button"
+                onClick={() => setActiveMainTab('forecast')}
+                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  activeMainTab === 'forecast'
+                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
+                <span className="sm:hidden">Forecast</span>
+                <span className="hidden sm:inline">Weekly Forecast</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsCheckInExpanded((prev) => !prev)}
-              className="self-start sm:self-auto text-xs font-semibold text-indigo-300 hover:text-white transition"
-            >
-              {isCheckInExpanded ? 'Hide Check-In' : 'Update Mood / Hours'}
-            </button>
+            {/* Compact Mood & Hours Pill Strip */}
+            <div className="lg:col-span-5 flex items-center justify-between gap-2.5 rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/35 via-slate-900/90 to-slate-900/90 px-3.5 py-2.5">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <Brain className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="text-xs font-semibold text-white truncate">
+                  {dailyMood === 'great' ? '🔥 Energized' : dailyMood === 'low' ? '😔 Low Energy' : '🙂 Steady'}
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="text-xs font-bold text-cyan-300 shrink-0">{dailyHoursAvailable}h</span>
+                {savingCheckIn && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400 shrink-0" />}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsCheckInExpanded((prev) => !prev)}
+                className="shrink-0 px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-semibold text-indigo-200 hover:text-white transition"
+              >
+                {isCheckInExpanded ? 'Done' : 'Tune'}
+              </button>
+            </div>
           </div>
 
           {isCheckInExpanded && (
-            <div className="mt-3 pt-3 border-t border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-indigo-500/25 bg-slate-900/90 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 shadow-sm">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
                   How is your mood &amp; energy right now?
@@ -2361,407 +2570,572 @@ export default function TasksClient({
       {(tasksViewMode === 'classic' || activeMainTab === 'tasks') && (
         <div className="space-y-5">
           {tasksViewMode === 'ai_folders' ? (
-<div className="space-y-6">
-          {/* ── TOP ACTION BAR: FOLDERS & TASKS ── */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/95 sm:bg-slate-900/90 border border-slate-800 shadow-sm sm:backdrop-blur-sm">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 shrink-0">
-                <Folder className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <span>Subject Folders & Tasks</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 font-semibold font-mono whitespace-nowrap shrink-0">
-                    {folders.length} {folders.length === 1 ? 'Folder' : 'Folders'}
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Organize your subjects, lessons, and exam dates. Add tasks directly into any folder.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {folders.length > 0 && (
-                <button
-                  type="button"
-                  onClick={Object.values(expandedFolders).some(Boolean) ? handleCollapseAll : handleExpandAll}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-slate-700 shadow-sm active:scale-95"
-                  title={Object.values(expandedFolders).some(Boolean) ? 'Collapse all folders' : 'Expand all folders'}
-                >
-                  {Object.values(expandedFolders).some(Boolean) ? (
-                    <>
-                      <ChevronUp className="w-3.5 h-3.5" />
-                      <span>Collapse All</span>
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="w-3.5 h-3.5" />
-                      <span>Expand All</span>
-                    </>
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleExportSchedulePdf}
-                disabled={isExportingPdf}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-slate-700 shadow-sm active:scale-95"
-                title="Export today's AI planned schedule as a luxury PDF"
+            <div className="space-y-6">
+              {/* ── QUICK-ADD CAPTURE BAR (FLUID ACROSS MOBILE / TABLET / DESKTOP) ── */}
+              <form
+                onSubmit={handleQuickAdd}
+                className="p-2.5 sm:p-3 rounded-2xl bg-slate-900/85 border border-slate-800/90 shadow-sm flex flex-col md:flex-row md:items-center gap-2.5"
               >
-                {isExportingPdf ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-purple-400" />
-                ) : (
-                  <FileDown className="w-4 h-4 text-purple-400" />
-                )}
-                <span className="hidden sm:inline">Export Schedule PDF</span>
-                <span className="sm:hidden">Schedule PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsCurriculumModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-blue-600/20 hover:from-cyan-500/30 hover:to-blue-600/30 text-cyan-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-cyan-500/40 shadow-sm active:scale-95"
-                title="Generate a complete step-by-step course & auto-schedule lessons across your calendar"
-              >
-                <GraduationCap className="w-4 h-4 text-cyan-300" />
-                <span>AI Course Builder</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsSyllabusModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600/25 to-indigo-600/25 hover:from-purple-600/35 hover:to-indigo-600/35 text-purple-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-purple-500/40 shadow-sm active:scale-95"
-                title="Import or scan a syllabus into auto-sequenced lessons"
-              >
-                <Sparkles className="w-4 h-4 text-purple-300" />
-                <span>AI Syllabus</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenCreateFolder}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-slate-700 shadow-sm active:scale-95"
-              >
-                <FolderPlus className="w-4 h-4 text-cyan-400" />
-                <span>New Folder</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openCreateTaskModal()}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md shadow-blue-600/30 active:scale-95"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Task</span>
-              </button>
-            </div>
-          </div>
+                <div className="flex items-center gap-2.5 flex-1 min-w-0 px-2">
+                  <Plus className="w-4 h-4 text-blue-400 shrink-0" />
+                  <input
+                    ref={quickInputRef}
+                    type="text"
+                    value={quickTitle}
+                    onChange={(e) => setQuickTitle(e.target.value)}
+                    placeholder="Quick-add a task or lesson (press Enter)..."
+                    className="w-full min-w-0 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none py-1.5"
+                  />
+                </div>
 
-          {/* ── EMPTY STATE WHEN NO FOLDERS ── */}
-          {!loading && folders.length === 0 && (
-            <div className="p-8 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center mx-auto">
-                <FolderPlus className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-white">Create your first subject folder</h3>
-                <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
-                  Create folders for your subjects (e.g. Arabic, Math, English) with exam dates.
-                  Then add lessons and study tasks to stay on track!
-                </p>
-              </div>
-              <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
-              <button
-                type="button"
-                onClick={handleExportSchedulePdf}
-                disabled={isExportingPdf}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-slate-700 shadow-sm active:scale-95"
-                title="Export today's AI planned schedule as a luxury PDF"
-              >
-                {isExportingPdf ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-purple-400" />
-                ) : (
-                  <FileDown className="w-4 h-4 text-purple-400" />
-                )}
-                <span className="hidden sm:inline">Export Schedule PDF</span>
-                <span className="sm:hidden">Schedule PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenCreateFolder}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-500/20 transition-all"
-              >
-                <FolderPlus className="w-4 h-4" />
-                <span>Create Subject Folder</span>
-              </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── FOLDERS LIST (CONTAINERS WITH EMBEDDED TASKS) ── */}
-          {folders.map((folder) => {
-            const folderTasks = tasks.filter((t) => t.folder_id === folder.id);
-            const completedCount = folderTasks.filter((t) => t.status === 'done').length;
-            const totalCount = folderTasks.length;
-            const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-            const colorCfg = FOLDER_COLORS[folder.color] || FOLDER_COLORS.blue;
-            const countdown = folder.due_date ? getFolderCountdown(folder.due_date) : null;
-            const isExpanded = Boolean(expandedFolders[folder.id]);
-            const isCollapsed = !isExpanded;
-            const IconComp = FOLDER_ICONS[folder.icon]?.icon || Folder;
-
-            // Sort tasks pedagogically and by completion
-            const sortedFolderTasks = [...folderTasks].sort((a, b) => {
-              if (a.status === 'done' && b.status !== 'done') return 1;
-              if (a.status !== 'done' && b.status === 'done') return -1;
-
-              const lessonA = extractLessonSequence(a.title, folder.name);
-              const lessonB = extractLessonSequence(b.title, folder.name);
-              if (
-                lessonA.seriesKey === lessonB.seriesKey &&
-                lessonA.sequenceNumber !== null &&
-                lessonB.sequenceNumber !== null &&
-                lessonA.sequenceNumber !== lessonB.sequenceNumber
-              ) {
-                return lessonA.sequenceNumber - lessonB.sequenceNumber;
-              }
-
-              const weight: Record<TaskPriority, number> = { urgent: 4, high: 3, medium: 2, low: 1 };
-              if (weight[b.priority] !== weight[a.priority]) {
-                return weight[b.priority] - weight[a.priority];
-              }
-
-              return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-            });
-
-            return (
-              <div
-                key={folder.id}
-                className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-sm hover:border-slate-700/80 transition-all"
-              >
-                {/* Folder Header Bar */}
-                <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  {/* Left: Folder Info */}
-                  <div
-                    onClick={() => toggleExpandFolder(folder.id)}
-                    className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
+                <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end border-t border-slate-800/80 md:border-t-0 pt-2 md:pt-0">
+                  <select
+                    aria-label="Folder for quick-added task"
+                    value={quickFolderId}
+                    onChange={(e) => setQuickFolderId(e.target.value)}
+                    className="flex-1 sm:flex-none max-w-full sm:max-w-[170px] rounded-xl bg-slate-950/80 border border-slate-800 px-2.5 py-2 text-xs text-slate-300 focus:outline-none focus:border-blue-500/60"
                   >
-                    <div
-                      className={`p-2 rounded-xl border shrink-0 transition-transform group-hover:scale-105 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
-                    >
-                      <IconComp className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </div>
+                    <option value="">General Tasks</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-bold text-sm sm:text-base text-white truncate group-hover:text-blue-300 transition-colors">
-                          {folder.name}
-                        </h3>
+                  <select
+                    aria-label="Priority for quick-added task"
+                    value={quickPriority}
+                    onChange={(e) => setQuickPriority(e.target.value as TaskPriority)}
+                    className="rounded-xl bg-slate-950/80 border border-slate-800 px-2.5 py-2 text-xs text-slate-300 focus:outline-none focus:border-blue-500/60"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
 
-                        {/* Exam Countdown Badge */}
-                        {countdown && (
-                          <span
-                            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                              countdown.isOverdue
-                                ? 'bg-red-500/15 text-red-300 border-red-500/30'
-                                : countdown.isToday
-                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse'
-                                : 'bg-blue-500/15 text-blue-200 border-blue-500/30'
-                            }`}
-                          >
-                            <Calendar className="w-3 h-3 shrink-0" />
-                            <span>Exam: {countdown.formattedDate}</span>
-                            <span className="text-[10px] opacity-80">({countdown.label})</span>
+                  <button
+                    type="submit"
+                    disabled={!quickTitle.trim() || submittingQuick}
+                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 active:scale-95"
+                  >
+                    {submittingQuick ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    <span>Add</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* ── TODAY & OVERDUE FOCUS SPOTLIGHT (BENTO CARDS) ── */}
+              {focusSpotlightTasks.length > 0 && (
+                <div className="rounded-2xl border border-blue-500/25 bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-blue-950/30 p-4 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0">
+                        <Zap className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                          <span>Focus Spotlight</span>
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/30 font-semibold">
+                            {focusSpotlightTasks.length} priority
                           </span>
-                        )}
-
-                        {/* Task Count Badge */}
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
-                          {completedCount}/{totalCount} Completed ({progressPct}%)
-                        </span>
-                      </div>
-
-                      {/* Mini Progress Bar */}
-                      {totalCount > 0 && (
-                        <div className="w-full max-w-xs mt-2 bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                          <div
-                            className={`h-full transition-all duration-300 ${
-                              progressPct === 100 ? 'bg-emerald-500' : 'bg-blue-500'
-                            }`}
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right: Actions */}
-                  <div className="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openCreateTaskModal(folder.id)}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
-                      title={`Add task to ${folder.name}`}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Task</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleOpenEditFolder(folder, e)}
-                      aria-label={`Edit folder ${folder.name}`}
-                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                      title="Edit folder"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleOpenDeleteFolder(folder, e)}
-                      aria-label={`Delete folder ${folder.name}`}
-                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
-                      title="Delete folder"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleExpandFolder(folder.id)}
-                      aria-label={isCollapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
-                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                      title={isCollapsed ? 'Expand folder' : 'Collapse folder'}
-                    >
-                      {isCollapsed ? (
-                        <ChevronDown className="w-4 h-4" />
-                      ) : (
-                        <ChevronUp className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Folder Content (Tasks List) */}
-                {!isCollapsed && (
-                  <div className="p-3 sm:p-4 space-y-2 bg-slate-950/40">
-                    {sortedFolderTasks.length === 0 ? (
-                      <div className="py-6 px-4 text-center rounded-xl border border-dashed border-slate-800/80 bg-slate-900/30">
-                        <p className="text-xs text-slate-400">
-                          No tasks or lessons in <strong className="text-slate-300">&quot;{folder.name}&quot;</strong> yet.
+                        </h2>
+                        <p className="text-[11px] text-slate-400">
+                          Due today, overdue, or currently in progress across your folders
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => openCreateTaskModal(folder.id)}
-                          className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 text-xs font-semibold border border-blue-500/30 transition-colors"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Add First Lesson</span>
-                        </button>
                       </div>
-                    ) : (
-                      sortedFolderTasks.map((task) => (
-                        <TaskItem
-                          key={task.id}
-                          task={task}
-                          folder={folder}
-                          isDeleting={deletingTaskId === task.id}
-                          onToggleDone={toggleTaskDone}
-                          onToggleInProgress={toggleInProgress}
-                          onEdit={openEditModal}
-                          onDelete={deleteTask}
-                        />
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {/* ── GENERAL / UNFILED TASKS (NO FOLDER) ── */}
-          {(() => {
-            const unfiledTasks = tasks.filter((t) => !t.folder_id);
-            if (unfiledTasks.length === 0 && folders.length > 0) return null;
-            const completedCount = unfiledTasks.filter((t) => t.status === 'done').length;
-            const totalCount = unfiledTasks.length;
-            const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-            const isExpanded = Boolean(expandedFolders['unfiled']);
-            const isCollapsed = !isExpanded;
-
-            return (
-              <div className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-sm hover:border-slate-700/80 transition-all">
-                <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div
-                    onClick={() => toggleExpandFolder('unfiled')}
-                    className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
-                  >
-                    <div className="p-2 rounded-xl border border-slate-700 bg-slate-800 text-slate-300 shrink-0">
-                      <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-bold text-sm sm:text-base text-white group-hover:text-blue-300 transition-colors">
-                          General Tasks
-                        </h3>
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
-                          {completedCount}/{totalCount} Completed ({progressPct}%)
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Tasks not assigned to any specific subject folder
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
                     <button
                       type="button"
-                      onClick={() => openCreateTaskModal('')}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
+                      onClick={() => setActiveMainTab('planner')}
+                      className="text-xs font-semibold text-purple-300 hover:text-white flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-500/15 border border-purple-500/30 transition-colors"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Task</span>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Open AI Planner</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {focusSpotlightTasks.slice(0, 6).map((task) => {
+                      const taskFolder = task.folder_id ? foldersMap.get(task.folder_id) : undefined;
+                      const overdue = isTaskOverdue(task, taskFolder);
+                      const folderColor = taskFolder
+                        ? FOLDER_COLORS[taskFolder.color] || FOLDER_COLORS.blue
+                        : null;
+
+                      return (
+                        <div
+                          key={task.id}
+                          className={`group p-3 rounded-xl border transition-all flex items-start gap-2.5 ${
+                            overdue
+                              ? 'bg-red-950/20 border-red-500/35 hover:border-red-400/50'
+                              : task.status === 'in_progress'
+                              ? 'bg-blue-950/25 border-blue-500/35 hover:border-blue-400/50'
+                              : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleTaskDone(task)}
+                            aria-label={`Mark ${task.title} complete`}
+                            className="mt-0.5 text-slate-400 hover:text-emerald-400 transition-colors shrink-0 min-w-[24px] min-h-[24px] flex items-center justify-center"
+                          >
+                            <Circle className="w-4 h-4" />
+                          </button>
+
+                          <div
+                            onClick={() => openEditModal(task)}
+                            className="min-w-0 flex-1 cursor-pointer"
+                          >
+                            <p className="text-xs font-semibold text-white line-clamp-2 leading-snug group-hover:text-blue-300 transition-colors">
+                              {task.title}
+                            </p>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                              {taskFolder && folderColor && (
+                                <span
+                                  className={`text-[10px] px-1.5 py-0.5 rounded border font-medium truncate max-w-[110px] ${folderColor.bg} ${folderColor.text} ${folderColor.border}`}
+                                >
+                                  {taskFolder.name}
+                                </span>
+                              )}
+                              {overdue ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30 font-semibold">
+                                  Overdue
+                                </span>
+                              ) : task.status === 'in_progress' ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold">
+                                  In Progress
+                                </span>
+                              ) : (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                  Due Today
+                                </span>
+                              )}
+                              {task.estimated_duration && (
+                                <span className="text-[10px] text-slate-400 flex items-center gap-0.5">
+                                  <Clock className="w-2.5 h-2.5" />
+                                  {task.estimated_duration}m
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* ── SUBJECT FOLDERS BENTO HEADER & FILTER CONTROLS ── */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Folder className="w-4 h-4 text-blue-400 shrink-0" />
+                    <h2 className="text-sm sm:text-base font-bold text-white">Subject Folders</h2>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700/70 font-mono">
+                      {folders.length}
+                    </span>
+                  </div>
+
+                  {selectedFolderId && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFolderId(null)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 hover:text-white text-[11px] font-semibold transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Show All Folders</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-900 border border-slate-800">
+                    {([
+                      { id: 'all' as const, label: 'All' },
+                      { id: 'active' as const, label: 'Active' },
+                      { id: 'done' as const, label: 'Done' },
+                    ]).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setAiFolderFilter(tab.id)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                          aiFolderFilter === tab.id
+                            ? 'bg-slate-800 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateFolder}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-slate-700/80 active:scale-95"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>New Folder</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* ── EMPTY STATE WHEN NO FOLDERS ── */}
+              {!loading && folders.length === 0 && (
+                <div className="p-8 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center mx-auto">
+                    <FolderPlus className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Create your first subject folder</h3>
+                    <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
+                      Create folders for your subjects (e.g. Arabic, Math, English) with exam dates.
+                      Then add lessons and study tasks to stay on track!
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsCurriculumModalOpen(true)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-cyan-500/30 shadow-sm active:scale-95"
+                    >
+                      <GraduationCap className="w-4 h-4 text-cyan-300" />
+                      <span>AI Course Builder</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => toggleExpandFolder('unfiled')}
-                      aria-label={isCollapsed ? 'Expand General Tasks' : 'Collapse General Tasks'}
-                      className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                      title={isCollapsed ? 'Expand section' : 'Collapse section'}
+                      onClick={handleOpenCreateFolder}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-500/20 transition-all"
                     >
-                      {isCollapsed ? (
-                        <ChevronDown className="w-4 h-4" />
-                      ) : (
-                        <ChevronUp className="w-4 h-4" />
-                      )}
+                      <FolderPlus className="w-4 h-4" />
+                      <span>Create Subject Folder</span>
                     </button>
                   </div>
                 </div>
+              )}
 
-                {!isCollapsed && (
-                  <div className="p-3 sm:p-4 space-y-2 bg-slate-950/40">
-                    {unfiledTasks.length === 0 ? (
-                      <div className="py-6 px-4 text-center rounded-xl border border-dashed border-slate-800/80 bg-slate-900/30">
-                        <p className="text-xs text-slate-400">No general unfiled tasks.</p>
-                      </div>
-                    ) : (
-                      unfiledTasks.map((task) => (
-                        <TaskItem
-                          key={task.id}
-                          task={task}
-                          isDeleting={deletingTaskId === task.id}
-                          onToggleDone={toggleTaskDone}
-                          onToggleInProgress={toggleInProgress}
-                          onEdit={openEditModal}
-                          onDelete={deleteTask}
-                        />
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
+              {/* ── BENTO FOLDERS GRID (1-COL MOBILE, 2-COL TABLET/DESKTOP, FULL-SPAN WHEN OPEN) ── */}
+              {(folders.length > 0 || tasks.some((t) => !t.folder_id)) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                  {folders
+                    .filter((folder) => !selectedFolderId || folder.id === selectedFolderId)
+                    .map((folder) => {
+                      const folderTasks = tasks.filter((t) => t.folder_id === folder.id);
+                      const filteredFolderTasks = folderTasks.filter((t) => {
+                        if (aiFolderFilter === 'active') return t.status !== 'done';
+                        if (aiFolderFilter === 'done') return t.status === 'done';
+                        return true;
+                      });
+                      const completedCount = folderTasks.filter((t) => t.status === 'done').length;
+                      const totalCount = folderTasks.length;
+                      const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+                      const colorCfg = FOLDER_COLORS[folder.color] || FOLDER_COLORS.blue;
+                      const countdown = folder.due_date ? getFolderCountdown(folder.due_date) : null;
+                      const isExpanded = Boolean(expandedFolders[folder.id]);
+                      const isCollapsed = !isExpanded;
+                      const IconComp = FOLDER_ICONS[folder.icon]?.icon || Folder;
+
+                      const sortedFolderTasks = [...filteredFolderTasks].sort((a, b) => {
+                        if (a.status === 'done' && b.status !== 'done') return 1;
+                        if (a.status !== 'done' && b.status === 'done') return -1;
+
+                        const lessonA = extractLessonSequence(a.title, folder.name);
+                        const lessonB = extractLessonSequence(b.title, folder.name);
+                        if (
+                          lessonA.seriesKey === lessonB.seriesKey &&
+                          lessonA.sequenceNumber !== null &&
+                          lessonB.sequenceNumber !== null &&
+                          lessonA.sequenceNumber !== lessonB.sequenceNumber
+                        ) {
+                          return lessonA.sequenceNumber - lessonB.sequenceNumber;
+                        }
+
+                        const weight: Record<TaskPriority, number> = { urgent: 4, high: 3, medium: 2, low: 1 };
+                        if (weight[b.priority] !== weight[a.priority]) {
+                          return weight[b.priority] - weight[a.priority];
+                        }
+
+                        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+                      });
+
+                      return (
+                        <div
+                          key={folder.id}
+                          className={`group/folder rounded-2xl bg-slate-900/85 border overflow-hidden shadow-sm transition-all duration-200 ${
+                            isExpanded
+                              ? 'md:col-span-2 border-slate-700/90 shadow-lg'
+                              : 'border-slate-800/90 hover:border-slate-700 hover:-translate-y-0.5'
+                          }`}
+                        >
+                          {/* Top Colored Accent Hairline */}
+                          <div className={`h-1 w-full bg-gradient-to-r ${colorCfg.gradient} opacity-85`} />
+
+                          {/* Folder Header */}
+                          <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-3">
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div
+                                onClick={() => toggleExpandFolder(folder.id)}
+                                className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
+                              >
+                                <div
+                                  className={`p-2.5 rounded-xl border shrink-0 transition-transform group-hover:scale-105 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
+                                >
+                                  <IconComp className="w-4 h-4 sm:w-5 sm:h-5" />
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <h3 className="font-bold text-sm sm:text-base text-white truncate group-hover:text-blue-300 transition-colors">
+                                    {folder.name}
+                                  </h3>
+                                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                    {countdown && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                                          countdown.isOverdue
+                                            ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                                            : countdown.isToday
+                                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse'
+                                            : 'bg-blue-500/15 text-blue-200 border-blue-500/30'
+                                        }`}
+                                      >
+                                        <Calendar className="w-3 h-3 shrink-0" />
+                                        <span>{countdown.formattedDate}</span>
+                                        <span className="text-[10px] opacity-80">({countdown.label})</span>
+                                      </span>
+                                    )}
+
+                                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60 font-medium font-mono">
+                                      {completedCount}/{totalCount} ({progressPct}%)
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Touch-Friendly Controls */}
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openCreateTaskModal(folder.id)}
+                                  className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
+                                  title={`Add task to ${folder.name}`}
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span className="hidden sm:inline">Add</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleOpenEditFolder(folder, e)}
+                                  aria-label={`Edit folder ${folder.name}`}
+                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                                  title="Edit folder"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleOpenDeleteFolder(folder, e)}
+                                  aria-label={`Delete folder ${folder.name}`}
+                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
+                                  title="Delete folder"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandFolder(folder.id)}
+                                  aria-label={isCollapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
+                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                                  title={isCollapsed ? 'Expand folder' : 'Collapse folder'}
+                                >
+                                  {isCollapsed ? (
+                                    <ChevronDown className="w-4 h-4" />
+                                  ) : (
+                                    <ChevronUp className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Full-Width Sleek Mini Progress Bar */}
+                            <div className="w-full bg-slate-800/90 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-300 bg-gradient-to-r ${
+                                  progressPct === 100
+                                    ? 'from-emerald-500 to-teal-400'
+                                    : colorCfg.gradient
+                                }`}
+                                style={{ width: `${totalCount > 0 ? progressPct : 0}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Folder Content (Tasks List) */}
+                          {!isCollapsed && (
+                            <div className="p-3 sm:p-4 space-y-2 bg-slate-950/45">
+                              {sortedFolderTasks.length === 0 ? (
+                                <div className="py-6 px-4 text-center rounded-xl border border-dashed border-slate-800/80 bg-slate-900/30">
+                                  <p className="text-xs text-slate-400">
+                                    {folderTasks.length === 0 ? (
+                                      <>
+                                        No tasks or lessons in <strong className="text-slate-300">&quot;{folder.name}&quot;</strong> yet.
+                                      </>
+                                    ) : (
+                                      `No ${aiFolderFilter === 'done' ? 'completed' : 'active'} tasks in this folder.`
+                                    )}
+                                  </p>
+                                  {folderTasks.length === 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openCreateTaskModal(folder.id)}
+                                      className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 text-xs font-semibold border border-blue-500/30 transition-colors"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>Add First Lesson</span>
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                sortedFolderTasks.map((task) => (
+                                  <TaskItem
+                                    key={task.id}
+                                    task={task}
+                                    folder={folder}
+                                    isDeleting={deletingTaskId === task.id}
+                                    onToggleDone={toggleTaskDone}
+                                    onToggleInProgress={toggleInProgress}
+                                    onEdit={openEditModal}
+                                    onDelete={deleteTask}
+                                  />
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                  {/* ── GENERAL / UNFILED TASKS (MATCHING BENTO CARD) ── */}
+                  {(!selectedFolderId || selectedFolderId === 'unfiled') &&
+                    (() => {
+                      const unfiledTasks = tasks.filter((t) => !t.folder_id);
+                      if (unfiledTasks.length === 0 && folders.length > 0) return null;
+                      const filteredUnfiled = unfiledTasks.filter((t) => {
+                        if (aiFolderFilter === 'active') return t.status !== 'done';
+                        if (aiFolderFilter === 'done') return t.status === 'done';
+                        return true;
+                      });
+                      const completedCount = unfiledTasks.filter((t) => t.status === 'done').length;
+                      const totalCount = unfiledTasks.length;
+                      const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+                      const isExpanded = Boolean(expandedFolders['unfiled']);
+                      const isCollapsed = !isExpanded;
+
+                      return (
+                        <div
+                          className={`rounded-2xl bg-slate-900/85 border overflow-hidden shadow-sm transition-all duration-200 ${
+                            isExpanded
+                              ? 'md:col-span-2 border-slate-700/90 shadow-lg'
+                              : 'border-slate-800/90 hover:border-slate-700 hover:-translate-y-0.5'
+                          }`}
+                        >
+                          <div className="h-1 w-full bg-gradient-to-r from-slate-500 to-slate-400 opacity-60" />
+
+                          <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-3">
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div
+                                onClick={() => toggleExpandFolder('unfiled')}
+                                className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
+                              >
+                                <div className="p-2.5 rounded-xl border border-slate-700 bg-slate-800 text-slate-300 shrink-0">
+                                  <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <h3 className="font-bold text-sm sm:text-base text-white group-hover:text-blue-300 transition-colors truncate">
+                                    General Tasks
+                                  </h3>
+                                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
+                                      {completedCount}/{totalCount} ({progressPct}%)
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openCreateTaskModal('')}
+                                  className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span className="hidden sm:inline">Add</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandFolder('unfiled')}
+                                  aria-label={isCollapsed ? 'Expand General Tasks' : 'Collapse General Tasks'}
+                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                                  title={isCollapsed ? 'Expand section' : 'Collapse section'}
+                                >
+                                  {isCollapsed ? (
+                                    <ChevronDown className="w-4 h-4" />
+                                  ) : (
+                                    <ChevronUp className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="w-full bg-slate-800/90 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className="h-full transition-all duration-300 bg-gradient-to-r from-slate-400 to-emerald-400"
+                                style={{ width: `${totalCount > 0 ? progressPct : 0}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          {!isCollapsed && (
+                            <div className="p-3 sm:p-4 space-y-2 bg-slate-950/45">
+                              {filteredUnfiled.length === 0 ? (
+                                <div className="py-6 px-4 text-center rounded-xl border border-dashed border-slate-800/80 bg-slate-900/30">
+                                  <p className="text-xs text-slate-400">
+                                    {unfiledTasks.length === 0
+                                      ? 'No general unfiled tasks.'
+                                      : `No ${aiFolderFilter === 'done' ? 'completed' : 'active'} general tasks.`}
+                                  </p>
+                                </div>
+                              ) : (
+                                filteredUnfiled.map((task) => (
+                                  <TaskItem
+                                    key={task.id}
+                                    task={task}
+                                    isDeleting={deletingTaskId === task.id}
+                                    onToggleDone={toggleTaskDone}
+                                    onToggleInProgress={toggleInProgress}
+                                    onEdit={openEditModal}
+                                    onDelete={deleteTask}
+                                  />
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                </div>
+              )}
+            </div>
           ) : (
             <div>
       <div className="mb-5 bg-slate-900/85 sm:bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-sm sm:backdrop-blur-sm">

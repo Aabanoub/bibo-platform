@@ -112,12 +112,14 @@ export default function TaskFolderCard({
   return (
     <div
       onClick={() => onSelect(folder.id)}
-      className={`group relative rounded-2xl border p-4 sm:p-4.5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden ${
+      className={`group relative rounded-2xl border p-4 sm:p-5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden ${
         isSelected
-          ? `${colorCfg.border} bg-slate-900/95 ring-2 ${colorCfg.ring} shadow-xl scale-[1.01]`
-          : 'border-slate-800/90 bg-slate-900/75 hover:border-slate-700 hover:bg-slate-900/90 hover:shadow-lg'
+          ? `${colorCfg.border} bg-slate-900/95 ring-2 ${colorCfg.ring} shadow-xl`
+          : 'border-slate-800/80 bg-slate-900/70 backdrop-blur-sm hover:border-slate-700 hover:bg-slate-900/95 hover:shadow-lg hover:-translate-y-0.5'
       }`}
     >
+      {/* Top Colored Accent Hairline */}
+      <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${colorCfg.gradient} opacity-80`} />
       {/* Ambient Glow Aura */}
       {isSelected && (
         <div
@@ -173,22 +175,24 @@ export default function TaskFolderCard({
           </div>
 
           {/* Action buttons (Edit & Delete) */}
-          <div className="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center gap-1 shrink-0 opacity-90 lg:opacity-75 lg:group-hover:opacity-100 transition-opacity">
             <button
               type="button"
               onClick={(e) => onEdit(folder, e)}
-              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              aria-label={`Edit ${folder.name}`}
+              className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               title="Edit folder"
             >
-              <Edit3 className="w-3.5 h-3.5" />
+              <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={(e) => onDelete(folder, e)}
-              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+              aria-label={`Delete ${folder.name}`}
+              className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
               title="Delete folder"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
