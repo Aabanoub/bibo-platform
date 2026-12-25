@@ -51,5 +51,15 @@ export function getSupabaseAdmin(options: SupabaseAdminOptions = {}): SupabaseCl
     throw new Error('Missing Supabase API key environment variables.');
   }
 
-  return createClient(url, resolvedKey);
+  return createClient(url, resolvedKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+    global: {
+      // Prevent Next.js App Router Data Cache from returning stale PostgREST GET reads in cron/API handlers
+      fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        fetch(input, { ...init, cache: 'no-store' }),
+    },
+  });
 }

@@ -413,6 +413,22 @@ export async function dispatchDueTelegramSchedules(
       }
     }
 
+    // Atomically claim today's send slot before calling Telegram so concurrent crons or stale reads can never double-send
+    const { data: claimedRow, error: claimErr } = await supabase
+      .from('telegram_schedules')
+      .update({
+        last_sent_date: localDate,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', sched.id)
+      .or(`last_sent_date.is.null,last_sent_date.neq.${localDate}`)
+      .select('id')
+      .maybeSingle();
+
+    if (claimErr || !claimedRow) {
+      continue;
+    }
+
     const sections: TelegramScheduleSections = {
       tasks: true,
       habits: true,
@@ -437,11 +453,21 @@ export async function dispatchDueTelegramSchedules(
     const ok = await sendTelegramMarkdown(botToken, targetChatId, outgoingText);
     if (ok) {
       sentCount++;
+      if (sched.days_mode === 'once') {
+        await supabase
+          .from('telegram_schedules')
+          .update({
+            is_active: false,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', sched.id);
+      }
+    } else {
+      // Roll back claim so transient Telegram errors can retry cleanly
       await supabase
         .from('telegram_schedules')
         .update({
-          last_sent_date: localDate,
-          ...(sched.days_mode === 'once' ? { is_active: false } : {}),
+          last_sent_date: sched.last_sent_date ?? null,
           updated_at: new Date().toISOString(),
         })
         .eq('id', sched.id);

@@ -13,6 +13,7 @@ import { releaseDueNewYearPlans } from '@/lib/new-year-release';
 import { dispatchDueScheduledNotifications } from '@/lib/notification-dispatcher';
 
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store';
 export const maxDuration = 60;
 
 // ---------------------------------------------------------------------------
