@@ -516,7 +516,7 @@ export default function PhotoEnhancerPage() {
   };
 
   return (
-    <div className="space-y-5 text-zinc-100 max-w-7xl mx-auto pb-12 animate-fade-in">
+    <div className="space-y-5 text-zinc-100 w-full max-w-7xl mx-auto pb-4 animate-fade-in">
       {/* Background Rendering Modal for High-Res Export */}
       {isExporting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md animate-fade-in">

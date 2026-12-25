@@ -808,7 +808,7 @@ export default function ChatPage() {
                         <span dir="auto" className="min-w-0 flex-1 truncate font-medium">
                           {s.title}
                         </span>
-                        <div className="flex items-center gap-0.5 opacity-80 md:opacity-0 md:group-hover:opacity-100 transition shrink-0">
+                        <div className="flex items-center gap-0.5 opacity-90 lg:opacity-0 lg:group-hover:opacity-100 transition shrink-0">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -967,7 +967,7 @@ export default function ChatPage() {
 
         {/* ---- Messages ---- */}
         <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-2 py-4 sm:px-4">
-          <div className="mx-auto max-w-3xl space-y-2">
+          <div className="mx-auto max-w-4xl space-y-2">
             {initialLoading ? (
               <div className="flex items-center justify-center py-32">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-700 border-t-blue-500" />

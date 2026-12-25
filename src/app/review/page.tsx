@@ -469,7 +469,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
   };
 
   return (
-    <div className="text-zinc-100 space-y-6">
+    <div className="text-zinc-100 space-y-6 w-full max-w-6xl mx-auto pb-4">
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-4">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -523,7 +523,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
       )}
 
       {/* Main Content */}
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="space-y-6">
         {/* Top 4 Metric Cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Net Savings */}

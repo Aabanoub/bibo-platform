@@ -453,6 +453,23 @@ export default function FocusPage() {
     setSettingsOpen(false);
   };
 
+  const applyQuickPreset = (focusMins: number, shortMins: number, longMins: number) => {
+    const newDurations: Durations = {
+      focus: focusMins * 60,
+      shortBreak: shortMins * 60,
+      longBreak: longMins * 60,
+    };
+    setDurations(newDurations);
+    setTempFocusMins(focusMins);
+    setTempShortBreakMins(shortMins);
+    setTempLongBreakMins(longMins);
+    try {
+      localStorage.setItem('bibo_focus_durations', JSON.stringify(newDurations));
+    } catch {}
+    setIsRunning(false);
+    setTimeLeft(newDurations[mode]);
+  };
+
   /**
    * Resets the settings modal inputs back to standard 25/5/15 Pomodoro lengths.
    */
@@ -504,41 +521,43 @@ export default function FocusPage() {
 
   return (
     <div
-      className={`flex flex-col text-zinc-100 transition-colors ${
+      className={`w-full max-w-6xl mx-auto pb-4 flex flex-col text-zinc-100 transition-colors ${
         mode === 'focus'
           ? 'selection:bg-blue-600'
           : 'selection:bg-emerald-600'
       }`}
     >
       {/* Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4 mb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4 mb-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-rose-500 text-white shadow-lg shadow-amber-500/20">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-rose-500 text-white shadow-lg shadow-amber-500/20">
             <Flame size={20} />
           </div>
           <div>
-            <h1 className="text-base font-bold tracking-tight">Focus Mode</h1>
-            <p className="text-xs text-zinc-400">Deep Work Pomodoro & Ambient Sound</p>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight">Focus Mode</h1>
+            <p className="text-xs text-zinc-400">Deep Work Pomodoro &amp; Ambient Sound</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Custom Durations Button */}
           <button
+            type="button"
             onClick={openSettings}
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition active:scale-95"
+            className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition active:scale-95"
             title="Adjust focus and break durations"
           >
             <Settings2 size={15} className="text-amber-400" />
-            <span>Customize Time</span>
+            <span>Customize</span>
           </button>
 
           {/* Ambient Sound Toggle */}
           <button
+            type="button"
             onClick={() => setSoundEnabled((v) => !v)}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
               soundEnabled
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
                 : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white'
             }`}
             title="Toggle calming rain sound during focus"
@@ -549,8 +568,10 @@ export default function FocusPage() {
 
           {/* Fullscreen Toggle */}
           <button
+            type="button"
             onClick={toggleFullscreen}
-            className="rounded-lg border border-zinc-800 bg-zinc-900 p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white transition"
+            aria-label="Toggle Fullscreen"
+            className="rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white transition"
             title="Toggle Fullscreen"
           >
             {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -558,22 +579,30 @@ export default function FocusPage() {
         </div>
       </header>
 
-      {/* Main Focus Area */}
-      <main className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-        <div className="w-full max-w-md space-y-8">
+      {/* Responsive 12-Col Bento Focus Studio */}
+      <main className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left/Primary Stage: Hero Timer */}
+        <section className="lg:col-span-7 relative overflow-hidden rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-8 flex flex-col items-center justify-between text-center gap-6 shadow-xl">
+          <div
+            className={`pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-80 rounded-full blur-3xl opacity-20 ${
+              mode === 'focus' ? 'bg-blue-600' : 'bg-emerald-500'
+            }`}
+          />
+
           {/* Mode Switcher Tabs */}
-          <div className="flex rounded-2xl border border-zinc-800 bg-zinc-900/80 p-1 backdrop-blur-sm">
+          <div className="relative z-10 w-full max-w-md flex rounded-2xl border border-zinc-800 bg-zinc-950/80 p-1 backdrop-blur-sm">
             {(
               [
-                { id: 'focus', label: `Deep Focus (${Math.round(durations.focus / 60)}m)` },
-                { id: 'shortBreak', label: `Short Break (${Math.round(durations.shortBreak / 60)}m)` },
-                { id: 'longBreak', label: `Long Break (${Math.round(durations.longBreak / 60)}m)` },
+                { id: 'focus', label: `Focus (${Math.round(durations.focus / 60)}m)` },
+                { id: 'shortBreak', label: `Short (${Math.round(durations.shortBreak / 60)}m)` },
+                { id: 'longBreak', label: `Long (${Math.round(durations.longBreak / 60)}m)` },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => switchMode(tab.id)}
-                className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
+                className={`flex-1 rounded-xl py-2 px-2 text-xs font-semibold transition ${
                   mode === tab.id
                     ? tab.id === 'focus'
                       ? 'bg-blue-600 text-white shadow-md'
@@ -586,10 +615,9 @@ export default function FocusPage() {
             ))}
           </div>
 
-          {/* Circular Countdown Ring */}
-          <div className="relative mx-auto flex h-72 w-72 items-center justify-center">
+          {/* Adaptive Circular Countdown Ring */}
+          <div className="relative z-10 mx-auto flex h-60 w-60 sm:h-72 sm:w-72 items-center justify-center">
             <svg className="h-full w-full -rotate-90 transform" viewBox="0 0 100 100">
-              {/* Background ring */}
               <circle
                 cx="50"
                 cy="50"
@@ -598,7 +626,6 @@ export default function FocusPage() {
                 strokeWidth="5"
                 fill="none"
               />
-              {/* Progress ring */}
               <circle
                 cx="50"
                 cy="50"
@@ -614,9 +641,8 @@ export default function FocusPage() {
               />
             </svg>
 
-            {/* Inner Content */}
             <div className="absolute flex flex-col items-center justify-center">
-              <span className="font-mono text-5xl font-bold tracking-tight text-white">
+              <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-white tabular-nums">
                 {timeFormatted}
               </span>
               <span className="mt-2 text-xs font-medium uppercase tracking-wider text-zinc-400">
@@ -626,18 +652,21 @@ export default function FocusPage() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-center gap-4">
+          <div className="relative z-10 flex items-center justify-center gap-4">
             <button
+              type="button"
               onClick={resetTimer}
-              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white transition"
+              aria-label="Reset timer"
+              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-400 hover:bg-zinc-800 hover:text-white transition active:scale-95"
               title="Reset Timer"
             >
               <ResetIcon size={18} />
             </button>
 
             <button
+              type="button"
               onClick={toggleTimer}
-              className={`flex h-16 w-28 items-center justify-center gap-2 rounded-2xl text-base font-bold shadow-xl transition active:scale-95 ${
+              className={`flex h-14 sm:h-16 w-32 items-center justify-center gap-2 rounded-2xl text-base font-bold shadow-xl transition active:scale-95 ${
                 isRunning
                   ? 'bg-zinc-800 text-white hover:bg-zinc-700'
                   : mode === 'focus'
@@ -659,24 +688,31 @@ export default function FocusPage() {
             </button>
 
             <button
+              type="button"
               onClick={skipTimer}
-              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white transition"
+              aria-label="Skip session"
+              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-400 hover:bg-zinc-800 hover:text-white transition active:scale-95"
               title="Skip Session"
             >
               <SkipForward size={18} />
             </button>
           </div>
+        </section>
 
-          {/* Linked Task Selector */}
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 text-left">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                Current Goal / Task
+        {/* Right Companion Bento Column */}
+        <aside className="lg:col-span-5 flex flex-col gap-4 justify-between">
+          {/* Linked Task Card */}
+          <div className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 text-left space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Timer size={14} className="text-blue-400" />
+                Active Focus Goal
               </span>
               {currentTask && (
                 <button
+                  type="button"
                   onClick={markTaskDone}
-                  className="flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 transition"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
                 >
                   <CheckCircle2 size={13} />
                   <span>Mark Done</span>
@@ -685,32 +721,100 @@ export default function FocusPage() {
             </div>
 
             {tasks.length > 0 ? (
-              <select
-                value={selectedTaskId}
-                onChange={(e) => setSelectedTaskId(e.target.value)}
-                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 outline-none focus:border-blue-500"
-              >
-                {tasks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    [{t.priority.toUpperCase()}] {t.title}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  aria-label="Linked focus task"
+                  value={selectedTaskId}
+                  onChange={(e) => setSelectedTaskId(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 outline-none focus:border-blue-500"
+                >
+                  {tasks.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      [{t.priority.toUpperCase()}] {t.title}
+                    </option>
+                  ))}
+                </select>
+                {currentTask && (
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-zinc-200 truncate">
+                      {currentTask.title}
+                    </span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold shrink-0 uppercase">
+                      {currentTask.priority}
+                    </span>
+                  </div>
+                )}
+              </>
             ) : (
-              <p className="text-xs text-zinc-500">
-                No active tasks pending. Great job staying on top of your work!
+              <p className="text-xs text-zinc-500 py-2">
+                No active tasks pending. Pick any duration and start a deep focus sprint!
               </p>
             )}
           </div>
 
-          {/* Completed Sessions Stat */}
-          <div className="flex items-center justify-center gap-2 text-xs text-zinc-400">
-            <Award size={16} className="text-amber-400" />
-            <span>
-              <strong>{completedSessions}</strong> Pomodoros completed today ({completedSessions * Math.round(durations.focus / 60)} mins of focus)
-            </span>
+          {/* Quick Timer Presets */}
+          <div className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 space-y-3 text-left">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles size={14} className="text-amber-400" />
+                One-Tap Sprint Presets
+              </span>
+              <span className="text-[11px] text-zinc-500 font-mono">Focus / Short / Long</span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { label: 'Sprint', focus: 15, short: 3, long: 10 },
+                { label: 'Classic', focus: 25, short: 5, long: 15 },
+                { label: 'Deep 50', focus: 50, short: 10, long: 20 },
+              ].map((preset) => {
+                const isSelected = Math.round(durations.focus / 60) === preset.focus;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyQuickPreset(preset.focus, preset.short, preset.long)}
+                    className={`p-2.5 rounded-xl border text-center transition ${
+                      isSelected
+                        ? 'bg-blue-600/20 border-blue-500/50 text-white'
+                        : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:text-white'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{preset.label}</p>
+                    <p className="text-[11px] text-zinc-400 font-mono mt-0.5">
+                      {preset.focus}/{preset.short}/{preset.long}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+
+          {/* Session Momentum Card */}
+          <div className="rounded-3xl border border-zinc-800/90 bg-gradient-to-br from-zinc-900/90 to-amber-950/20 p-5 text-left space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-300 flex items-center gap-2">
+                <Award size={16} className="text-amber-400" />
+                Today&apos;s Focus Momentum
+              </span>
+              <span className="text-xs font-bold text-amber-300 tabular-nums">
+                {completedSessions} {completedSessions === 1 ? 'session' : 'sessions'}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-400">
+              <strong className="text-white">
+                {completedSessions * Math.round(durations.focus / 60)} mins
+              </strong>{' '}
+              logged in this session streak
+            </p>
+            <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-500 to-rose-400 transition-all duration-500"
+                style={{ width: `${Math.min(100, completedSessions * 25)}%` }}
+              />
+            </div>
+          </div>
+        </aside>
       </main>
 
       {/* Customize Timer Modal */}

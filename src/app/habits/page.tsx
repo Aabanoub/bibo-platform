@@ -565,35 +565,90 @@ export default function HabitsPage() {
   const todayTotal = displayedHabits.length;
 
   // ---- render -------------------------------------------------------------
+  const todayRate = todayTotal > 0 ? Math.round((todayCompleted / todayTotal) * 100) : 0;
+  const habitsRingCircumference = 2 * Math.PI * 18;
+  const habitsRingOffset = habitsRingCircumference - (todayRate / 100) * habitsRingCircumference;
+
   return (
-    <div className="text-slate-100">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
-            <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 text-purple-400" />
-            Habits
-          </h1>
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-lg overflow-hidden border border-slate-700">
+    <div className="text-slate-100 w-full max-w-6xl mx-auto pb-4">
+      <div>
+        {/* Hero Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pt-1">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className="relative w-12 h-12 shrink-0 flex items-center justify-center rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm"
+              aria-label={`${todayRate}% habits completed today`}
+            >
+              <svg className="w-11 h-11 -rotate-90" viewBox="0 0 44 44">
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="18"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3.5"
+                  className="text-slate-800"
+                />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="18"
+                  fill="none"
+                  stroke="url(#habitsHeroRingGrad)"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeDasharray={habitsRingCircumference}
+                  strokeDashoffset={habitsRingOffset}
+                  className="transition-all duration-500"
+                />
+                <defs>
+                  <linearGradient id="habitsHeroRingGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#a855f7" />
+                    <stop offset="100%" stopColor="#ec4899" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              <span className="absolute text-[10px] font-bold text-white tabular-nums">
+                {todayRate}%
+              </span>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Habits</h1>
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-purple-500/15 text-purple-200 font-semibold border border-purple-500/30">
+                  {todayCompleted}/{todayTotal} today
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
+                Build daily consistency streaks with zero-friction check-ins
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+            <div className="flex rounded-xl overflow-hidden border border-slate-800 bg-slate-900 p-0.5">
               <button
+                type="button"
                 onClick={() => setView('today')}
-                className={`px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${view === 'today' ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${view === 'today' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}
               >
                 Today
               </button>
               <button
+                type="button"
                 onClick={() => setView('week')}
-                className={`px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${view === 'week' ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${view === 'week' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}
               >
                 Week
               </button>
             </div>
             <button
+              type="button"
               onClick={() => setShowForm(!showForm)}
-              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm bg-purple-600 hover:bg-purple-500 text-white transition-colors flex items-center gap-1.5 font-medium shadow-sm active:scale-95"
+              className="px-3.5 py-2 rounded-xl text-xs sm:text-sm bg-purple-600 hover:bg-purple-500 text-white transition-colors flex items-center gap-1.5 font-semibold shadow-md shadow-purple-600/25 active:scale-95"
             >
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Add Habit
+              <Plus className="w-4 h-4" /> <span>New Habit</span>
             </button>
           </div>
         </div>
@@ -647,26 +702,44 @@ export default function HabitsPage() {
         )}
 
         {/* Stats Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-center">
-            <p className="text-2xl font-bold text-purple-400">{habits.length}</p>
-            <p className="text-xs text-slate-500">Total Habits</p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Habits</p>
+              <p className="text-xl sm:text-2xl font-bold text-purple-400 mt-0.5 tabular-nums">{habits.length}</p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/25 text-purple-300 shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
           </div>
-          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-center">
-            <p className="text-2xl font-bold text-emerald-400">{todayCompleted}/{todayTotal}</p>
-            <p className="text-xs text-slate-500">Done Today</p>
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Done Today</p>
+              <p className="text-xl sm:text-2xl font-bold text-emerald-400 mt-0.5 tabular-nums">{todayCompleted}/{todayTotal}</p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
           </div>
-          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-center">
-            <p className="text-2xl font-bold text-orange-400">
-              {todayTotal > 0 ? Math.round((todayCompleted / todayTotal) * 100) : 0}%
-            </p>
-            <p className="text-xs text-slate-500">Today&apos;s Rate</p>
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Today&apos;s Rate</p>
+              <p className="text-xl sm:text-2xl font-bold text-cyan-400 mt-0.5 tabular-nums">{todayRate}%</p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 shrink-0">
+              <BarChart3 className="w-4 h-4" />
+            </div>
           </div>
-          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-center">
-            <p className="text-2xl font-bold text-amber-400">
-              {habits.length > 0 ? Math.max(...habits.map((h) => computeStreak(habitLogs(h.id), h.frequency))) : 0}
-            </p>
-            <p className="text-xs text-slate-500">Best Streak</p>
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Best Streak</p>
+              <p className="text-xl sm:text-2xl font-bold text-amber-400 mt-0.5 tabular-nums">
+                {habits.length > 0 ? Math.max(...habits.map((h) => computeStreak(habitLogs(h.id), h.frequency))) : 0}d
+              </p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-300 shrink-0">
+              <Flame className="w-4 h-4" />
+            </div>
           </div>
         </div>
 
@@ -786,144 +859,171 @@ export default function HabitsPage() {
             <p className="text-sm text-slate-600 mt-1">Start building great habits — add your first one above!</p>
           </div>
         ) : view === 'today' ? (
-          /* ---- Today's View ------------------------------------------------ */
-          <div className="space-y-3">
+          /* ---- Today's View (Responsive Bento Grid) ----------------------- */
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {displayedHabits.map((habit) => {
               const done = isCompletedOn(habit.id, today);
               const streak = computeStreak(habitLogs(habit.id), habit.frequency);
               const pct = completionPct(habit);
+              const accentColor = habit.color ?? '#6366f1';
 
               return (
                 <div
                   key={habit.id}
-                  className={`p-4 rounded-xl border transition-all ${
+                  className={`group relative rounded-2xl border overflow-hidden transition-all duration-200 ${
                     done
-                      ? 'bg-slate-800/40 border-slate-700/50'
-                      : 'bg-slate-900 border-slate-800'
+                      ? 'bg-slate-900/50 border-slate-800/70'
+                      : 'bg-slate-900/90 border-slate-800/90 hover:border-slate-700 hover:-translate-y-0.5'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    {/* Toggle */}
-                    <button
-                      type="button"
-                      onClick={() => toggleHabit(habit, today)}
-                      disabled={togglingKeys.has(`${habit.id}_${today.slice(0, 10)}`)}
-                      aria-label={done ? `Mark "${habit.name}" incomplete for today` : `Mark "${habit.name}" complete for today`}
-                      title={done ? 'Completed today' : 'Mark complete'}
-                      className="flex-shrink-0 transition-transform hover:scale-110 disabled:opacity-50"
-                    >
-                      {done ? (
-                        <CheckCircle2 className="w-7 h-7" style={{ color: habit.color ?? '#6366f1' }} />
-                      ) : (
-                        <Circle className="w-7 h-7 text-slate-600 hover:text-slate-400" />
-                      )}
-                    </button>
+                  {/* Colored Top Accent Hairline */}
+                  <div className="h-1 w-full opacity-80" style={{ backgroundColor: accentColor }} />
 
-                    {/* Info */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg">{habit.icon ?? '🎯'}</span>
-                        <p className={`text-sm font-medium ${done ? 'line-through text-slate-500' : ''}`}>
-                          {habit.name}
-                        </p>
-                      </div>
-                      {habit.description && (
-                        <p className="text-xs text-slate-500 mt-0.5 ml-8">{habit.description}</p>
-                      )}
-                    </div>
+                  <div className="p-4 flex flex-col justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      {/* Touch-Friendly Toggle */}
+                      <button
+                        type="button"
+                        onClick={() => toggleHabit(habit, today)}
+                        disabled={togglingKeys.has(`${habit.id}_${today.slice(0, 10)}`)}
+                        aria-label={done ? `Mark "${habit.name}" incomplete for today` : `Mark "${habit.name}" complete for today`}
+                        title={done ? 'Completed today' : 'Mark complete'}
+                        className="flex-shrink-0 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-transform hover:scale-110 active:scale-95 disabled:opacity-50"
+                      >
+                        {done ? (
+                          <CheckCircle2 className="w-7 h-7" style={{ color: accentColor }} />
+                        ) : (
+                          <Circle className="w-7 h-7 text-slate-500 hover:text-slate-300" />
+                        )}
+                      </button>
 
-                    {/* Stats */}
-                    <div className="flex items-center gap-3 flex-shrink-0">
-                      {streak > 0 && (
-                        <div className="flex items-center gap-1 text-xs text-orange-400">
-                          <Flame className="w-3.5 h-3.5" />
-                          {streak}
+                      {/* Info */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-lg shrink-0">{habit.icon ?? '🎯'}</span>
+                          <p className={`text-sm sm:text-base font-semibold truncate ${done ? 'line-through text-slate-500' : 'text-white'}`}>
+                            {habit.name}
+                          </p>
                         </div>
-                      )}
-                      <div className="flex items-center gap-1 text-xs text-slate-500">
-                        <BarChart3 className="w-3.5 h-3.5" />
-                        {pct}%
+                        {habit.description && (
+                          <p className="text-xs text-slate-400 line-clamp-2 mt-1">
+                            {habit.description}
+                          </p>
+                        )}
                       </div>
+
                       <button
                         type="button"
                         onClick={() => deleteHabit(habit.id)}
                         aria-label={`Delete habit ${habit.name}`}
                         title={`Delete ${habit.name}`}
-                        className="flex h-7 w-7 items-center justify-center rounded hover:bg-red-600/30 text-slate-600 hover:text-red-400 transition-all"
+                        className="min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg opacity-90 lg:opacity-0 lg:group-hover:opacity-100 hover:bg-red-500/15 text-slate-500 hover:text-red-400 transition-all shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
-                  </div>
 
-                  {/* Completion bar */}
-                  <div className="mt-2 ml-10 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${pct}%`, backgroundColor: habit.color ?? '#6366f1' }}
-                    />
+                    {/* Footer Badges & Completion Bar */}
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700/60 text-[11px] font-medium text-slate-300 capitalize">
+                            {habit.frequency}
+                          </span>
+                          {streak > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 text-[11px] font-semibold text-orange-300">
+                              <Flame className="w-3 h-3" />
+                              {streak}d streak
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-mono text-slate-400 flex items-center gap-1">
+                          <BarChart3 className="w-3 h-3" />
+                          {pct}%
+                        </span>
+                      </div>
+
+                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct}%`, backgroundColor: accentColor }}
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
         ) : (
-          /* ---- Weekly View ------------------------------------------------- */
-          <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-x-auto">
-            <div className="min-w-[540px]">
+          /* ---- Weekly Matrix View (Sticky Habit Name Column on Mobile) ---- */
+          <div className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-x-auto shadow-sm">
+            <div className="min-w-[560px]">
               {/* Week header */}
-              <div className="grid grid-cols-[1fr_repeat(7,48px)_80px] gap-1 p-3 border-b border-slate-800 text-center">
-              <div className="text-left text-xs text-slate-500 font-medium pl-2">Habit</div>
-              {weekDays.map((d) => (
-                <div key={d.date} className="text-[10px] text-slate-500">
-                  <div>{d.label}</div>
-                  <div className="text-slate-600">{new Date(d.date).getDate()}</div>
+              <div className="grid grid-cols-[minmax(140px,1fr)_repeat(7,48px)_76px] gap-1 p-3 border-b border-slate-800 text-center items-center">
+                <div className="sticky left-0 z-10 bg-slate-900/95 backdrop-blur-sm text-left text-xs text-slate-400 font-semibold pl-2 py-1">
+                  Habit
                 </div>
-              ))}
-              <div className="text-xs text-slate-500">Streak</div>
-            </div>
-
-            {/* Habit rows */}
-            {displayedHabits.map((habit) => {
-              const streak = computeStreak(habitLogs(habit.id), habit.frequency);
-
-              return (
-                <div
-                  key={habit.id}
-                  className="grid grid-cols-[1fr_repeat(7,48px)_80px] gap-1 p-3 border-b border-slate-800/50 items-center hover:bg-slate-800/30 transition-colors"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm">{habit.icon ?? '🎯'}</span>
-                    <span className="text-sm truncate">{habit.name}</span>
-                  </div>
-                  {weekDays.map((d) => {
-                    const done = isCompletedOn(habit.id, d.date);
-                    return (
-                      <div key={d.date} className="flex justify-center">
-                        <button
-                          type="button"
-                          onClick={() => toggleHabit(habit, d.date)}
-                          disabled={togglingKeys.has(`${habit.id}_${d.date.slice(0, 10)}`)}
-                          aria-label={`Toggle ${habit.name} for ${d.label}`}
-                          title={`${habit.name} — ${d.label}`}
-                          className="w-7 h-7 rounded-full flex items-center justify-center transition-all hover:scale-110 disabled:opacity-50"
-                          style={{
-                            backgroundColor: done ? (habit.color ?? '#6366f1') : 'transparent',
-                            border: done ? 'none' : '2px solid rgb(51 65 85)',
-                          }}
-                        >
-                          {done && <span className="text-white text-xs">✓</span>}
-                        </button>
+                {weekDays.map((d) => {
+                  const isToday = d.date === today;
+                  return (
+                    <div
+                      key={d.date}
+                      className={`text-[10px] py-1 rounded-lg ${
+                        isToday ? 'bg-purple-500/15 text-purple-300 font-bold' : 'text-slate-500'
+                      }`}
+                    >
+                      <div>{d.label}</div>
+                      <div className={isToday ? 'text-purple-200' : 'text-slate-600'}>
+                        {parseLocalDate(d.date).getDate()}
                       </div>
-                    );
-                  })}
-                  <div className="flex items-center justify-center gap-1 text-xs">
-                    <Flame className={`w-3.5 h-3.5 ${streak > 0 ? 'text-orange-400' : 'text-slate-700'}`} />
-                    <span className={streak > 0 ? 'text-orange-400' : 'text-slate-600'}>{streak}</span>
+                    </div>
+                  );
+                })}
+                <div className="text-xs text-slate-400 font-medium">Streak</div>
+              </div>
+
+              {/* Habit rows */}
+              {displayedHabits.map((habit) => {
+                const streak = computeStreak(habitLogs(habit.id), habit.frequency);
+
+                return (
+                  <div
+                    key={habit.id}
+                    className="grid grid-cols-[minmax(140px,1fr)_repeat(7,48px)_76px] gap-1 p-3 border-b border-slate-800/50 items-center hover:bg-slate-800/30 transition-colors"
+                  >
+                    <div className="sticky left-0 z-10 bg-slate-900/95 backdrop-blur-sm flex items-center gap-2 min-w-0 pr-2 py-1">
+                      <span className="text-sm shrink-0">{habit.icon ?? '🎯'}</span>
+                      <span className="text-sm font-medium truncate text-slate-200">{habit.name}</span>
+                    </div>
+                    {weekDays.map((d) => {
+                      const done = isCompletedOn(habit.id, d.date);
+                      return (
+                        <div key={d.date} className="flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleHabit(habit, d.date)}
+                            disabled={togglingKeys.has(`${habit.id}_${d.date.slice(0, 10)}`)}
+                            aria-label={`Toggle ${habit.name} for ${d.label}`}
+                            title={`${habit.name} — ${d.label}`}
+                            className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110 active:scale-95 disabled:opacity-50"
+                            style={{
+                              backgroundColor: done ? (habit.color ?? '#6366f1') : 'transparent',
+                              border: done ? 'none' : '2px solid rgb(51 65 85)',
+                            }}
+                          >
+                            {done && <span className="text-white text-xs font-bold">✓</span>}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <div className="flex items-center justify-center gap-1 text-xs font-semibold">
+                      <Flame className={`w-3.5 h-3.5 ${streak > 0 ? 'text-orange-400' : 'text-slate-700'}`} />
+                      <span className={streak > 0 ? 'text-orange-400' : 'text-slate-600'}>{streak}d</span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
             </div>
           </div>
         )}

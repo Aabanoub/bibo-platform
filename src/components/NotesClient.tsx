@@ -785,14 +785,14 @@ export default function NotesClient({
                     )}
                   </div>
 
-                  {/* Actions (visible on mobile touch, hover on desktop) */}
-                  <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex-shrink-0">
+                  {/* Actions (visible on mobile/tablet touch, hover on desktop) */}
+                  <div className="flex items-center gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity flex-shrink-0">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         togglePin(note);
                       }}
-                      className="p-1.5 rounded-md hover:bg-slate-700 text-slate-400 hover:text-white transition"
+                      className="min-w-[32px] min-h-[32px] lg:min-w-[26px] lg:min-h-[26px] flex items-center justify-center rounded-md hover:bg-slate-700 text-slate-400 hover:text-white transition"
                       title={note.is_pinned ? 'Unpin' : 'Pin'}
                     >
                       {note.is_pinned ? (
@@ -810,7 +810,7 @@ export default function NotesClient({
                           setDeleteConfirm(note.id);
                         }
                       }}
-                      className={`p-1.5 rounded-md hover:bg-slate-700 transition ${
+                      className={`min-w-[32px] min-h-[32px] lg:min-w-[26px] lg:min-h-[26px] flex items-center justify-center rounded-md hover:bg-slate-700 transition ${
                         deleteConfirm === note.id ? 'text-red-400 bg-red-500/10' : 'text-slate-400 hover:text-red-400'
                       }`}
                       title={deleteConfirm === note.id ? 'Click again to confirm' : 'Delete'}

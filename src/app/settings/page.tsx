@@ -259,9 +259,9 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="text-zinc-100">
+    <div className="text-zinc-100 w-full max-w-6xl mx-auto pb-4">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-zinc-800 pb-4 mb-4">
+      <header className="flex items-center justify-between border-b border-zinc-800 pb-4 mb-5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-gradient-to-br from-slate-700 to-zinc-800 text-white shadow-md">
             <Settings size={18} />
@@ -273,9 +273,10 @@ export default function SettingsPage() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <div className="p-0 sm:p-2">
-        <div className="mx-auto max-w-4xl space-y-4">
+      {/* Main Content (2-column independent Bento stacks on laptop/desktop) */}
+      <div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <div className="space-y-4">
           {/* Account Profile Card (Collapsible) */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">
             <button
@@ -646,6 +647,9 @@ export default function SettingsPage() {
             )}
           </div>
 
+          </div>
+
+          <div className="space-y-4">
           {/* Mobile Bottom Navigation Bar Customization (Collapsible) */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">
             {/* Clickable Header / Icon Row */}
@@ -1046,6 +1050,7 @@ export default function SettingsPage() {
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       </div>
