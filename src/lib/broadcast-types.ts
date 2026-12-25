@@ -64,6 +64,50 @@ export interface CanvasBackground {
 export type ShowFrequency = 'once' | 'daily' | 'always';
 export type BackdropStyle = 'dark-blur' | 'neon-glow' | 'soft-tint';
 
+export type BroadcastTargetMode = 'all' | 'segment' | 'specific_users';
+
+export type BroadcastAudienceSegment =
+  | 'telegram_linked'
+  | 'no_telegram'
+  | 'google_oauth'
+  | 'email_password'
+  | 'new_users_7d'
+  | 'active_users_7d'
+  | 'verified_users'
+  | 'unverified_users';
+
+export interface BroadcastTargetConfig {
+  segment?: BroadcastAudienceSegment;
+  userIds?: string[];
+}
+
+export const BROADCAST_SEGMENT_OPTIONS: ReadonlyArray<{
+  id: BroadcastAudienceSegment;
+  label: string;
+  description: string;
+}> = [
+  { id: 'telegram_linked', label: 'Telegram Connected', description: 'Users with a linked Telegram chat ID' },
+  { id: 'no_telegram', label: 'Not Connected to Telegram', description: 'Users who have not linked Telegram yet' },
+  { id: 'google_oauth', label: 'Google Sign-In Users', description: 'Users registered via Google OAuth' },
+  { id: 'email_password', label: 'Email & Password Users', description: 'Users registered with email/password' },
+  { id: 'new_users_7d', label: 'New Signups (Last 7 Days)', description: 'Accounts created within the past 7 days' },
+  { id: 'active_users_7d', label: 'Active Users (Last 7 Days)', description: 'Users signed in within the past 7 days' },
+  { id: 'verified_users', label: 'Verified Accounts', description: 'Users with confirmed email or Google auth' },
+  { id: 'unverified_users', label: 'Pending Verification', description: 'Accounts awaiting email confirmation' },
+];
+
+export interface BroadcastViewerContext {
+  id: string;
+  email?: string | null;
+  provider?: string | null;
+  providers?: string[] | null;
+  isVerified?: boolean;
+  createdAt?: string | null;
+  lastSignInAt?: string | null;
+  hasTelegram?: boolean;
+  nowMs?: number;
+}
+
 export interface PopupBroadcast {
   id: string;
   title: string;
@@ -76,6 +120,8 @@ export interface PopupBroadcast {
   backdrop_style: BackdropStyle;
   border_color: string;
   border_radius: number;
+  target_mode?: BroadcastTargetMode;
+  target_config?: BroadcastTargetConfig;
   starts_at?: string | null;
   expires_at?: string | null;
   created_by?: string | null;
@@ -429,6 +475,39 @@ export function sanitizeBroadcastPayload(raw: any): Omit<PopupBroadcast, 'id'> {
     return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
   };
 
+  const validTargetModes = new Set<BroadcastTargetMode>(['all', 'segment', 'specific_users']);
+  const validSegments = new Set<BroadcastAudienceSegment>(
+    BROADCAST_SEGMENT_OPTIONS.map((s) => s.id)
+  );
+
+  const rawTargetMode = raw?.target_mode;
+  const targetMode: BroadcastTargetMode = validTargetModes.has(rawTargetMode)
+    ? rawTargetMode
+    : 'all';
+
+  const rawConfig = raw?.target_config && typeof raw.target_config === 'object' ? raw.target_config : {};
+  const targetConfig: BroadcastTargetConfig = {};
+  if (targetMode === 'segment') {
+    targetConfig.segment = validSegments.has(rawConfig.segment)
+      ? rawConfig.segment
+      : 'telegram_linked';
+  } else if (targetMode === 'specific_users') {
+    const rawIds: unknown[] = Array.isArray(rawConfig.userIds) ? rawConfig.userIds : [];
+    const seen = new Set<string>();
+    const cleanIds: string[] = [];
+    for (const entry of rawIds) {
+      if (typeof entry === 'string') {
+        const trimmed = entry.trim().slice(0, 64);
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          cleanIds.push(trimmed);
+          if (cleanIds.length >= 200) break;
+        }
+      }
+    }
+    targetConfig.userIds = cleanIds;
+  }
+
   return {
     title:
       typeof raw?.title === 'string' && raw.title.trim()
@@ -443,9 +522,114 @@ export function sanitizeBroadcastPayload(raw: any): Omit<PopupBroadcast, 'id'> {
     backdrop_style: backdrop,
     border_color: sanitizeCssColor(raw?.border_color, 'rgba(56,189,248,0.35)'),
     border_radius: Math.round(clamp(raw?.border_radius, 0, 48, 24)),
+    target_mode: targetMode,
+    target_config: targetConfig,
     starts_at: parseDateIso(raw?.starts_at),
     expires_at: parseDateIso(raw?.expires_at),
   };
+}
+
+/**
+ * Hydrates `target_mode` and `target_config` from top-level columns or the
+ * backwards-compatible `background.__targeting` JSON fallback, keeping editor and
+ * delivery filters consistent whether or not SQL schema migrations ran yet.
+ */
+export function hydrateBroadcastTargeting(raw: PopupBroadcast): PopupBroadcast {
+  const validModes = new Set<BroadcastTargetMode>(['all', 'segment', 'specific_users']);
+  const bgObj = (raw?.background || {}) as CanvasBackground & {
+    __targeting?: {
+      target_mode?: BroadcastTargetMode;
+      target_config?: BroadcastTargetConfig;
+    };
+  };
+
+  let targetMode: BroadcastTargetMode = 'all';
+  let targetConfig: BroadcastTargetConfig = {};
+
+  if (raw?.target_mode && validModes.has(raw.target_mode)) {
+    targetMode = raw.target_mode;
+    targetConfig = raw.target_config || {};
+  } else if (bgObj?.__targeting?.target_mode && validModes.has(bgObj.__targeting.target_mode)) {
+    targetMode = bgObj.__targeting.target_mode;
+    targetConfig = bgObj.__targeting.target_config || {};
+  }
+
+  return {
+    ...raw,
+    target_mode: targetMode,
+    target_config: targetConfig,
+  };
+}
+
+/**
+ * Strips owner targeting lists and internal `__targeting` metadata before sending
+ * active popups down to end-user browsers.
+ */
+export function stripBroadcastPrivateTargeting(broadcast: PopupBroadcast): PopupBroadcast {
+  const bgCopy = { ...(broadcast.background || {}) } as CanvasBackground & {
+    __targeting?: unknown;
+  };
+  delete bgCopy.__targeting;
+  const copy: PopupBroadcast = {
+    ...broadcast,
+    background: bgCopy,
+  };
+  delete copy.target_config;
+  delete copy.target_mode;
+  return copy;
+}
+
+/**
+ * Evaluates whether a given authenticated viewer matches a broadcast's configured
+ * audience target (`all`, `segment`, or `specific_users`).
+ */
+export function doesUserMatchBroadcastTarget(
+  broadcast: Pick<PopupBroadcast, 'target_mode' | 'target_config' | 'background'>,
+  viewer: BroadcastViewerContext
+): boolean {
+  const hydrated = hydrateBroadcastTargeting(broadcast as PopupBroadcast);
+  const mode = hydrated.target_mode ?? 'all';
+  const cfg = hydrated.target_config ?? {};
+
+  if (mode === 'all') return true;
+
+  if (mode === 'specific_users') {
+    const ids = Array.isArray(cfg.userIds) ? cfg.userIds : [];
+    return ids.includes(viewer.id);
+  }
+
+  // Segment-based targeting
+  const nowMs = viewer.nowMs ?? Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const provider = String(viewer.provider || 'email').toLowerCase();
+  const isGoogle =
+    provider === 'google' ||
+    Boolean(viewer.providers?.some((p) => String(p).toLowerCase() === 'google'));
+
+  switch (cfg.segment) {
+    case 'telegram_linked':
+      return Boolean(viewer.hasTelegram);
+    case 'no_telegram':
+      return !viewer.hasTelegram;
+    case 'google_oauth':
+      return isGoogle;
+    case 'email_password':
+      return !isGoogle;
+    case 'verified_users':
+      return Boolean(viewer.isVerified || isGoogle);
+    case 'unverified_users':
+      return !(viewer.isVerified || isGoogle);
+    case 'new_users_7d': {
+      const createdMs = viewer.createdAt ? Date.parse(viewer.createdAt) : NaN;
+      return Number.isFinite(createdMs) && nowMs - createdMs <= sevenDaysMs;
+    }
+    case 'active_users_7d': {
+      const signMs = viewer.lastSignInAt ? Date.parse(viewer.lastSignInAt) : NaN;
+      return Number.isFinite(signMs) && nowMs - signMs <= sevenDaysMs;
+    }
+    default:
+      return false;
+  }
 }
 
 /**

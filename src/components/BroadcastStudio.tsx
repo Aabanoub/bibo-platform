@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Megaphone,
   Type,
@@ -26,19 +26,29 @@ import {
   Sparkles,
   Palette,
   X,
+  Users,
+  Filter,
+  Search,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import PopupCanvasStage from '@/components/PopupCanvasStage';
 import {
+  BROADCAST_SEGMENT_OPTIONS,
   BROADCAST_TEMPLATES,
   type BackdropStyle,
+  type BroadcastAudienceSegment,
+  type BroadcastTargetMode,
   type CanvasElement,
   type PopupBroadcast,
   type ShapeKind,
   type ShowFrequency,
 } from '@/lib/broadcast-types';
+import type { OwnerUserDirectoryEntry } from '@/lib/owner-metrics';
 
 interface BroadcastStudioProps {
   initialBroadcasts: PopupBroadcast[];
+  availableUsers?: OwnerUserDirectoryEntry[];
 }
 
 const THEME_PRESETS = [
@@ -88,6 +98,8 @@ function createBlankDraft(templateKey: 'launch' | 'blank' = 'launch'): PopupBroa
     backdrop_style: 'dark-blur',
     border_color: tpl.border_color,
     border_radius: tpl.border_radius,
+    target_mode: 'all',
+    target_config: {},
     starts_at: null,
     expires_at: null,
   };
@@ -96,12 +108,22 @@ function createBlankDraft(templateKey: 'launch' | 'blank' = 'launch'): PopupBroa
 /**
  * Owner-only Word/Canva-style freeform Popup Broadcast Editor allowing full
  * drag-and-move layout customization of text, shapes, images, videos, themes,
- * and action buttons sent live to all Evolve users.
+ * and action buttons sent live to all Evolve users, targeted segments, or
+ * specific selected accounts.
  */
-export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioProps) {
+export default function BroadcastStudio({
+  initialBroadcasts,
+  availableUsers = [],
+}: BroadcastStudioProps) {
   const [campaigns, setCampaigns] = useState<PopupBroadcast[]>(initialBroadcasts);
   const [draft, setDraft] = useState<PopupBroadcast>(() =>
-    initialBroadcasts[0] ? { ...initialBroadcasts[0] } : createBlankDraft('launch')
+    initialBroadcasts[0]
+      ? {
+          ...initialBroadcasts[0],
+          target_mode: initialBroadcasts[0].target_mode || 'all',
+          target_config: initialBroadcasts[0].target_config || {},
+        }
+      : createBlankDraft('launch')
   );
   const [selectedId, setSelectedId] = useState<string | null>(
     () => (initialBroadcasts[0]?.elements?.[0]?.id ?? 'el-heading') || null
@@ -110,6 +132,8 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [audienceOpen, setAudienceOpen] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -117,6 +141,64 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
 
   const selectedElement =
     draft.elements.find((el) => el.id === selectedId) || null;
+
+  const targetMode: BroadcastTargetMode = draft.target_mode || 'all';
+  const targetSegment: BroadcastAudienceSegment =
+    draft.target_config?.segment || 'telegram_linked';
+  const selectedUserIds: string[] = useMemo(
+    () => (Array.isArray(draft.target_config?.userIds) ? draft.target_config.userIds : []),
+    [draft.target_config?.userIds]
+  );
+
+  const selectedSegmentMeta = useMemo(
+    () => BROADCAST_SEGMENT_OPTIONS.find((s) => s.id === targetSegment) || BROADCAST_SEGMENT_OPTIONS[0],
+    [targetSegment]
+  );
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return availableUsers;
+    return availableUsers.filter(
+      (u) =>
+        u.fullName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.provider.toLowerCase().includes(q)
+    );
+  }, [availableUsers, userSearch]);
+
+  const audienceBadgeText =
+    targetMode === 'specific_users'
+      ? `${selectedUserIds.length} Specific User${selectedUserIds.length === 1 ? '' : 's'}`
+      : targetMode === 'segment'
+      ? `Group: ${selectedSegmentMeta.label}`
+      : 'Everyone (All Users)';
+
+  const setTargetMode = (nextMode: BroadcastTargetMode) => {
+    if (nextMode === 'all') {
+      patchDraft({ target_mode: 'all', target_config: {} });
+    } else if (nextMode === 'segment') {
+      patchDraft({
+        target_mode: 'segment',
+        target_config: { segment: targetSegment },
+      });
+    } else {
+      patchDraft({
+        target_mode: 'specific_users',
+        target_config: { userIds: selectedUserIds },
+      });
+    }
+  };
+
+  const toggleUserSelection = (userId: string) => {
+    const exists = selectedUserIds.includes(userId);
+    const nextIds = exists
+      ? selectedUserIds.filter((id) => id !== userId)
+      : [...selectedUserIds, userId];
+    patchDraft({
+      target_mode: 'specific_users',
+      target_config: { userIds: nextIds },
+    });
+  };
 
   /** Updates top-level draft canvas settings cleanly. */
   const patchDraft = (partial: Partial<PopupBroadcast>) => {
@@ -373,11 +455,28 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
 
   /** Saves (or saves + publishes live) the current popup broadcast campaign. */
   async function handleSaveCampaign(publishState?: boolean) {
+    const shouldBeActive = publishState !== undefined ? publishState : draft.is_active;
+    if (shouldBeActive && targetMode === 'specific_users' && selectedUserIds.length === 0) {
+      setAudienceOpen(true);
+      setStatusBanner({
+        type: 'error',
+        text: 'Select at least one specific user before publishing, or switch Audience to Everyone / Group.',
+      });
+      return;
+    }
+
     setSaving(true);
     setStatusBanner(null);
     const nextPayload = {
       ...draft,
-      is_active: publishState !== undefined ? publishState : draft.is_active,
+      target_mode: targetMode,
+      target_config:
+        targetMode === 'segment'
+          ? { segment: targetSegment }
+          : targetMode === 'specific_users'
+          ? { userIds: selectedUserIds }
+          : {},
+      is_active: shouldBeActive,
     };
 
     try {
@@ -411,7 +510,11 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
       setStatusBanner({
         type: 'success',
         text: saved.is_active
-          ? 'Broadcast is LIVE! All signed-in users will see this popup automatically.'
+          ? targetMode === 'specific_users'
+            ? `Broadcast is LIVE for ${selectedUserIds.length} selected user${selectedUserIds.length === 1 ? '' : 's'}!`
+            : targetMode === 'segment'
+            ? `Broadcast is LIVE for group "${selectedSegmentMeta.label}"!`
+            : 'Broadcast is LIVE! All signed-in users will see this popup automatically.'
           : 'Saved as paused draft.',
       });
     } catch (err: any) {
@@ -460,7 +563,13 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
                   : 'bg-slate-800 text-slate-400'
               }`}
             >
-              {draft.is_active ? 'LIVE TO ALL USERS' : 'PAUSED DRAFT'}
+              {draft.is_active
+                ? targetMode === 'all'
+                  ? 'LIVE TO ALL USERS'
+                  : targetMode === 'segment'
+                  ? `LIVE: ${selectedSegmentMeta.label.toUpperCase()}`
+                  : `LIVE TO ${selectedUserIds.length} USER${selectedUserIds.length === 1 ? '' : 'S'}`
+                : 'PAUSED DRAFT'}
             </span>
           </div>
           <h1 className="text-lg font-black text-white sm:text-2xl truncate">
@@ -504,7 +613,13 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 px-4 py-2 text-xs font-black text-white shadow-lg hover:brightness-110 active:scale-95"
             >
               <Send size={15} />
-              <span>Send to All Users</span>
+              <span>
+                {targetMode === 'specific_users'
+                  ? `Send to ${selectedUserIds.length || 0} User${selectedUserIds.length === 1 ? '' : 's'}`
+                  : targetMode === 'segment'
+                  ? 'Send to Group'
+                  : 'Send to All Users'}
+              </span>
             </button>
           )}
         </div>
@@ -581,6 +696,13 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
                 }`}
               />
               <span className="max-w-[140px] truncate">{camp.title}</span>
+              {camp.target_mode && camp.target_mode !== 'all' && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  {camp.target_mode === 'specific_users'
+                    ? `${camp.target_config?.userIds?.length || 0}u`
+                    : 'Group'}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -592,6 +714,213 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
             </button>
           </div>
         ))}
+      </div>
+
+      {/* Audience & User Targeting Bar */}
+      <div className="rounded-2xl border border-indigo-500/30 bg-slate-900/85 overflow-hidden shadow-sm">
+        <button
+          type="button"
+          onClick={() => setAudienceOpen((prev) => !prev)}
+          aria-expanded={audienceOpen}
+          className="w-full px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="p-1.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 shrink-0">
+              <Users size={15} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-200">
+                  Target Audience:
+                </span>
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-white font-semibold">
+                  {audienceBadgeText}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                {targetMode === 'all'
+                  ? 'Every signed-in Evolve user receives this popup.'
+                  : targetMode === 'segment'
+                  ? selectedSegmentMeta.description
+                  : selectedUserIds.length > 0
+                  ? `Only the ${selectedUserIds.length} selected account(s) will see this popup.`
+                  : 'Tap to pick specific users who should receive this popup.'}
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300 shrink-0">
+            <span>{audienceOpen ? 'Done' : 'Change Target'}</span>
+            <ChevronDown
+              size={15}
+              className={`transition-transform ${audienceOpen ? 'rotate-180' : ''}`}
+            />
+          </span>
+        </button>
+
+        {audienceOpen && (
+          <div className="border-t border-slate-800 p-3.5 sm:p-4 bg-slate-950/50 space-y-4">
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  {
+                    id: 'all' as const,
+                    label: 'Everyone (All Users)',
+                    sub: 'Global platform popup',
+                    icon: <Megaphone size={15} />,
+                  },
+                  {
+                    id: 'segment' as const,
+                    label: 'Specific Group / Kind',
+                    sub: 'Filter by behavior or signup type',
+                    icon: <Filter size={15} />,
+                  },
+                  {
+                    id: 'specific_users' as const,
+                    label: 'Specific User(s)',
+                    sub: 'Hand-pick exact user accounts',
+                    icon: <Users size={15} />,
+                  },
+                ]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setTargetMode(m.id)}
+                  className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
+                    targetMode === m.id
+                      ? 'border-indigo-400 bg-indigo-500/15 text-white'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`p-1.5 rounded-lg shrink-0 ${
+                      targetMode === m.id
+                        ? 'bg-indigo-500/25 text-indigo-200'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {m.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">{m.label}</p>
+                    <p className="text-[11px] text-slate-400">{m.sub}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {/* Segment Selector */}
+            {targetMode === 'segment' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {BROADCAST_SEGMENT_OPTIONS.map((seg) => (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() =>
+                      patchDraft({
+                        target_mode: 'segment',
+                        target_config: { segment: seg.id },
+                      })
+                    }
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      targetSegment === seg.id
+                        ? 'border-cyan-400 bg-cyan-500/15 text-white'
+                        : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{seg.label}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">{seg.description}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Specific User Picker */}
+            {targetMode === 'specific_users' && (
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="relative flex-1 max-w-md">
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Search user by name or email..."
+                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-slate-400">
+                      <strong className="text-white">{selectedUserIds.length}</strong> selected
+                    </span>
+                    {selectedUserIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchDraft({
+                            target_mode: 'specific_users',
+                            target_config: { userIds: [] },
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {availableUsers.length === 0 ? (
+                  <p className="text-xs text-slate-400 p-3 rounded-xl border border-dashed border-slate-800">
+                    No user accounts available yet or service-role key is not configured on the server.
+                  </p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pr-1">
+                    {filteredUsers.map((u) => {
+                      const isPicked = selectedUserIds.includes(u.id);
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => toggleUserSelection(u.id)}
+                          className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2.5 ${
+                            isPicked
+                              ? 'border-cyan-400 bg-cyan-500/15 text-white'
+                              : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                              isPicked
+                                ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                                : 'border-slate-700 bg-slate-950'
+                            }`}
+                          >
+                            {isPicked && <Check size={12} strokeWidth={3} />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold truncate">{u.fullName}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{u.email}</p>
+                          </div>
+                          {u.hasTelegram && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
+                              TG
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Word-Style Insert Ribbon */}

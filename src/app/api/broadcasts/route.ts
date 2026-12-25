@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { isOwnerUser } from '@/lib/admin-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { sanitizeBroadcastPayload } from '@/lib/broadcast-types';
+import {
+  hydrateBroadcastTargeting,
+  sanitizeBroadcastPayload,
+  type PopupBroadcast,
+} from '@/lib/broadcast-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +52,8 @@ export async function GET() {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
-    return NextResponse.json({ broadcasts: data || [] });
+    const hydrated = ((data || []) as PopupBroadcast[]).map(hydrateBroadcastTargeting);
+    return NextResponse.json({ broadcasts: hydrated });
   } catch (err) {
     console.error('[api/broadcasts GET] Error:', err);
     return NextResponse.json({ error: 'Failed to load broadcasts.' }, { status: 500 });
@@ -71,21 +76,47 @@ export async function POST(request: NextRequest) {
 
     const clean = sanitizeBroadcastPayload(body);
     const admin = getSupabaseAdmin({ requireServiceRole: true });
-    const { data, error } = await admin
+    const nowIso = new Date().toISOString();
+
+    let { data, error } = await admin
       .from('popup_broadcasts')
       .insert({
         ...clean,
         created_by: user.email || user.id,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .select('*')
       .single();
+
+    // Backwards-compatible fallback when target_mode/target_config SQL columns haven't been migrated yet
+    if (error && /target_mode|target_config|column/i.test(error.message || '')) {
+      const { target_mode, target_config, background, ...rest } = clean;
+      const fallbackBg = {
+        ...background,
+        __targeting: { target_mode, target_config },
+      };
+      const retry = await admin
+        .from('popup_broadcasts')
+        .insert({
+          ...rest,
+          background: fallbackBg,
+          created_by: user.email || user.id,
+          updated_at: nowIso,
+        })
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true, broadcast: data }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, broadcast: hydrateBroadcastTargeting(data as PopupBroadcast) },
+      { status: 201 }
+    );
   } catch (err) {
     console.error('[api/broadcasts POST] Error:', err);
     return NextResponse.json({ error: 'Failed to create broadcast.' }, { status: 500 });
@@ -124,25 +155,53 @@ export async function PUT(request: NextRequest) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
-      return NextResponse.json({ ok: true, broadcast: data });
+      return NextResponse.json({
+        ok: true,
+        broadcast: hydrateBroadcastTargeting(data as PopupBroadcast),
+      });
     }
 
     const clean = sanitizeBroadcastPayload(body);
-    const { data, error } = await admin
+    const nowIso = new Date().toISOString();
+
+    let { data, error } = await admin
       .from('popup_broadcasts')
       .update({
         ...clean,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq('id', id)
       .select('*')
       .single();
 
+    if (error && /target_mode|target_config|column/i.test(error.message || '')) {
+      const { target_mode, target_config, background, ...rest } = clean;
+      const fallbackBg = {
+        ...background,
+        __targeting: { target_mode, target_config },
+      };
+      const retry = await admin
+        .from('popup_broadcasts')
+        .update({
+          ...rest,
+          background: fallbackBg,
+          updated_at: nowIso,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true, broadcast: data });
+    return NextResponse.json({
+      ok: true,
+      broadcast: hydrateBroadcastTargeting(data as PopupBroadcast),
+    });
   } catch (err) {
     console.error('[api/broadcasts PUT] Error:', err);
     return NextResponse.json({ error: 'Failed to update broadcast.' }, { status: 500 });
