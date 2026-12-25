@@ -101,10 +101,10 @@ export default function GlobalPopupOverlay() {
       role="dialog"
       aria-modal="true"
       aria-label={current.title || 'Platform Announcement'}
-      className={`fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 animate-fade-in ${backdropClass}`}
+      className={`fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain animate-fade-in ${backdropClass}`}
     >
       <div
-        className="relative w-full"
+        className="relative w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto pt-3 pr-2"
         style={{ maxWidth: `${Math.min(820, current.canvas_width || 680)}px` }}
       >
         <button

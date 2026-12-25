@@ -190,8 +190,8 @@ export default function CountdownModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-fade-in">
-      <div className="relative w-full max-w-xl rounded-2xl border border-slate-700/70 bg-slate-900/95 shadow-2xl shadow-blue-500/10 p-5 sm:p-7 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto overscroll-contain animate-fade-in">
+      <div className="relative w-full max-w-xl rounded-2xl border border-slate-700/70 bg-slate-900/95 shadow-2xl shadow-blue-500/10 p-5 sm:p-7 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-2.5">

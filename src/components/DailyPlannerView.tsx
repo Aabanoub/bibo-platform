@@ -1897,8 +1897,8 @@ export default function DailyPlannerView({
 
       {/* ── PREFERENCES MODAL ── */}
       {isPreferencesOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-bold text-base text-white flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-blue-400" />
@@ -2045,8 +2045,8 @@ export default function DailyPlannerView({
       )}
       {/* ── TIME ADJUSTMENT MODAL ── */}
       {timeEditingSession && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-sm p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
                 <Clock className="w-4 h-4 text-blue-400" />
@@ -2123,9 +2123,9 @@ export default function DailyPlannerView({
       {isNoScheduleAlertOpen && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
-          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center">
+          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
             {/* Warning Icon Badge */}
             <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
               <div className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping opacity-40" />
@@ -2188,9 +2188,9 @@ export default function DailyPlannerView({
       {isNoTasksAlertOpen && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
-          <div className="bg-slate-900 border border-blue-500/50 rounded-3xl w-full max-w-md p-6 shadow-2xl shadow-blue-500/10 space-y-5 animate-in zoom-in-95 text-center">
+          <div className="bg-slate-900 border border-blue-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-blue-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
             <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
               <div className="absolute inset-0 rounded-2xl bg-blue-500/20 animate-ping opacity-40" />
               <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500/30 to-indigo-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 shadow-lg">
@@ -2221,9 +2221,9 @@ export default function DailyPlannerView({
       {isNoisyAlertOpen && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
-          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center">
+          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
             {/* Warning Icon Badge */}
             <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
               <div className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping opacity-50" />
@@ -2327,10 +2327,10 @@ export default function DailyPlannerView({
       {completedTimerModal && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
           <div
-            className={`bg-slate-900 border rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-5 animate-in zoom-in-95 text-center ${
+            className={`bg-slate-900 border rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-5 animate-in zoom-in-95 text-center my-auto ${
               completedTimerModal.type === 'study'
                 ? 'border-blue-500/50 shadow-blue-500/10'
                 : 'border-amber-500/50 shadow-amber-500/10'

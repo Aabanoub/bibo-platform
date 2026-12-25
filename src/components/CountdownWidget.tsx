@@ -1062,7 +1062,7 @@ export default function CountdownWidget() {
           onClick={() => setShowEventList(false)}
         >
           <div
-            className="w-full sm:max-w-md bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 overflow-hidden animate-in slide-in-from-bottom-4 duration-200 max-h-[85vh] flex flex-col"
+            className="w-full sm:max-w-md bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 overflow-hidden animate-in slide-in-from-bottom-4 duration-200 max-h-[85dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

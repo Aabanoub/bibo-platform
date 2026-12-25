@@ -1160,10 +1160,10 @@ export default function BroadcastStudio({ initialBroadcasts }: BroadcastStudioPr
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto overscroll-contain backdrop-blur-md"
         >
           <div
-            className="relative w-full"
+            className="relative w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto pt-3 pr-2"
             style={{ maxWidth: `${Math.min(820, draft.canvas_width)}px` }}
           >
             <button
