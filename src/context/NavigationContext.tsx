@@ -170,6 +170,19 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       if (!res.ok) return;
       const configRes = await res.json();
       if (configRes && typeof configRes === 'object') {
+        if (configRes.authenticated === false && currentUser?.id) {
+          setCurrentUser(null);
+          setIsOwner(false);
+          try {
+            await supabase.auth.signOut({ scope: 'local' });
+          } catch {}
+          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.location.replace(
+              `/login?error=${encodeURIComponent('Your session ended. Please sign in again.')}`
+            );
+          }
+          return;
+        }
         if (typeof configRes.isOwner === 'boolean') {
           setIsOwner(configRes.isOwner);
         }
@@ -182,7 +195,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     } catch {
       // Non-blocking background sync failure
     }
-  }, []);
+  }, [currentUser?.id, supabase]);
 
   useEffect(() => {
     /** Syncs `isStudyLockdownActive` whenever the active study guard broadcasts custom events. */
@@ -258,7 +271,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         void refreshPlatformConfig();
       }
-    }, 10_000);
+    }, 4_000);
 
     return () => {
       clearInterval(pollTimer);

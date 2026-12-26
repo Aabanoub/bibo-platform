@@ -7,6 +7,7 @@ import {
   isFeatureEnabledForUser,
   buildResolvedFeatureMap,
   enforcePlatformFeatureAccess,
+  sendOwnerTelegramAlert,
 } from '../platform-controls';
 import { isWinterHolidaySeason } from '../seasonal-event';
 
@@ -108,6 +109,22 @@ describe('platform-controls', () => {
       featureKey: 'focus_mode',
     });
     expect(okRes).toBeNull();
+  });
+
+  it('falls back to TELEGRAM_DEFAULT_CHAT_ID in sendOwnerTelegramAlert when TELEGRAM_CHAT_ID is unset', async () => {
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test-bot-token');
+    vi.stubEnv('TELEGRAM_CHAT_ID', '');
+    vi.stubEnv('TELEGRAM_DEFAULT_CHAT_ID', '987654321');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ok = await sendOwnerTelegramAlert('Owner test ping');
+    expect(ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body || '{}'));
+    expect(body.chat_id).toBe('987654321');
+
+    vi.unstubAllGlobals();
   });
 
   it('supports seasonal overrides in isWinterHolidaySeason', () => {

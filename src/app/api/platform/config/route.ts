@@ -34,6 +34,7 @@ export async function GET() {
 
     return NextResponse.json(
       {
+        authenticated: Boolean(user),
         maintenanceMode: owner ? false : settings.maintenance_mode,
         rawMaintenanceMode: settings.maintenance_mode,
         maintenanceMessage: settings.maintenance_message,
@@ -60,6 +61,7 @@ export async function GET() {
     console.error('[api/platform/config GET] Error:', err);
     return NextResponse.json(
       {
+        authenticated: false,
         maintenanceMode: false,
         rawMaintenanceMode: false,
         maintenanceMessage: '',

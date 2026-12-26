@@ -305,6 +305,9 @@ export default function LoginPage() {
     try {
       if (typeof window !== 'undefined') {
         localStorage.setItem('bibo_user_gender', gender);
+        if (signupMode === 'invite_only' && inviteCode.trim()) {
+          document.cookie = `evolve_invite_code=${encodeURIComponent(inviteCode.trim())}; Path=/; Max-Age=300; SameSite=Lax`;
+        }
       }
 
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -889,7 +892,7 @@ export default function LoginPage() {
             {/* Primary CTA */}
             <button
               type="submit"
-              disabled={loading || oauthLoading}
+              disabled={loading || oauthLoading || (mode === 'signup' && signupMode === 'paused')}
               className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? (

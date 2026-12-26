@@ -1,9 +1,11 @@
 import { type EmailOtpType } from '@supabase/supabase-js';
 import { type NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { sanitizeRedirectPath } from '@/lib/security-utils';
+import { safeSecretEqual, sanitizeRedirectPath } from '@/lib/security-utils';
 import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 import { getSupabaseAdmin, hasValidServiceRoleKey } from '@/lib/supabase-admin';
+import { isOwnerEmail } from '@/lib/admin-auth';
+import { getPlatformSettings, sendOwnerTelegramAlert } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,6 +67,71 @@ export async function GET(request: NextRequest) {
         // Persist OAuth display name & Google profile picture into the user's Evolve profile
         const authUser = exchangeData?.user;
         if (authUser) {
+          if (hasValidServiceRoleKey() && !isOwnerEmail(authUser.email)) {
+            const createdMs = Date.parse(authUser.created_at || '');
+            const isFreshOAuthAccount =
+              Number.isFinite(createdMs) &&
+              Date.now() - createdMs < 120_000 &&
+              authUser.app_metadata?.signup_gate_passed !== true;
+
+            if (isFreshOAuthAccount) {
+              try {
+                const admin = getSupabaseAdmin({ requireServiceRole: true });
+                const settings = await getPlatformSettings({ bypassCache: true });
+                const rawCookie = request.cookies.get('evolve_invite_code')?.value || '';
+                let submittedInvite = '';
+                try {
+                  submittedInvite = decodeURIComponent(rawCookie).trim();
+                } catch {
+                  submittedInvite = rawCookie.trim();
+                }
+
+                let gateError: string | null = null;
+                if (settings.signup_mode === 'paused') {
+                  gateError = 'New account registration is temporarily paused by the administrator.';
+                } else if (settings.signup_mode === 'invite_only') {
+                  const requiredCode = settings.signup_invite_code.trim();
+                  if (!requiredCode || !safeSecretEqual(requiredCode, submittedInvite)) {
+                    gateError =
+                      'New accounts currently require an invite code. Switch to Create Account, enter your invite code, then continue with Google.';
+                  }
+                }
+
+                if (gateError) {
+                  await supabase.auth.signOut().catch(() => {});
+                  await admin.auth.admin.deleteUser(authUser.id).catch(() => {});
+                  const blockedRes = NextResponse.redirect(
+                    `${origin}/login?error=${encodeURIComponent(gateError)}`
+                  );
+                  blockedRes.cookies.delete('evolve_invite_code');
+                  return blockedRes;
+                }
+
+                await admin.auth.admin.updateUserById(authUser.id, {
+                  app_metadata: {
+                    ...authUser.app_metadata,
+                    signup_gate_passed: true,
+                  },
+                });
+
+                if (settings.owner_telegram_alerts.on_new_signup) {
+                  const displayName =
+                    authUser.user_metadata?.full_name ||
+                    authUser.user_metadata?.name ||
+                    authUser.email?.split('@')[0] ||
+                    'New User';
+                  sendOwnerTelegramAlert(
+                    `New Evolve Google Signup:\nName: ${displayName}\nEmail: ${authUser.email || authUser.id}`
+                  ).catch(() => {});
+                }
+              } catch (gateErr) {
+                console.warn('[auth/callback] Signup gate check warning:', gateErr);
+              }
+            }
+          }
+
+          response.cookies.delete('evolve_invite_code');
+
           // Neutralize pre-hijacked unverified instant-password accounts when real Google OAuth owner signs in
           const provider = String(authUser.app_metadata?.provider || '').toLowerCase();
           const providers = Array.isArray(authUser.app_metadata?.providers)

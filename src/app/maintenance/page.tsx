@@ -19,20 +19,51 @@ export default function MaintenancePage() {
   const [isAccountLock, setIsAccountLock] = useState(false);
 
   useEffect(() => {
-    fetch('/api/platform/config', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((cfg) => {
-        if (!cfg) return;
-        if (cfg.userLocked) {
-          setIsAccountLock(true);
-          if (cfg.lockedReason) setStatusMessage(cfg.lockedReason);
-        } else if (cfg.maintenanceMode && cfg.maintenanceMessage) {
-          setStatusMessage(cfg.maintenanceMessage);
-        }
-        if (cfg.maintenanceEta) setEta(cfg.maintenanceEta);
+    let active = true;
+
+    const syncMaintenanceStatus = () => {
+      fetch('/api/platform/config', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((cfg) => {
+          if (!active || !cfg) return;
+          if (!cfg.userLocked && !cfg.maintenanceMode) {
+            window.location.href = '/';
+            return;
+          }
+          if (cfg.userLocked) {
+            setIsAccountLock(true);
+            setStatusMessage(
+              cfg.lockedReason ||
+                'Your account access is temporarily paused by the administrator.'
+            );
+          } else {
+            setIsAccountLock(false);
+            if (cfg.maintenanceMessage) setStatusMessage(cfg.maintenanceMessage);
+          }
+          setEta(cfg.maintenanceEta || '');
+        })
+        .catch(() => {});
+    };
+
+    syncMaintenanceStatus();
+
+    const channel = supabase
+      .channel('platform_controls_live')
+      .on('broadcast', { event: 'controls_updated' }, () => {
+        syncMaintenanceStatus();
       })
-      .catch(() => {});
-  }, []);
+      .subscribe();
+
+    window.addEventListener('focus', syncMaintenanceStatus);
+    const poll = setInterval(syncMaintenanceStatus, 5_000);
+
+    return () => {
+      active = false;
+      clearInterval(poll);
+      window.removeEventListener('focus', syncMaintenanceStatus);
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase]);
 
   const handleRefresh = () => {
     setChecking(true);

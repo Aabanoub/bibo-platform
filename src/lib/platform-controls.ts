@@ -484,11 +484,11 @@ export async function enforcePlatformAccessAndQuota(params: {
   routeLabel: string;
 }): Promise<NextResponse | null> {
   const { user, featureKey, quotaBucket, routeLabel } = params;
-  const blocked = await enforcePlatformFeatureAccess({ user, featureKey, bypassCache: false });
+  const blocked = await enforcePlatformFeatureAccess({ user, featureKey, bypassCache: true });
   if (blocked) return blocked;
 
   const owner = isOwnerUser(user);
-  const settings = await getPlatformSettings();
+  const settings = await getPlatformSettings({ bypassCache: true });
 
   if (owner || !hasValidServiceRoleKey()) {
     return null;
@@ -565,10 +565,11 @@ export async function sendOwnerTelegramAlert(message: string): Promise<boolean> 
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return false;
   try {
-    const settings = await getPlatformSettings();
+    const settings = await getPlatformSettings({ bypassCache: true });
     const chatId =
       settings.owner_telegram_alerts.owner_chat_id ||
       process.env.TELEGRAM_CHAT_ID ||
+      process.env.TELEGRAM_DEFAULT_CHAT_ID ||
       '';
     if (!chatId) return false;
 

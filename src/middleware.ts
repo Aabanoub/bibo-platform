@@ -8,18 +8,11 @@ import {
 } from "@/lib/security-headers.mjs";
 import { isOwnerUser } from "@/lib/admin-auth";
 
-let cachedMaintenance: { enabled: boolean; expiresAt: number } | null = null;
-
 /**
- * Checks global `platform_settings.maintenance_mode` with a 3-second Edge cache
- * so live owner toggles take effect immediately across all non-owner sessions.
+ * Reads global `platform_settings.maintenance_mode` directly without Edge caching
+ * so live owner maintenance switches apply on the very next request across all non-owner sessions.
  */
 async function isGlobalMaintenanceActive(): Promise<boolean> {
-  const now = Date.now();
-  if (cachedMaintenance && now < cachedMaintenance.expiresAt) {
-    return cachedMaintenance.enabled;
-  }
-
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (
@@ -44,9 +37,7 @@ async function isGlobalMaintenanceActive(): Promise<boolean> {
     );
     if (!res.ok) return false;
     const rows = (await res.json()) as Array<{ maintenance_mode?: boolean }>;
-    const enabled = Boolean(rows?.[0]?.maintenance_mode);
-    cachedMaintenance = { enabled, expiresAt: now + 3000 };
-    return enabled;
+    return Boolean(rows?.[0]?.maintenance_mode);
   } catch {
     return false;
   }

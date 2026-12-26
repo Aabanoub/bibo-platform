@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Power,
   UserPlus,
@@ -89,17 +89,23 @@ export function OwnerControlsPanel({
 }: ControlsPanelProps) {
   const [draft, setDraft] = useState<PlatformSettings>(settings);
 
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
+
   const updateFlag = (key: FeatureKey, patch: Partial<FeatureFlagConfig>) => {
+    const nextFlags: Record<FeatureKey, FeatureFlagConfig> = {
+      ...draft.feature_flags,
+      [key]: {
+        ...draft.feature_flags[key],
+        ...patch,
+      },
+    };
     setDraft((prev) => ({
       ...prev,
-      feature_flags: {
-        ...prev.feature_flags,
-        [key]: {
-          ...prev.feature_flags[key],
-          ...patch,
-        },
-      },
+      feature_flags: nextFlags,
     }));
+    void onSavePatch({ feature_flags: nextFlags });
   };
 
   return (
@@ -121,11 +127,18 @@ export function OwnerControlsPanel({
             <button
               type="button"
               role="switch"
+              disabled={saving}
               aria-checked={draft.maintenance_mode}
-              onClick={() =>
-                setDraft((p) => ({ ...p, maintenance_mode: !p.maintenance_mode }))
-              }
-              className={`h-6 w-11 rounded-full transition-colors p-0.5 ${
+              onClick={() => {
+                const nextMode = !draft.maintenance_mode;
+                setDraft((p) => ({ ...p, maintenance_mode: nextMode }));
+                void onSavePatch({
+                  maintenance_mode: nextMode,
+                  maintenance_message: draft.maintenance_message,
+                  maintenance_eta: draft.maintenance_eta,
+                });
+              }}
+              className={`h-6 w-11 rounded-full transition-colors p-0.5 disabled:opacity-60 ${
                 draft.maintenance_mode ? 'bg-amber-500' : 'bg-[var(--bg-elevated)]'
               }`}
             >
@@ -155,15 +168,31 @@ export function OwnerControlsPanel({
               <label className="mb-1 block text-[11px] font-medium text-zinc-400">
                 Estimated Return (optional)
               </label>
-              <input
-                type="text"
-                placeholder="e.g. Back in 15 minutes"
-                value={draft.maintenance_eta}
-                onChange={(e) =>
-                  setDraft((p) => ({ ...p, maintenance_eta: e.target.value }))
-                }
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-zinc-100 focus:border-[var(--accent)] focus:outline-none"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="e.g. Back in 15 minutes"
+                  value={draft.maintenance_eta}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, maintenance_eta: e.target.value }))
+                  }
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-zinc-100 focus:border-[var(--accent)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    void onSavePatch({
+                      maintenance_mode: draft.maintenance_mode,
+                      maintenance_message: draft.maintenance_message,
+                      maintenance_eta: draft.maintenance_eta,
+                    })
+                  }
+                  className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+                >
+                  Apply Text
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -191,8 +220,19 @@ export function OwnerControlsPanel({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setDraft((p) => ({ ...p, signup_mode: opt.id }))}
-                className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                disabled={saving}
+                onClick={() => {
+                  setDraft((p) => ({ ...p, signup_mode: opt.id }));
+                  if (opt.id !== 'invite_only' || draft.signup_invite_code.trim()) {
+                    void onSavePatch({
+                      signup_mode: opt.id,
+                      ...(opt.id === 'invite_only'
+                        ? { signup_invite_code: draft.signup_invite_code.trim() }
+                        : {}),
+                    });
+                  }
+                }}
+                className={`rounded-md py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
                   draft.signup_mode === opt.id
                     ? 'bg-[var(--accent)] text-white'
                     : 'text-zinc-400 hover:text-zinc-100'
@@ -204,19 +244,34 @@ export function OwnerControlsPanel({
           </div>
 
           {draft.signup_mode === 'invite_only' && (
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-zinc-400">
                 Required Invite Code
               </label>
-              <input
-                type="text"
-                value={draft.signup_invite_code}
-                onChange={(e) =>
-                  setDraft((p) => ({ ...p, signup_invite_code: e.target.value }))
-                }
-                placeholder="e.g. EVOLVE2027"
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-zinc-100 focus:border-[var(--accent)] focus:outline-none"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={draft.signup_invite_code}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, signup_invite_code: e.target.value }))
+                  }
+                  placeholder="e.g. EVOLVE2027"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-zinc-100 focus:border-[var(--accent)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={saving || !draft.signup_invite_code.trim()}
+                  onClick={() =>
+                    void onSavePatch({
+                      signup_mode: 'invite_only',
+                      signup_invite_code: draft.signup_invite_code.trim(),
+                    })
+                  }
+                  className="shrink-0 rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                >
+                  Apply
+                </button>
+              </div>
             </div>
           )}
 
@@ -250,8 +305,12 @@ export function OwnerControlsPanel({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setDraft((p) => ({ ...p, seasonal_override: opt.id }))}
-                className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                disabled={saving}
+                onClick={() => {
+                  setDraft((p) => ({ ...p, seasonal_override: opt.id }));
+                  void onSavePatch({ seasonal_override: opt.id });
+                }}
+                className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-60 ${
                   draft.seasonal_override === opt.id
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-zinc-100'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-zinc-400 hover:text-zinc-100'
@@ -317,13 +376,14 @@ export function OwnerControlsPanel({
                 <div className="flex items-center gap-2.5 shrink-0">
                   <select
                     value={flag.audience}
+                    disabled={saving}
                     aria-label={`${def.label} audience`}
                     onChange={(e) =>
                       updateFlag(def.key, {
                         audience: e.target.value as FeatureRolloutAudience,
                       })
                     }
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-zinc-200 focus:border-[var(--accent)] focus:outline-none"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-zinc-200 focus:border-[var(--accent)] focus:outline-none disabled:opacity-60"
                   >
                     <option value="all">All Users</option>
                     <option value="beta">Beta &amp; VIP Only</option>
@@ -333,10 +393,11 @@ export function OwnerControlsPanel({
                   <button
                     type="button"
                     role="switch"
+                    disabled={saving}
                     aria-checked={flag.enabled}
                     aria-label={`Toggle ${def.label}`}
                     onClick={() => updateFlag(def.key, { enabled: !flag.enabled })}
-                    className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
                       flag.enabled
                         ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
                         : 'border-rose-500/30 bg-rose-500/15 text-rose-300'
@@ -366,6 +427,10 @@ interface AiQuotasPanelProps {
 
 export function OwnerAiQuotasPanel({ settings, saving, onSavePatch }: AiQuotasPanelProps) {
   const [draft, setDraft] = useState<PlatformSettings>(settings);
+
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
 
   const moveProviderUp = (idx: number) => {
     if (idx <= 0) return;
@@ -618,7 +683,7 @@ export function OwnerAiQuotasPanel({ settings, saving, onSavePatch }: AiQuotasPa
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                Owner Telegram Chat ID override (defaults to TELEGRAM_CHAT_ID)
+                Owner Telegram Chat ID override (defaults to env TELEGRAM_DEFAULT_CHAT_ID)
               </label>
               <input
                 type="text"
@@ -632,7 +697,7 @@ export function OwnerAiQuotasPanel({ settings, saving, onSavePatch }: AiQuotasPa
                     },
                   }))
                 }
-                placeholder="Leave blank to use env TELEGRAM_CHAT_ID"
+                placeholder="Leave blank to use env TELEGRAM_DEFAULT_CHAT_ID / TELEGRAM_CHAT_ID"
                 className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-zinc-100"
               />
             </div>
@@ -937,6 +1002,11 @@ export function UserModerationModal({
 }: UserModerationModalProps) {
   const [lockReason, setLockReason] = useState(user?.lockedReason || '');
   const [dmMessage, setDmMessage] = useState('');
+
+  useEffect(() => {
+    setLockReason(user?.lockedReason || '');
+    setDmMessage('');
+  }, [user?.id, user?.lockedReason]);
 
   if (!user) return null;
 

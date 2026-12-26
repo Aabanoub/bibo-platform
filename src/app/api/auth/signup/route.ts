@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const settings = await getPlatformSettings();
+    const settings = await getPlatformSettings({ bypassCache: true });
     if (settings.signup_mode === 'paused') {
       return NextResponse.json(
         { error: 'New account registration is temporarily paused by the administrator.' },
