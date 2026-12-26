@@ -24,19 +24,35 @@ export async function streamAiChat(params: {
   messages: { role: string; content: string }[];
   persona?: string;
   userName?: string;
+  attachments?: File[];
   onStatus?: (statusText: string) => void;
   onDelta?: (partialText: string) => void;
 }): Promise<StreamAiChatResult> {
-  const res = await fetch('/api/ai', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      messages: params.messages,
-      persona: params.persona || 'executive-assistant',
-      userName: params.userName,
-      stream: true,
-    }),
-  });
+  const payloadObj = {
+    messages: params.messages,
+    persona: params.persona || 'executive-assistant',
+    userName: params.userName,
+    stream: true,
+  };
+
+  let res: Response;
+  if (params.attachments && params.attachments.length > 0) {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(payloadObj));
+    for (const file of params.attachments) {
+      formData.append('files', file, file.name);
+    }
+    res = await fetch('/api/ai', {
+      method: 'POST',
+      body: formData,
+    });
+  } else {
+    res = await fetch('/api/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadObj),
+    });
+  }
 
   const contentType = res.headers.get('content-type') || '';
 

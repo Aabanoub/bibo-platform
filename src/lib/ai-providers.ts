@@ -29,9 +29,17 @@ export interface AgentToolSpec {
   };
 }
 
+export interface ChatAttachmentInput {
+  name: string;
+  mimeType: string;
+  base64Data: string;
+  kind: 'image' | 'pdf';
+}
+
 export interface ChatTurnMessage {
   role: 'user' | 'assistant';
   content: string;
+  attachments?: ChatAttachmentInput[];
 }
 
 export interface AgentToolLoopResult {
@@ -835,14 +843,40 @@ async function runGeminiToolLoop(
   const functionDeclarations = convertToolsToGeminiDeclarations(tools);
 
   // Merge adjacent turns with the same role because Gemini requires strict user/model alternation
+  const hasAttachments = messages.some(
+    (m) => Array.isArray(m.attachments) && m.attachments.length > 0
+  );
+  const timeoutMs = hasAttachments ? 45_000 : 16_000;
+
+  const buildPartsForTurn = (m: ChatTurnMessage) => {
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { data: string; mimeType: string } }
+    > = [{ text: m.content }];
+    if (Array.isArray(m.attachments)) {
+      for (const att of m.attachments) {
+        if (att?.base64Data && att?.mimeType) {
+          parts.push({
+            inlineData: {
+              data: att.base64Data,
+              mimeType: att.mimeType,
+            },
+          });
+        }
+      }
+    }
+    return parts;
+  };
+
   const contents: Content[] = [];
   for (const m of messages) {
     const role = m.role === 'assistant' ? 'model' : 'user';
+    const turnParts = buildPartsForTurn(m);
     const last = contents[contents.length - 1];
     if (last && last.role === role) {
-      last.parts = [...(last.parts || []), { text: m.content }];
+      last.parts = [...(last.parts || []), ...turnParts];
     } else {
-      contents.push({ role, parts: [{ text: m.content }] });
+      contents.push({ role, parts: turnParts });
     }
   }
 
@@ -876,7 +910,7 @@ async function runGeminiToolLoop(
                * Fires the timeout error for a stalled Gemini streaming tool loop.
                */
               () => reject(new Error(`Timeout on Gemini ${model}`)),
-              16_000
+              timeoutMs
             )
         ),
       ]);
@@ -931,7 +965,7 @@ async function runGeminiToolLoop(
                * Fires the timeout error for a stalled unary Gemini tool call.
                */
               () => reject(new Error(`Timeout on Gemini ${model}`)),
-              16_000
+              timeoutMs
             )
         ),
       ]);
@@ -1011,8 +1045,13 @@ export async function runAgentWithTools(
 ): Promise<AgentToolLoopResult | null> {
   const keys = getProviderKeys();
   const { strategy = 'speed', maxSteps = 4, temperature = 0.65, onStatus, onDelta } = options;
+  const hasAttachments = messages.some(
+    (m) => Array.isArray(m.attachments) && m.attachments.length > 0
+  );
 
   for (const provider of getProviderOrder(strategy)) {
+    // Only Gemini natively reads inline PDF and image attachments alongside agent tools
+    if (hasAttachments && provider !== 'gemini') continue;
     const apiKey = keys[provider];
     if (!apiKey) continue;
 

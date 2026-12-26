@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { deriveChatSessionTitle, groupChatSessionsByRecency } from '@/lib/chat-utils';
+import { runAgentWithTools } from '@/lib/ai-providers';
 import type { ChatSession } from '@/types';
 
 describe('chat-utils', () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
   it('derives clean titles from opening English and Arabic messages', () => {
     expect(deriveChatSessionTitle('   ')).toBe('New Chat');
     expect(deriveChatSessionTitle('Plan my 2027 goals and study habits')).toBe(
@@ -49,5 +53,34 @@ describe('chat-utils', () => {
     expect(groups[1].sessions[0].id).toBe('s-yesterday');
     expect(groups[2].sessions[0].id).toBe('s-week');
     expect(groups[3].sessions[0].id).toBe('s-old');
+  });
+
+  it('skips text-only providers when chat messages contain PDF or photo attachments', async () => {
+    vi.stubEnv('GROQ_API_KEY', 'fake-groq-key');
+    vi.stubEnv('GEMINI_API_KEY', '');
+    vi.stubEnv('GOOGLE_AI_API_KEY', '');
+    vi.stubEnv('GOOGLE_GEMINI_API_KEY', '');
+
+    const result = await runAgentWithTools(
+      'You are helpful.',
+      [
+        {
+          role: 'user',
+          content: 'Summarize this PDF',
+          attachments: [
+            {
+              name: 'plan.pdf',
+              mimeType: 'application/pdf',
+              base64Data: 'JVBERi0xLjQ=',
+              kind: 'pdf',
+            },
+          ],
+        },
+      ],
+      [],
+      async () => ({})
+    );
+
+    expect(result).toBeNull();
   });
 });

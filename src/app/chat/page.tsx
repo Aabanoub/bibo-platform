@@ -21,6 +21,8 @@ import {
   Check,
   Search,
   PanelLeft,
+  ImagePlus,
+  FileText,
 } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 
@@ -291,14 +293,109 @@ function TypingIndicator() {
 // Chat Page
 // ---------------------------------------------------------------------------
 
+interface StagedChatAttachment {
+  id: string;
+  file: File;
+  name: string;
+  kind: 'image' | 'pdf';
+  sizeLabel: string;
+  previewUrl?: string;
+}
+
+const MAX_CHAT_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_CHAT_FILES = 3;
+
+function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function compressChatImageIfNeeded(file: File): Promise<File> {
+  if (!file.type.startsWith('image/') || file.size <= 1.8 * 1024 * 1024 || file.type === 'image/gif') {
+    return file;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+            if (!blob || blob.size >= file.size) {
+              resolve(file);
+              return;
+            }
+            const cleanName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+            resolve(new File([blob], `${cleanName}.jpg`, { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.85
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+function parseSavedMessageAttachments(raw: string): {
+  badges: Array<{ kind: 'image' | 'pdf'; name: string }>;
+  body: string;
+} {
+  const lines = (raw || '').split('\n');
+  const badges: Array<{ kind: 'image' | 'pdf'; name: string }> = [];
+  let idx = 0;
+  while (idx < lines.length) {
+    const imgMatch = lines[idx].match(/^\[Attached Photo:\s*(.+?)\]$/);
+    const pdfMatch = lines[idx].match(/^\[Attached PDF:\s*(.+?)\]$/);
+    if (imgMatch) {
+      badges.push({ kind: 'image', name: imgMatch[1].trim() });
+      idx++;
+    } else if (pdfMatch) {
+      badges.push({ kind: 'pdf', name: pdfMatch[1].trim() });
+      idx++;
+    } else {
+      break;
+    }
+  }
+  const body = lines.slice(idx).join('\n').replace(/^\n+/, '');
+  return { badges, body };
+}
+
 /**
  * Interactive AI Assistant chat interface with persona switching, paginated
  * Supabase message history, optimistic message bubbles, voice transcription,
- * and live token streaming.
+ * photo/PDF attachments, and live token streaming.
  */
 export default function ChatPage() {
   const supabase = createClient();
-  const { authReady, currentUser } = useNavigation();
+  const { authReady, currentUser, isFeatureEnabled } = useNavigation();
+  const attachmentsEnabled = isFeatureEnabled('vision_scanner');
 
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -319,11 +416,38 @@ export default function ChatPage() {
   const [initialLoading, setInitialLoading] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [stagedFiles, setStagedFiles] = useState<StagedChatAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+  const stagedFilesRef = useRef<StagedChatAttachment[]>([]);
   const suppressAutoScrollRef = useRef(false);
+
+  useEffect(() => {
+    stagedFilesRef.current = stagedFiles;
+  }, [stagedFiles]);
+
+  useEffect(() => {
+    return () => {
+      for (const item of stagedFilesRef.current) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!attachmentsEnabled && stagedFiles.length > 0) {
+      for (const item of stagedFiles) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+      setStagedFiles([]);
+      setAttachmentError(null);
+    }
+  }, [attachmentsEnabled, stagedFiles]);
 
   // Auto-scroll only the internal chat scrollbox (never the outer <main> header)
   useEffect(() => {
@@ -561,6 +685,72 @@ export default function ChatPage() {
     [currentUser?.id, supabase, persona]
   );
 
+  const handleStageFiles = useCallback(
+    async (fileList: FileList | File[] | null) => {
+      if (!fileList || !attachmentsEnabled) return;
+      setAttachmentError(null);
+      const candidates = Array.from(fileList);
+      if (candidates.length === 0) return;
+
+      const availableSlots = MAX_CHAT_FILES - stagedFiles.length;
+      if (availableSlots <= 0) {
+        setAttachmentError(`You can attach up to ${MAX_CHAT_FILES} files per message.`);
+        return;
+      }
+
+      const nextItems: StagedChatAttachment[] = [];
+      let runningBytes = stagedFiles.reduce((acc, item) => acc + item.file.size, 0);
+
+      for (const rawFile of candidates.slice(0, availableSlots)) {
+        const lowerName = rawFile.name.toLowerCase();
+        const isPdf = rawFile.type === 'application/pdf' || lowerName.endsWith('.pdf');
+        const isImage =
+          rawFile.type.startsWith('image/') ||
+          /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(lowerName);
+
+        if (!isPdf && !isImage) {
+          setAttachmentError('Unsupported file type. Attach a PDF document or an image.');
+          continue;
+        }
+
+        const processedFile = isImage ? await compressChatImageIfNeeded(rawFile) : rawFile;
+        if (processedFile.size > MAX_CHAT_FILE_BYTES) {
+          setAttachmentError(
+            `"${rawFile.name}" is over 4 MB${isPdf ? ' (PDF upload limit is 4 MB)' : ''}.`
+          );
+          continue;
+        }
+        if (runningBytes + processedFile.size > MAX_CHAT_FILE_BYTES + 256 * 1024) {
+          setAttachmentError('Combined attachments cannot exceed 4 MB.');
+          break;
+        }
+
+        runningBytes += processedFile.size;
+        nextItems.push({
+          id: crypto.randomUUID(),
+          file: processedFile,
+          name: processedFile.name,
+          kind: isPdf ? 'pdf' : 'image',
+          sizeLabel: formatAttachmentBytes(processedFile.size),
+          previewUrl: isImage ? URL.createObjectURL(processedFile) : undefined,
+        });
+      }
+
+      if (nextItems.length > 0) {
+        setStagedFiles((prev) => [...prev, ...nextItems]);
+      }
+    },
+    [attachmentsEnabled, stagedFiles]
+  );
+
+  const removeStagedFile = useCallback((id: string) => {
+    setStagedFiles((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  }, []);
+
   /**
    * Sends a user message inside the active chat session (auto-creating a new
    * saved chat session on the first message), keeping history isolated per chat.
@@ -568,18 +758,43 @@ export default function ChatPage() {
   const handleSend = useCallback(
     async (e?: FormEvent, quickText?: string) => {
       e?.preventDefault();
-      const text = (quickText ?? input).trim();
-      if (!text || loading) return;
+      const rawText = (quickText ?? input).trim();
+      const filesToSend = quickText ? [] : stagedFiles;
+      if ((!rawText && filesToSend.length === 0) || loading) return;
 
-      if (!quickText) setInput('');
+      const aiPromptText =
+        rawText ||
+        `Please analyze the attached ${
+          filesToSend.some((f) => f.kind === 'pdf') ? 'PDF/file' : 'photo'
+        } and summarize the key points or help me turn it into actions.`;
+
+      const badgeHeader = filesToSend
+        .map((f) => (f.kind === 'pdf' ? `[Attached PDF: ${f.name}]` : `[Attached Photo: ${f.name}]`))
+        .join('\n');
+      const storedDisplayContent = badgeHeader
+        ? rawText
+          ? `${badgeHeader}\n${rawText}`
+          : badgeHeader
+        : rawText;
+
+      if (!quickText) {
+        setInput('');
+        setAttachmentError(null);
+        for (const item of stagedFiles) {
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        }
+        setStagedFiles([]);
+      }
       setLoading(true);
-      setStatusText('Thinking & loading context...');
+      setStatusText(
+        filesToSend.length > 0 ? 'Uploading attachment & analyzing...' : 'Thinking & loading context...'
+      );
       setStreamingReply('');
 
       const optimisticUser: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'user',
-        content: text,
+        content: storedDisplayContent,
         session_id: activeSessionId,
         created_at: new Date().toISOString(),
         persona,
@@ -593,8 +808,8 @@ export default function ChatPage() {
         const { sessionId: ensuredId, message: savedUser } = await ensureSessionAndSaveMessage(
           targetSessionId,
           'user',
-          text,
-          text
+          storedDisplayContent,
+          rawText || filesToSend[0]?.name || 'Attachment analysis'
         );
         targetSessionId = ensuredId;
 
@@ -604,16 +819,21 @@ export default function ChatPage() {
           );
         }
 
-        // 2. Keep last 16 turns of THIS chat only (never cumulative across past chats)
-        const recentMessages = [...messages, optimisticUser].slice(-16).map((m) => ({
+        // 2. Keep last 16 turns of THIS chat only (sending clean prompt for final turn)
+        const priorTurns = messages.slice(-15).map((m) => ({
           role: m.role,
           content: m.content,
         }));
+        const recentMessages = [
+          ...priorTurns,
+          { role: 'user', content: aiPromptText },
+        ];
 
-        // 3. Call streaming AI agent
+        // 3. Call streaming AI agent (with binary files when attached)
         const result = await streamAiChat({
           messages: recentMessages,
           persona,
+          attachments: filesToSend.map((f) => f.file),
           onStatus: (s) => setStatusText(s),
           onDelta: (partial) => setStreamingReply(partial),
         });
@@ -659,7 +879,7 @@ export default function ChatPage() {
         inputRef.current?.focus();
       }
     },
-    [input, loading, messages, persona, activeSessionId, ensureSessionAndSaveMessage]
+    [input, stagedFiles, loading, messages, persona, activeSessionId, ensureSessionAndSaveMessage]
   );
 
   /**
@@ -1085,7 +1305,31 @@ export default function ChatPage() {
                       }`}
                   >
                     {isUser ? (
-                      <p dir="auto" className="whitespace-pre-wrap">{msg.content}</p>
+                      (() => {
+                        const { badges, body } = parseSavedMessageAttachments(msg.content);
+                        return (
+                          <div className="space-y-2">
+                            {badges.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {badges.map((b, bIdx) => (
+                                  <span
+                                    key={`${b.name}-${bIdx}`}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-black/20 px-2.5 py-1 text-xs font-medium text-blue-100"
+                                  >
+                                    {b.kind === 'pdf' ? (
+                                      <FileText size={13} strokeWidth={1.75} className="shrink-0" />
+                                    ) : (
+                                      <ImagePlus size={13} strokeWidth={1.75} className="shrink-0" />
+                                    )}
+                                    <span className="max-w-[180px] truncate">{b.name}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {body && <p dir="auto" className="whitespace-pre-wrap">{body}</p>}
+                          </div>
+                        );
+                      })()
                     ) : (
                       <>
                         <div dir="auto" className="prose-invert">{renderMarkdown(msg.content)}</div>
@@ -1146,10 +1390,109 @@ export default function ChatPage() {
 
       {/* ---- Input ---- */}
       <footer className="shrink-0 border-t border-zinc-800 bg-zinc-950/95 px-2.5 pt-2.5 pb-6 lg:pb-2.5 backdrop-blur-md sm:px-4">
+        {attachmentError && (
+          <div className="mx-auto mb-2 flex max-w-3xl items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
+            <span>{attachmentError}</span>
+            <button
+              type="button"
+              onClick={() => setAttachmentError(null)}
+              aria-label="Dismiss attachment notice"
+              className="rounded p-0.5 text-rose-300 hover:bg-rose-500/20"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {stagedFiles.length > 0 && (
+          <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2">
+            {stagedFiles.map((item) => (
+              <div
+                key={item.id}
+                className="flex max-w-full items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200"
+              >
+                {item.kind === 'image' && item.previewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={item.previewUrl}
+                    alt={item.name}
+                    className="h-7 w-7 shrink-0 rounded-md object-cover border border-zinc-700"
+                  />
+                ) : (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-rose-500/15 text-rose-300">
+                    <FileText size={14} strokeWidth={1.75} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="max-w-[140px] truncate font-medium text-zinc-100 sm:max-w-[200px]">
+                    {item.name}
+                  </p>
+                  <p className="text-[10px] text-zinc-400">
+                    {item.kind === 'pdf' ? 'PDF' : 'Photo'} · {item.sizeLabel}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeStagedFile(item.id)}
+                  aria-label={`Remove ${item.name}`}
+                  className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <form
           onSubmit={handleSend}
-          className="mx-auto flex max-w-3xl items-end gap-2"
+          className="mx-auto flex max-w-3xl items-end gap-1.5 sm:gap-2"
         >
+          {attachmentsEnabled && (
+            <>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  void handleStageFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  void handleStageFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
+                title="Attach photo (JPG, PNG, WebP)"
+                aria-label="Attach photo"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
+              >
+                <ImagePlus size={18} strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                onClick={() => pdfInputRef.current?.click()}
+                disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
+                title="Attach PDF document (up to 4 MB)"
+                aria-label="Attach PDF"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
+              >
+                <FileText size={18} strokeWidth={1.75} />
+              </button>
+            </>
+          )}
+
           <VoiceRecorderButton
             onTranscribed={(text) => {
               setInput((prev) => (prev ? `${prev} ${text}` : text));
@@ -1161,18 +1504,35 @@ export default function ChatPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Type or speak a message..."
+            onPaste={(e) => {
+              if (!attachmentsEnabled) return;
+              const items = e.clipboardData?.files;
+              if (items && items.length > 0) {
+                const hasSupported = Array.from(items).some(
+                  (f) => f.type.startsWith('image/') || f.type === 'application/pdf'
+                );
+                if (hasSupported) {
+                  e.preventDefault();
+                  void handleStageFiles(items);
+                }
+              }
+            }}
+            placeholder={
+              stagedFiles.length > 0
+                ? 'Add instructions for your file (or send directly)...'
+                : 'Type, speak, or attach a PDF / photo...'
+            }
             aria-label="Chat message"
             rows={1}
-            className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+            className="max-h-32 min-h-[44px] min-w-0 flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:px-3.5"
             disabled={loading}
           />
           <button
             type="submit"
             aria-label="Send message"
             title="Send message"
-            disabled={loading || !input.trim()}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 active:scale-95"
+            disabled={loading || (!input.trim() && stagedFiles.length === 0)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 active:scale-95 sm:h-11 sm:w-11"
           >
             <Send size={18} aria-hidden="true" />
           </button>

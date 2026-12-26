@@ -4,6 +4,7 @@ import { fetchUserPlatformData, formatContextPrompt, UserPlatformData } from '@/
 import {
   getProviderKeys,
   runAgentWithTools,
+  type ChatAttachmentInput,
   type ChatTurnMessage,
   type RouteStrategy,
 } from '@/lib/ai-providers';
@@ -17,6 +18,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { getActiveAiTrainingPrompt } from '@/lib/ai-training';
 import {
   enforcePlatformAccessAndQuota,
+  enforcePlatformFeatureAccess,
   getPlatformSettings,
   recordAppError,
 } from '@/lib/platform-controls';
@@ -63,6 +65,8 @@ You are equipped with real read, research, memory, and database action tools.
    - When asked to create/update/complete/delete tasks, log income/expenses, check habits, save/append notes, distribute study plans, generate today's schedule, or set a countdown, call the matching tool(s) directly — do NOT ask them to fill forms manually.
 4. GROUNDING & HONESTY:
    - Always answer directly from live platform context and tool results. Never invent balances, tasks, or URLs.
+5. ATTACHED FILES (IMAGES & PDFS):
+   - When the user attaches an image or PDF document, read every visible detail accurately (preserving English and Arabic text, numbers, dates, and tables) and execute requested platform actions (e.g. creating tasks, logging expenses, saving notes, or distributing study schedules).
 `;
 
 /**
@@ -220,13 +224,114 @@ export async function POST(req: NextRequest) {
       stream?: boolean;
     };
 
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+    const MAX_CHAT_FILE_BYTES = 4 * 1024 * 1024;
+    const MAX_CHAT_FILES = 3;
+    const ALLOWED_IMAGE_MIME = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'image/heic',
+      'image/heif',
+    ]);
+
+    const parsedAttachments: ChatAttachmentInput[] = [];
+    const reqContentType = req.headers.get('content-type') || '';
+
+    if (reqContentType.includes('multipart/form-data')) {
+      let formData: FormData;
+      try {
+        formData = await req.formData();
+      } catch {
+        return NextResponse.json({ error: 'Invalid multipart form payload.' }, { status: 400 });
+      }
+      const rawPayload = formData.get('payload');
+      if (typeof rawPayload !== 'string') {
+        return NextResponse.json({ error: 'Missing JSON payload field.' }, { status: 400 });
+      }
+      try {
+        body = JSON.parse(rawPayload);
+      } catch {
+        return NextResponse.json({ error: 'Invalid JSON payload field.' }, { status: 400 });
+      }
+
+      const fileEntries = formData.getAll('files');
+      if (fileEntries.length > MAX_CHAT_FILES) {
+        return NextResponse.json(
+          { error: `You can attach up to ${MAX_CHAT_FILES} files per message.` },
+          { status: 400 }
+        );
+      }
+
+      let totalBytes = 0;
+      for (const entry of fileEntries) {
+        if (!entry || typeof entry === 'string' || typeof (entry as Blob).arrayBuffer !== 'function') {
+          continue;
+        }
+        const blob = entry as File;
+        const size = Number(blob.size || 0);
+        if (size <= 0) continue;
+        if (size > MAX_CHAT_FILE_BYTES) {
+          return NextResponse.json(
+            { error: `"${blob.name || 'Attachment'}" exceeds the 4 MB upload limit.` },
+            { status: 413 }
+          );
+        }
+        totalBytes += size;
+        if (totalBytes > MAX_CHAT_FILE_BYTES + 256 * 1024) {
+          return NextResponse.json(
+            { error: 'Combined attachments exceed the 4 MB upload limit.' },
+            { status: 413 }
+          );
+        }
+
+        const fileName = String(blob.name || 'attachment').slice(0, 120);
+        const lowerName = fileName.toLowerCase();
+        const mime = (blob.type || '').split(';')[0].trim().toLowerCase();
+        const isPdf = mime === 'application/pdf' || lowerName.endsWith('.pdf');
+        const inferredImageMime =
+          mime && ALLOWED_IMAGE_MIME.has(mime)
+            ? mime
+            : lowerName.endsWith('.png')
+            ? 'image/png'
+            : lowerName.endsWith('.webp')
+            ? 'image/webp'
+            : lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')
+            ? 'image/jpeg'
+            : '';
+
+        if (!isPdf && !inferredImageMime) {
+          return NextResponse.json(
+            { error: 'Only PDF documents and image files (JPG, PNG, WebP, GIF, HEIC) are supported.' },
+            { status: 400 }
+          );
+        }
+
+        const buffer = Buffer.from(await blob.arrayBuffer());
+        parsedAttachments.push({
+          name: fileName,
+          mimeType: isPdf ? 'application/pdf' : inferredImageMime,
+          base64Data: buffer.toString('base64'),
+          kind: isPdf ? 'pdf' : 'image',
+        });
+      }
+    } else {
+      try {
+        body = await req.json();
+      } catch {
+        return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+      }
     }
 
     const { messages, persona, userContext, userName, userId, stream = false } = body;
+    const hasAttachments = parsedAttachments.length > 0;
+
+    if (hasAttachments && !keys.gemini) {
+      return NextResponse.json(
+        { error: 'PDF and photo attachments require GEMINI_API_KEY on the server.' },
+        { status: 503 }
+      );
+    }
 
     if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50) {
       return NextResponse.json(
@@ -280,10 +385,19 @@ export async function POST(req: NextRequest) {
         const guardBlock = await enforcePlatformAccessAndQuota({
           user: authenticatedUser,
           featureKey: 'ai_chat',
-          quotaBucket: 'chat',
-          routeLabel: '/api/ai',
+          quotaBucket: hasAttachments ? 'media' : 'chat',
+          routeLabel: hasAttachments ? '/api/ai#media' : '/api/ai',
         });
         if (guardBlock) return guardBlock;
+
+        if (hasAttachments) {
+          const mediaGate = await enforcePlatformFeatureAccess({
+            user: authenticatedUser,
+            featureKey: 'vision_scanner',
+            bypassCache: true,
+          });
+          if (mediaGate) return mediaGate;
+        }
       } else {
         await getPlatformSettings();
       }
@@ -332,12 +446,15 @@ export async function POST(req: NextRequest) {
       .join('\n\n')
       .trim();
 
-    const cleanTurns: ChatTurnMessage[] = messages.map((m) => ({
+    const cleanTurns: ChatTurnMessage[] = messages.map((m, idx) => ({
       role: m.role === 'assistant' ? 'assistant' : 'user',
       content: m.content.trim(),
+      ...(hasAttachments && idx === messages.length - 1 && m.role !== 'assistant'
+        ? { attachments: parsedAttachments }
+        : {}),
     }));
     const latestQuery = cleanTurns[cleanTurns.length - 1]?.content || '';
-    const strategy = chooseRouteStrategy(latestQuery);
+    const strategy = hasAttachments ? 'long-context' : chooseRouteStrategy(latestQuery);
 
     // Track executed actions during ReAct tool calls
     const toolExecutedActions: ActionExecuted[] = [];
