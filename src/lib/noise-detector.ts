@@ -41,7 +41,7 @@ export interface ContinuousNoiseMonitorOptions {
   quietSustainTicks?: number;
   initialPausedByNoise?: boolean;
   onReading?: (evaluation: NoiseLevelEvaluation) => void;
-  onEnterRed?: (evaluation: NoiseLevelEvaluation) => void;
+  onEnterRed?: (evaluation: NoiseLevelEvaluation, audioCtx?: AudioContext | null) => void;
   onExitRed?: (evaluation: NoiseLevelEvaluation) => void;
 }
 
@@ -93,47 +93,74 @@ export function evaluateNoiseLevel(
 }
 
 /**
- * Play a gentle warning chime using Web Audio API (no external asset needed).
+ * Plays a clear multi-pulse Red Zone warning alarm using the Web Audio API
+ * (reusing an already-unlocked `AudioContext` when supplied so browser autoplay
+ * guards never silence an asynchronous noise trigger).
  */
-export function playNoiseAlertSound() {
+export function playNoiseAlertSound(sharedCtx?: AudioContext | null) {
   if (typeof window === 'undefined') return;
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+
+    const canReuseShared = Boolean(sharedCtx && sharedCtx.state !== 'closed');
+    if (!canReuseShared && !AudioCtx) return;
+
+    const ctx = canReuseShared ? sharedCtx! : new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
     const now = ctx.currentTime;
 
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(440, now);
-    osc1.frequency.exponentialRampToValueAtTime(330, now + 0.25);
-    gain1.gain.setValueAtTime(0.18, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.25);
+    // 3 urgent alternating high/mid alarm bursts (~2.0s total)
+    const alarmNotes: Array<{
+      freq: number;
+      time: number;
+      dur: number;
+      type: OscillatorType;
+      gain: number;
+    }> = [
+      { freq: 880, time: 0.0, dur: 0.22, type: 'triangle', gain: 0.4 },
+      { freq: 660, time: 0.24, dur: 0.22, type: 'sine', gain: 0.38 },
+      { freq: 880, time: 0.56, dur: 0.22, type: 'triangle', gain: 0.42 },
+      { freq: 660, time: 0.8, dur: 0.22, type: 'sine', gain: 0.38 },
+      { freq: 987.77, time: 1.12, dur: 0.28, type: 'triangle', gain: 0.44 },
+      { freq: 783.99, time: 1.44, dur: 0.42, type: 'sine', gain: 0.4 },
+    ];
 
-    const osc2 = ctx.createOscillator();
-    const gain2 = ctx.createGain();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(330, now + 0.28);
-    osc2.frequency.exponentialRampToValueAtTime(220, now + 0.55);
-    gain2.gain.setValueAtTime(0.15, now + 0.28);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-    osc2.connect(gain2);
-    gain2.connect(ctx.destination);
-    osc2.start(now + 0.28);
-    osc2.stop(now + 0.55);
+    alarmNotes.forEach(({ freq, time, dur, type, gain: vol }) => {
+      const osc = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + time);
 
-    setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 700);
+      gainNode.gain.setValueAtTime(0.001, now + time);
+      gainNode.gain.linearRampToValueAtTime(vol, now + time + 0.02);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, now + time + dur);
+
+      osc.connect(gainNode);
+      gainNode.connect(ctx.destination);
+      osc.start(now + time);
+      osc.stop(now + time + dur);
+    });
+
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([180, 90, 180, 90, 320]);
+      } catch {
+        // ignore vibration errors
+      }
+    }
+
+    if (!canReuseShared) {
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 2400);
+    }
   } catch {
-    // Ignore audio autoplay restrictions
+    // Ignore audio context restrictions
   }
 }
 
@@ -188,10 +215,16 @@ export async function startContinuousNoiseMonitor(
     let redStreak = 0;
     let quietStreak = 0;
     let inRedState = Boolean(options.initialPausedByNoise);
+    let alarmEchoMuteUntilMs = 0;
     let stopped = false;
 
     const timer = setInterval(() => {
       if (stopped) return;
+
+      // Avoid feeding the laptop speaker's own 2.2s Red alarm burst back into quiet hysteresis
+      if (Date.now() < alarmEchoMuteUntilMs) {
+        return;
+      }
 
       analyser.getFloatTimeDomainData(dataArray);
       let sumSquares = 0;
@@ -214,7 +247,8 @@ export async function startContinuousNoiseMonitor(
         quietStreak = 0;
         if (!inRedState && redStreak >= redSustainTicks) {
           inRedState = true;
-          options.onEnterRed?.(evaluation);
+          alarmEchoMuteUntilMs = Date.now() + 2300;
+          options.onEnterRed?.(evaluation, audioCtx);
         }
       } else {
         redStreak = 0;

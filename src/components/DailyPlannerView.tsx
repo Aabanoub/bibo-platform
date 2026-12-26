@@ -817,13 +817,13 @@ export default function DailyPlannerView({
         setLiveNoiseEval(evalResult);
         setLastNoiseCheckStatus(`${evalResult.label} (${evalResult.score}%)`);
       },
-      onEnterRed: (evalResult) => {
+      onEnterRed: (evalResult, audioCtx) => {
         if (cancelled) return;
         pausedByNoiseRef.current = true;
         setPausedByNoise(true);
         setTimerRunning(false);
         setLiveNoiseEval(evalResult);
-        playNoiseAlertSound();
+        playNoiseAlertSound(audioCtx);
 
         const snap = timerSnapshotRef.current;
         lockScreenTimerWidget.update(snap.timerSecondsLeft, false);

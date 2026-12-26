@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { evaluateNoiseLevel } from '../noise-detector';
+import { describe, expect, it, vi } from 'vitest';
+import { evaluateNoiseLevel, playNoiseAlertSound } from '../noise-detector';
 
 describe('evaluateNoiseLevel', () => {
   it('transitions gradually from emerald green to yellow, orange, and red at threshold', () => {
@@ -28,5 +28,38 @@ describe('evaluateNoiseLevel', () => {
   it('respects custom sensitivity thresholds cleanly', () => {
     expect(evaluateNoiseLevel(22, 22).isRed).toBe(true);
     expect(evaluateNoiseLevel(22, 46).zone).toBe('yellow');
+  });
+
+  it('plays multi-tone alarm burst cleanly using shared AudioContext', () => {
+    const starts: number[] = [];
+    const mockCtx = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      resume: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      createOscillator: () => ({
+        type: 'sine',
+        frequency: { setValueAtTime: vi.fn() },
+        connect: vi.fn(),
+        start: (t: number) => starts.push(t),
+        stop: vi.fn(),
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: vi.fn(),
+          linearRampToValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn(),
+      }),
+    } as unknown as AudioContext;
+
+    vi.stubGlobal('window', {});
+    playNoiseAlertSound(mockCtx);
+    vi.unstubAllGlobals();
+
+    expect(starts.length).toBe(6);
+    expect(mockCtx.close).not.toHaveBeenCalled();
   });
 });
