@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { isWinterHolidaySeason } from '@/lib/seasonal-event';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface SnowflakeSpec {
   id: number;
@@ -23,18 +24,18 @@ const SNOWFLAKES: SnowflakeSpec[] = Array.from({ length: 28 }, (_, i) => ({
 
 /**
  * Renders a gentle, non-interactive winter snowfall layer and subtle top festive
- * glow during the holiday season, silently deactivating after January 15.
+ * glow during the holiday season, silently deactivating after January 15
+ * unless overridden by the platform owner.
  */
 export default function SeasonalSnowOverlay() {
+  const { platformConfig } = useNavigation();
   const [active, setActive] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduced && isWinterHolidaySeason(new Date())) {
-      setActive(true);
-    }
-  }, []);
+    setActive(!reduced && isWinterHolidaySeason(new Date(), platformConfig.seasonalOverride));
+  }, [platformConfig.seasonalOverride]);
 
   if (!active) return null;
 

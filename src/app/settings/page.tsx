@@ -137,11 +137,13 @@ export default function SettingsPage() {
   const [fullName, setFullName] = useState('');
   const [savingName, setSavingName] = useState(false);
   const [nameSaved, setNameSaved] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
   // Telegram Alert Preferences State
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreference | null>(null);
   const [savingPref, setSavingPref] = useState(false);
+  const [prefError, setPrefError] = useState<string | null>(null);
   const [testingTgAlert, setTestingTgAlert] = useState(false);
   const [tgAlertStatus, setTgAlertStatus] = useState<string | null>(null);
 
@@ -172,7 +174,10 @@ export default function SettingsPage() {
         try {
           const prefs = await fetchNotificationPreferences(authUser.id);
           setNotifPrefs(prefs);
-        } catch {}
+        } catch (prefLoadErr) {
+          console.warn('Could not load notification preferences:', prefLoadErr);
+          setPrefError('Could not load Telegram notification preferences.');
+        }
       }
     }
 
@@ -187,6 +192,7 @@ export default function SettingsPage() {
     if (!user?.id || !notifPrefs || savingPref) return;
     const currentVal = Boolean(notifPrefs[key]);
     const updatedVal = !currentVal;
+    setPrefError(null);
     setNotifPrefs((prev) => (prev ? { ...prev, [key]: updatedVal } : null));
 
     setSavingPref(true);
@@ -194,6 +200,8 @@ export default function SettingsPage() {
       await updateNotificationPreferences(user.id, { [key]: updatedVal });
     } catch (err) {
       console.error('Failed to update preference:', err);
+      setNotifPrefs((prev) => (prev ? { ...prev, [key]: currentVal } : null));
+      setPrefError('Could not save your notification preference. Please try again.');
     } finally {
       setSavingPref(false);
     }
@@ -233,14 +241,17 @@ export default function SettingsPage() {
     if (!user || !fullName.trim() || savingName) return;
 
     setSavingName(true);
+    setNameError(null);
+    setNameSaved(false);
     try {
       // 1. Update user metadata
-      await supabase.auth.updateUser({
+      const { error: authErr } = await supabase.auth.updateUser({
         data: { full_name: fullName.trim() },
       });
+      if (authErr) throw authErr;
 
       // 2. Update profiles table
-      await supabase.from('profiles').upsert(
+      const { error: profileErr } = await supabase.from('profiles').upsert(
         {
           id: user.id,
           full_name: fullName.trim(),
@@ -248,11 +259,15 @@ export default function SettingsPage() {
         },
         { onConflict: 'id' }
       );
+      if (profileErr) throw profileErr;
 
+      setUser((prev) => (prev ? { ...prev, name: fullName.trim() } : prev));
       setNameSaved(true);
       setTimeout(() => setNameSaved(false), 2000);
     } catch (err) {
       console.error('Failed to update name:', err);
+      setNameSaved(false);
+      setNameError('Could not save your display name right now. Please try again.');
     } finally {
       setSavingName(false);
     }
@@ -363,6 +378,12 @@ export default function SettingsPage() {
                     </div>
                   </div>
 
+                  {nameError && (
+                    <p role="alert" className="text-xs font-medium text-rose-400">
+                      {nameError}
+                    </p>
+                  )}
+
                   <div className="flex items-center justify-between pt-3 border-t border-zinc-800/60">
                     <button
                       type="button"
@@ -452,21 +473,19 @@ export default function SettingsPage() {
                           : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
                       }`}
                     >
-                      <span className="text-base">⚡</span>
-                      <span>Male</span>
+                      <span>Slate</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setGender('female')}
-                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs font-semibold border transition-all duration-200 ${
+                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 px-4 text-xs font-medium border transition-colors ${
                         gender === 'female'
-                          ? 'border-pink-500/80 bg-pink-500/15 text-pink-200 shadow-sm ring-1 ring-pink-500/30'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-zinc-100'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-zinc-400 hover:border-[var(--border-strong)] hover:text-zinc-200'
                       }`}
                     >
-                      <span className="text-base">🌸</span>
-                      <span>Female</span>
+                      <span>Rose &amp; Violet</span>
                     </button>
                   </div>
                 </div>
@@ -604,8 +623,8 @@ export default function SettingsPage() {
                         <span className="text-sm font-bold text-white">AI Subject Folders (New)</span>
                       </div>
                       {tasksViewMode === 'ai_folders' ? (
-                        <span className="w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center text-xs">
-                          ✓
+                        <span className="w-5 h-5 rounded-full bg-[var(--accent)] text-white flex items-center justify-center">
+                          <Check size={12} strokeWidth={2.5} />
                         </span>
                       ) : (
                         <span className="w-5 h-5 rounded-full border border-zinc-700" />
@@ -631,8 +650,8 @@ export default function SettingsPage() {
                         <span className="text-sm font-bold text-white">Classic Task List (Original)</span>
                       </div>
                       {tasksViewMode === 'classic' ? (
-                        <span className="w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center text-xs">
-                          ✓
+                        <span className="w-5 h-5 rounded-full bg-[var(--accent)] text-white flex items-center justify-center">
+                          <Check size={12} strokeWidth={2.5} />
                         </span>
                       ) : (
                         <span className="w-5 h-5 rounded-full border border-zinc-700" />
@@ -684,7 +703,7 @@ export default function SettingsPage() {
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 truncate mt-0.5">
-                    {NAV_OPTIONS_MAP[slots[0]]?.label || 'Slot 1'} • {NAV_OPTIONS_MAP[slots[1]]?.label || 'Slot 2'} • 🏠 Home • {NAV_OPTIONS_MAP[slots[2]]?.label || 'Slot 3'} • {NAV_OPTIONS_MAP[slots[3]]?.label || 'Slot 4'}
+                    {NAV_OPTIONS_MAP[slots[0]]?.label || 'Slot 1'} · {NAV_OPTIONS_MAP[slots[1]]?.label || 'Slot 2'} · Home · {NAV_OPTIONS_MAP[slots[2]]?.label || 'Slot 3'} · {NAV_OPTIONS_MAP[slots[3]]?.label || 'Slot 4'}
                   </p>
                 </div>
               </div>

@@ -3,6 +3,7 @@ import { generatePlainText, getProviderKeys } from '@/lib/ai-providers';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { recordCronStatus } from '@/lib/platform-controls';
 import {
   buildLiveChiefOfStaffBriefing,
   dispatchDueTelegramSchedules,
@@ -354,6 +355,12 @@ Keep it warm, structured, and concise.
       }
     }
 
+    await recordCronStatus(
+      'daily_summary',
+      true,
+      `Summaries: ${succeeded}/${profiles.length}, schedules: ${customSchedulesSent}, briefing: ${telegramDispatched ? 'yes' : 'no'}`
+    );
+
     return NextResponse.json({
       message: `Daily summaries generated for ${succeeded}/${profiles.length} users.`,
       date: defaultRange.dateLabel,
@@ -363,7 +370,7 @@ Keep it warm, structured, and concise.
     });
   } catch (err: unknown) {
     console.error('[daily-summary] Fatal error:', err);
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    await recordCronStatus('daily_summary', false, err instanceof Error ? err.message : 'Fatal error');
+    return NextResponse.json({ error: 'Daily summary cron failed.' }, { status: 500 });
   }
 }

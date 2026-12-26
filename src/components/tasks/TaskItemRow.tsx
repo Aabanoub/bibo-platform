@@ -62,33 +62,38 @@ export default function TaskItem({
   return (
     <div
       onClick={(e) => onEdit(task, e)}
-      className={`group relative flex items-start sm:items-center justify-between gap-3 p-3.5 sm:px-4 rounded-2xl border transition-all duration-150 cursor-pointer ${isDone
-        ? 'bg-slate-900/35 border-slate-800/45 opacity-60 hover:opacity-90'
+      className={`group relative flex items-start sm:items-center justify-between gap-3 p-3.5 sm:px-4 rounded-xl border transition-colors cursor-pointer ${isDone
+        ? 'bg-[var(--bg-surface)]/50 border-[var(--border-subtle)] opacity-60 hover:opacity-90'
         : overdue
-          ? 'bg-gradient-to-r from-red-950/30 to-slate-900/80 border-red-800/45 hover:border-red-600/60 shadow-sm shadow-red-950/20'
+          ? 'bg-red-950/20 border-red-800/40 hover:border-red-700/60'
           : isInProgress
-            ? 'bg-gradient-to-r from-blue-950/25 to-slate-900/85 border-blue-700/45 hover:border-blue-500/60 shadow-sm shadow-blue-950/20'
-            : 'bg-slate-900/70 backdrop-blur-sm border-slate-800/80 hover:border-slate-700 hover:bg-slate-900/95 shadow-sm'
+            ? 'bg-[var(--accent-soft)] border-[var(--accent)]/35 hover:border-[var(--accent)]/55'
+            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60'
         }`}
     >
       {/* LEFT: 1-Tap Checkbox & Content */}
       <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-        {/* 1-Tap Circular Complete Button */}
+        {/* 1-Tap Circular Complete Button (36x36px accessible hit target) */}
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onToggleDone(task);
           }}
-          className={`shrink-0 w-6 h-6 rounded-full border flex items-center justify-center transition-all mt-0.5 sm:mt-0 ${isDone
-            ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm shadow-emerald-500/30'
-            : overdue
-              ? 'border-red-500 hover:bg-red-500/20 text-transparent hover:text-red-300'
-              : 'border-slate-600 hover:border-blue-400 hover:bg-blue-500/10 text-transparent hover:text-blue-400'
-            }`}
+          aria-label={isDone ? 'Mark task as incomplete' : 'Mark task as done'}
+          className="shrink-0 -m-1.5 flex h-9 w-9 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
           title={isDone ? 'Mark as incomplete' : 'Mark as done'}
         >
-          <Check className="w-3.5 h-3.5 stroke-[3]" />
+          <span
+            className={`w-6 h-6 rounded-full border flex items-center justify-center transition-all ${isDone
+              ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm shadow-emerald-500/30'
+              : overdue
+                ? 'border-red-500 hover:bg-red-500/20 text-transparent hover:text-red-300'
+                : 'border-slate-600 hover:border-blue-400 hover:bg-blue-500/10 text-transparent hover:text-blue-400'
+              }`}
+          >
+            <Check className="w-3.5 h-3.5 stroke-[3]" />
+          </span>
         </button>
 
         {/* Task Details */}
@@ -107,7 +112,7 @@ export default function TaskItem({
 
             {/* In Progress Badge */}
             {isInProgress && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">
+              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">
                 In Progress
               </span>
             )}
@@ -210,7 +215,7 @@ export default function TaskItem({
                   minute: '2-digit',
                 })}
                 {task.reminder_sent && (
-                  <span className="text-[9px] text-slate-400 bg-slate-800 px-1 py-0.2 rounded border border-slate-700 ml-0.5">
+                  <span className="text-[9px] text-slate-300 bg-slate-800 px-1 py-0.5 rounded border border-slate-700 ml-0.5">
                     Sent
                   </span>
                 )}
@@ -220,15 +225,15 @@ export default function TaskItem({
         </div>
       </div>
 
-      {/* RIGHT: Quick Action Buttons (always accessible on touch/tablet, hover-revealed on desktop) */}
-      <div className="flex items-center gap-1 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity shrink-0">
+      {/* RIGHT: Quick Action Buttons (always accessible on touch/tablet & keyboard focus, hover-revealed on desktop) */}
+      <div className="flex items-center gap-1 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity shrink-0">
         {/* Toggle In Progress / Todo */}
         {!isDone && (
           <button
             type="button"
             onClick={(e) => onToggleInProgress(task, e)}
             aria-label={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
-            className={`p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-xs transition-colors ${isInProgress
+            className={`p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-xs transition-colors ${isInProgress
               ? 'bg-blue-600/30 text-blue-300 hover:bg-blue-600/50'
               : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
@@ -243,7 +248,7 @@ export default function TaskItem({
           type="button"
           onClick={(e) => onEdit(task, e)}
           aria-label="Edit task"
-          className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           title="Edit task"
         >
           <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -255,7 +260,7 @@ export default function TaskItem({
           disabled={isDeleting}
           onClick={(e) => onDelete(task.id, e)}
           aria-label="Delete task"
-          className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+          className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
           title="Delete task"
         >
           {isDeleting ? (

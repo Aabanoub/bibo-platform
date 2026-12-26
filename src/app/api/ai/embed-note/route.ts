@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { embedAndSaveNote } from '@/lib/notes-rag';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -29,6 +30,14 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'ai_chat',
+      quotaBucket: 'ai_tools',
+      routeLabel: '/api/ai/embed-note',
+    });
+    if (guardBlock) return guardBlock;
 
     const body = await req.json().catch(() => ({}));
     const noteId = typeof body?.noteId === 'string' ? body.noteId : null;
@@ -78,7 +87,7 @@ export async function POST(req: NextRequest) {
     const embedded = await embedAndSaveNote(supabase, user.id, note);
     return NextResponse.json({ success: true, embedded, noteId });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Internal server error';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error('[/api/ai/embed-note] Error:', err);
+    return NextResponse.json({ error: 'Failed to index note.' }, { status: 500 });
   }
 }

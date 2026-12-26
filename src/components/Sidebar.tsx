@@ -27,9 +27,11 @@ import {
   Megaphone,
   ShieldCheck,
   Compass,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import GlobalAiCommandModal from '@/components/GlobalAiCommandModal';
+import FeedbackModal from '@/components/FeedbackModal';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigation } from '@/context/NavigationContext';
 
@@ -38,26 +40,27 @@ interface NavItem {
   href: string;
   icon: React.ReactNode;
   ownerOnly?: boolean;
+  featureKey?: string;
 }
 
 const navItems: NavItem[] = [
-  { label: 'Dashboard', href: '/', icon: <LayoutDashboard size={20} /> },
-  { label: 'Notes', href: '/notes', icon: <StickyNote size={20} /> },
-  { label: 'Tasks', href: '/tasks', icon: <CheckSquare size={20} /> },
-  { label: 'Focus Mode', href: '/focus', icon: <Flame size={20} /> },
-  { label: 'Finance', href: '/finance', icon: <Wallet size={20} /> },
-  { label: 'Habits', href: '/habits', icon: <Activity size={20} /> },
-  { label: 'QR Studio', href: '/qr', icon: <QrCode size={20} /> },
-  { label: 'Photo Enhancer', href: '/enhance', icon: <Wand2 size={20} /> },
-  { label: 'WiFi Speed', href: '/speed', icon: <Wifi size={20} /> },
-  { label: 'Weekly Review', href: '/review', icon: <Award size={20} /> },
-  { label: 'New Year 2027', href: '/new-year', icon: <Sparkles size={20} /> },
-  { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={20} /> },
-  { label: 'Owner Insights', href: '/owner', icon: <ShieldCheck size={20} />, ownerOnly: true },
-  { label: 'AI Trainer', href: '/ai-trainer', icon: <Bot size={20} />, ownerOnly: true },
-  { label: 'Popup Studio', href: '/broadcast', icon: <Megaphone size={20} />, ownerOnly: true },
-  { label: 'App Guide', href: '/guide', icon: <Compass size={20} /> },
-  { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
+  { label: 'Dashboard', href: '/', icon: <LayoutDashboard size={18} strokeWidth={1.75} /> },
+  { label: 'Notes', href: '/notes', icon: <StickyNote size={18} strokeWidth={1.75} /> },
+  { label: 'Tasks', href: '/tasks', icon: <CheckSquare size={18} strokeWidth={1.75} /> },
+  { label: 'Focus Mode', href: '/focus', icon: <Flame size={18} strokeWidth={1.75} />, featureKey: 'focus_mode' },
+  { label: 'Finance', href: '/finance', icon: <Wallet size={18} strokeWidth={1.75} /> },
+  { label: 'Habits', href: '/habits', icon: <Activity size={18} strokeWidth={1.75} /> },
+  { label: 'QR Studio', href: '/qr', icon: <QrCode size={18} strokeWidth={1.75} />, featureKey: 'qr_studio' },
+  { label: 'Photo Enhancer', href: '/enhance', icon: <Wand2 size={18} strokeWidth={1.75} />, featureKey: 'enhance_studio' },
+  { label: 'WiFi Speed', href: '/speed', icon: <Wifi size={18} strokeWidth={1.75} />, featureKey: 'speed_test' },
+  { label: 'Weekly Review', href: '/review', icon: <Award size={18} strokeWidth={1.75} />, featureKey: 'weekly_review' },
+  { label: 'New Year 2027', href: '/new-year', icon: <Sparkles size={18} strokeWidth={1.75} />, featureKey: 'new_year_vault' },
+  { label: 'AI Chat', href: '/chat', icon: <MessageSquare size={18} strokeWidth={1.75} />, featureKey: 'ai_chat' },
+  { label: 'Owner Controls', href: '/owner', icon: <ShieldCheck size={18} strokeWidth={1.75} />, ownerOnly: true },
+  { label: 'AI Trainer', href: '/ai-trainer', icon: <Bot size={18} strokeWidth={1.75} />, ownerOnly: true },
+  { label: 'Popup Studio', href: '/broadcast', icon: <Megaphone size={18} strokeWidth={1.75} />, ownerOnly: true },
+  { label: 'App Guide', href: '/guide', icon: <Compass size={18} strokeWidth={1.75} /> },
+  { label: 'Settings', href: '/settings', icon: <Settings size={18} strokeWidth={1.75} /> },
 ];
 
 /**
@@ -70,11 +73,12 @@ export default function Sidebar() {
   const router = useRouter();
   const supabase = createClient();
   const { isGirly, theme } = useTheme();
-  const { isStudyLockdownActive, currentUser: user, isOwner } = useNavigation();
+  const { isStudyLockdownActive, currentUser: user, isOwner, isFeatureEnabled } = useNavigation();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [aiCommandOpen, setAiCommandOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
 
   useEffect(() => {
@@ -132,9 +136,9 @@ export default function Sidebar() {
   if (isAuthOrMaintenance) return null;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col overflow-hidden bg-slate-900 border-r border-slate-800">
+    <div className="flex h-full flex-col overflow-hidden bg-[var(--bg-surface)] border-r border-[var(--border-subtle)]">
       {/* Header */}
-      <div className="shrink-0 flex h-16 items-center justify-between pl-4 pr-12 lg:px-4 border-b border-slate-800">
+      <div className="shrink-0 flex h-14 items-center justify-between pl-4 pr-12 lg:px-4 border-b border-[var(--border-subtle)]">
         {!collapsed && (
           <Link
             href="/"
@@ -142,55 +146,44 @@ export default function Sidebar() {
               isStudyLockdownActive ? 'pointer-events-none opacity-40 cursor-not-allowed' : ''
             }`}
           >
-            <EvolveLogoMark size={32} />
-            <span
-              className={`text-lg font-extrabold tracking-wider bg-clip-text text-transparent bg-gradient-to-r transition-all ${
-                theme === 'forest-gravity'
-                  ? 'from-emerald-400 via-teal-300 to-lime-400'
-                  : theme === 'violet-dream'
-                  ? 'from-purple-400 via-fuchsia-300 to-pink-400'
-                  : theme === 'rose-aura'
-                  ? 'from-rose-400 via-pink-300 to-amber-200'
-                  : theme === 'ios-glass'
-                  ? 'from-sky-400 via-blue-400 to-indigo-300'
-                  : 'from-blue-400 via-cyan-300 to-indigo-400'
-              }`}
-            >
+            <EvolveLogoMark size={28} />
+            <span className="text-base font-semibold tracking-tight text-zinc-100">
               Evolve
             </span>
           </Link>
         )}
         {collapsed && (
-          <EvolveLogoMark size={32} className="mx-auto" />
+          <EvolveLogoMark size={28} className="mx-auto" />
         )}
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+          className="hidden lg:flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
           aria-label="Toggle sidebar"
         >
           <ChevronLeft
             size={16}
-            className={`transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`}
+            strokeWidth={1.75}
+            className={`transition-transform duration-150 ${collapsed ? 'rotate-180' : ''}`}
           />
         </button>
       </div>
 
       {/* Lockdown Status Indicator */}
       {isStudyLockdownActive && !collapsed && (
-        <div className="mx-3 mt-3 mb-1 p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs flex items-center gap-2 shadow-lg">
-          <Lock className="w-4 h-4 shrink-0 text-blue-400 animate-pulse" />
+        <div className="mx-3 mt-3 mb-1 px-3 py-2 rounded-lg bg-[var(--accent-soft)] border border-[var(--border-strong)] text-xs flex items-center gap-2">
+          <Lock className="w-4 h-4 shrink-0 text-[var(--accent-text)]" strokeWidth={1.75} />
           <div className="flex flex-col">
-            <span className="font-bold text-[11px] uppercase tracking-wider text-blue-200">Study Lockdown</span>
-            <span className="text-[10px] text-slate-400 leading-tight">Pause timer to unlock navigation</span>
+            <span className="font-medium text-xs text-zinc-100">Study lockdown</span>
+            <span className="text-[11px] text-zinc-400 leading-tight">Pause timer to unlock navigation</span>
           </div>
         </div>
       )}
       {isStudyLockdownActive && collapsed && (
         <div
-          className="mx-auto my-2 flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-400"
+          className="mx-auto my-2 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[var(--accent-text)]"
           title="Study Lockdown: Pause timer to unlock navigation"
         >
-          <Lock size={15} className="animate-pulse" />
+          <Lock size={15} strokeWidth={1.75} />
         </div>
       )}
 
@@ -206,51 +199,47 @@ export default function Sidebar() {
           title="Quick AI Command Bar (Ctrl+K)"
           aria-label="Open Quick AI Command Bar"
           className={`w-full flex items-center ${
-            collapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2'
-          } rounded-xl bg-gradient-to-r from-blue-600/20 to-purple-600/20 hover:from-blue-600/30 hover:to-purple-600/30 border border-purple-500/30 text-xs font-semibold text-purple-200 transition active:scale-95`}
+            collapsed ? 'justify-center px-0 py-2' : 'justify-between px-3 py-2'
+          } rounded-lg bg-[var(--bg-subtle)] hover:bg-white/[0.08] border border-[var(--border-subtle)] text-xs font-medium text-zinc-200 transition-colors`}
         >
           <span className="flex items-center gap-2">
-            <Sparkles size={15} className="text-purple-400 shrink-0" />
+            <Sparkles size={15} strokeWidth={1.75} className="text-[var(--accent-text)] shrink-0" />
             {!collapsed && <span>Quick AI</span>}
           </span>
           {!collapsed && (
-            <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-400 font-mono">
+            <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-zinc-400 font-mono">
               Ctrl K
             </kbd>
           )}
         </button>
       </div>
 
-      {/* Navigation (Scrollable inside fixed-height sidebar so no items are ever cut off) */}
+      {/* Navigation */}
       <nav
-        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-1 px-3 py-3 transition-all duration-200 ${
+        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-0.5 px-3 py-3 transition-opacity duration-150 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
         }`}
       >
         {navItems
-          .filter((item) => !item.ownerOnly || isOwner)
+          .filter((item) => (!item.ownerOnly || isOwner) && (!item.featureKey || isFeatureEnabled(item.featureKey)))
           .map((item) => {
           const isActive = pathname === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+              className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
                 isActive
-                  ? isGirly
-                    ? 'bg-pink-500/15 text-pink-400 shadow-sm shadow-pink-500/5 font-semibold'
-                    : 'bg-blue-600/15 text-blue-400 shadow-sm shadow-blue-500/5'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                  : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
               }`}
               title={collapsed ? item.label : undefined}
             >
               <span
                 className={`flex-shrink-0 ${
                   isActive
-                    ? isGirly
-                      ? 'text-pink-400'
-                      : 'text-blue-400'
-                    : 'text-slate-500 group-hover:text-slate-300'
+                    ? 'text-[var(--accent-text)]'
+                    : 'text-zinc-400 group-hover:text-zinc-200'
                 }`}
               >
                 {item.icon}
@@ -263,13 +252,13 @@ export default function Sidebar() {
 
       {/* User Section */}
       <div
-        className={`shrink-0 border-t border-slate-800 p-3 transition-all duration-200 ${
+        className={`shrink-0 border-t border-[var(--border-subtle)] p-3 transition-opacity duration-150 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
         }`}
       >
         {user ? (
-          <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'}`}>
-            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-blue-500 to-purple-600 text-sm font-semibold text-white uppercase">
+          <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
+            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-subtle)] border border-[var(--border-strong)] text-xs font-semibold text-zinc-100 uppercase">
               {user.avatar && !avatarError ? (
                 <img
                   src={user.avatar}
@@ -278,33 +267,45 @@ export default function Sidebar() {
                   decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarError(true)}
-                  className="h-9 w-9 rounded-full object-cover"
+                  className="h-8 w-8 rounded-full object-cover"
                 />
               ) : (
                 user.name?.charAt(0) || 'U'
               )}
             </div>
             {!collapsed && (
-              <Link href="/settings" className="flex-1 min-w-0 hover:opacity-85 transition">
-                <p className="truncate text-sm font-medium text-slate-200">{user.name}</p>
-                <p className="truncate text-xs text-slate-500">{user.email}</p>
+              <Link href="/settings" className="flex-1 min-w-0 hover:opacity-85 transition-opacity">
+                <p className="truncate text-sm font-medium text-zinc-100">{user.name}</p>
+                <p className="truncate text-xs text-zinc-400">{user.email}</p>
               </Link>
             )}
             {!collapsed && (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setFeedbackOpen(true)}
+                  aria-label="Send feedback"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+                  title="Send Feedback / Report Bug"
+                >
+                  <MessageSquarePlus size={15} strokeWidth={1.75} aria-hidden="true" />
+                </button>
                 <Link
                   href="/settings"
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-800 hover:text-slate-300"
+                  aria-label="Settings & Reset Data"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
                   title="Settings & Reset Data"
                 >
-                  <Settings size={15} />
+                  <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
                 </Link>
                 <button
+                  type="button"
                   onClick={handleSignOut}
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-red-500/10 hover:text-red-400"
+                  aria-label="Sign out"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-red-500/10 hover:text-red-400"
                   title="Sign Out"
                 >
-                  <LogOut size={15} />
+                  <LogOut size={15} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -314,7 +315,7 @@ export default function Sidebar() {
             href="/login"
             className="btn-primary w-full text-center text-sm"
           >
-            {collapsed ? <LogOut size={16} /> : 'Sign In'}
+            {collapsed ? <LogOut size={16} strokeWidth={1.75} /> : 'Sign In'}
           </Link>
         )}
       </div>
@@ -325,33 +326,21 @@ export default function Sidebar() {
     <>
       {/* Mobile top header bar */}
       <header
-        className={`lg:hidden h-14 bg-slate-900/[0.97] border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between shrink-0 z-40 sticky top-0 w-full transition-all duration-200 ${
+        className={`lg:hidden h-14 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-3 sm:px-4 flex items-center justify-between shrink-0 z-40 sticky top-0 w-full transition-opacity duration-150 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 select-none grayscale cursor-not-allowed' : ''
         }`}
       >
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => setMobileOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition shadow-sm active:scale-95"
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-zinc-200 hover:bg-white/[0.08] hover:text-white transition-colors"
             aria-label="Open menu"
           >
-            <Menu size={20} />
+            <Menu size={18} strokeWidth={1.75} />
           </button>
           <Link href="/" className="flex items-center gap-2">
             <EvolveLogoMark size={28} />
-            <span
-              className={`font-extrabold text-sm tracking-wide bg-clip-text text-transparent bg-gradient-to-r transition-all ${
-                theme === 'forest-gravity'
-                  ? 'from-emerald-400 via-teal-300 to-lime-400'
-                  : theme === 'violet-dream'
-                  ? 'from-purple-400 via-fuchsia-300 to-pink-400'
-                  : theme === 'rose-aura'
-                  ? 'from-rose-400 via-pink-300 to-amber-200'
-                  : theme === 'ios-glass'
-                  ? 'from-sky-400 via-blue-400 to-indigo-300'
-                  : 'from-blue-400 via-cyan-300 to-indigo-400'
-              }`}
-            >
+            <span className="font-semibold text-sm tracking-tight text-zinc-100">
               Evolve
             </span>
           </Link>
@@ -363,13 +352,13 @@ export default function Sidebar() {
             onClick={() => setAiCommandOpen(true)}
             aria-label="Quick AI Command"
             title="Quick AI Command"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition active:scale-95"
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--accent-text)] hover:bg-white/[0.08] transition-colors"
           >
-            <Sparkles size={15} aria-hidden="true" />
+            <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <Link
             href="/settings"
-            className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-slate-800/80 text-slate-400 hover:bg-slate-800 hover:text-white transition active:scale-95 border border-slate-700/70"
+            className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-subtle)] text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors border border-[var(--border-subtle)]"
             aria-label="Profile & Settings"
           >
             {user?.avatar && !avatarError ? (
@@ -380,10 +369,10 @@ export default function Sidebar() {
                 decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarError(true)}
-                className="h-8 w-8 rounded-full object-cover"
+                className="h-9 w-9 rounded-full object-cover"
               />
             ) : (
-              <Settings size={16} />
+              <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
             )}
           </Link>
         </div>
@@ -392,23 +381,23 @@ export default function Sidebar() {
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-[55] bg-black/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-[55] bg-black/65 lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       {/* Mobile sidebar drawer */}
       <aside
-        className={`fixed inset-y-0 left-0 z-[60] w-72 max-w-[82vw] h-[100dvh] transform transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
+        className={`fixed inset-y-0 left-0 z-[60] w-72 max-w-[82vw] h-[100dvh] transform transition-transform duration-200 ease-out lg:hidden ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <button
           onClick={() => setMobileOpen(false)}
-          className="absolute right-3 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white shadow-sm"
+          className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
           aria-label="Close menu"
         >
-          <X size={18} />
+          <X size={16} strokeWidth={1.75} />
         </button>
         {sidebarContent}
       </aside>
@@ -423,6 +412,7 @@ export default function Sidebar() {
       </aside>
 
       <GlobalAiCommandModal isOpen={aiCommandOpen} onClose={() => setAiCommandOpen(false)} />
+      <FeedbackModal isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 }

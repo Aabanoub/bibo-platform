@@ -112,46 +112,88 @@ export function getProviderKeys() {
   };
 }
 
+export interface RuntimeAiOverrides {
+  providerOrder?: ProviderId[] | null;
+  geminiModel?: string | null;
+  groqModel?: string | null;
+  openrouterModel?: string | null;
+}
+
+let runtimeAiOverrides: RuntimeAiOverrides | null = null;
+
 /**
- * Returns the prioritized fallback chain of AI providers tailored to a routing strategy.
+ * Sets or clears runtime AI provider-priority and pinned-model overrides
+ * controlled dynamically from Owner Controls (`/owner`).
+ */
+export function setRuntimeAiOverrides(overrides: RuntimeAiOverrides | null): void {
+  runtimeAiOverrides = overrides;
+}
+
+/**
+ * Returns the prioritized fallback chain of AI providers tailored to a routing strategy,
+ * honoring any live owner provider-order override first when present.
  *
  * @param strategy - Routing preference: `'speed'`, `'reasoning'`, or `'long-context'`.
  * @returns Ordered array of `ProviderId`s to try from first to last.
  */
 export function getProviderOrder(strategy: RouteStrategy = 'speed'): ProviderId[] {
-  if (strategy === 'long-context') {
-    return ['gemini', 'groq', 'openrouter', 'cerebras'];
+  const defaultOrder: ProviderId[] =
+    strategy === 'long-context'
+      ? ['gemini', 'groq', 'openrouter', 'cerebras']
+      : strategy === 'reasoning'
+      ? ['groq', 'gemini', 'cerebras', 'openrouter']
+      : ['groq', 'cerebras', 'gemini', 'openrouter'];
+
+  if (runtimeAiOverrides?.providerOrder && runtimeAiOverrides.providerOrder.length > 0 && strategy !== 'long-context') {
+    const combined = [...runtimeAiOverrides.providerOrder];
+    for (const p of defaultOrder) {
+      if (!combined.includes(p)) combined.push(p);
+    }
+    return combined;
   }
-  if (strategy === 'reasoning') {
-    return ['groq', 'gemini', 'cerebras', 'openrouter'];
-  }
-  return ['groq', 'cerebras', 'gemini', 'openrouter'];
+  return defaultOrder;
 }
 
 /**
  * Lists the ordered fallback models to try for a given AI provider,
- * deduplicating any optional `GEMINI_MODEL` environment override.
+ * deduplicating any optional live owner model override or environment override.
  *
  * @param provider - Target AI provider identifier.
  * @returns Array of model identifiers in descending preference order.
  */
 export function getCandidateModels(provider: ProviderId): string[] {
   if (provider === 'groq') {
-    return ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'];
+    return Array.from(
+      new Set(
+        [
+          runtimeAiOverrides?.groqModel,
+          'openai/gpt-oss-120b',
+          'qwen/qwen3.8-27b',
+          'llama-3.3-70b-versatile',
+          'openai/gpt-oss-20b',
+        ].filter(Boolean) as string[]
+      )
+    );
   }
   if (provider === 'cerebras') {
     return ['qwen-3-32b', 'llama-3.3-70b'];
   }
   if (provider === 'openrouter') {
-    return [
-      'nvidia/nemotron-3-ultra-550b-a55b:free',
-      'nvidia/nemotron-3.5-lightning:free',
-      'openrouter/free',
-    ];
+    return Array.from(
+      new Set(
+        [
+          runtimeAiOverrides?.openrouterModel,
+          'nvidia/nemotron-3-ultra-550b-a55b:free',
+          'nvidia/nemotron-3.5-lightning:free',
+          'openrouter/free',
+        ].filter(Boolean) as string[]
+      )
+    );
   }
   return Array.from(
     new Set(
       [
+        runtimeAiOverrides?.geminiModel,
         process.env.GEMINI_MODEL,
         'gemini-3.8-flash',
         'gemini-flash-lite-latest',

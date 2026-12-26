@@ -26,8 +26,8 @@ export default async function OwnerPage() {
   try {
     initialMetrics = await loadOwnerMetrics();
   } catch (err) {
-    initialError =
-      err instanceof Error ? err.message : 'Unable to load owner platform metrics.';
+    console.error('[OwnerPage] loadOwnerMetrics failed:', err);
+    initialError = 'Unable to load owner platform metrics right now.';
   }
 
   return (

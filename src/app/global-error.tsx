@@ -19,11 +19,16 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
   return (
     <html lang="en" className="dark">
       <body className="flex min-h-screen items-center justify-center bg-[#0f172a] p-6 font-sans text-slate-200">
-        <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 text-center shadow-2xl">
+        <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-6 text-center shadow-lg">
           <h2 className="text-xl font-bold text-white">Application Recovery</h2>
           <p className="mt-2 text-sm text-slate-400">
-            {error.message || 'A critical error occurred while rendering Evolve.'}
+            A critical error occurred while rendering Evolve. Your data remains safely stored.
           </p>
+          {error.digest && (
+            <p className="mt-1 text-xs font-mono text-slate-500">
+              Reference: {error.digest}
+            </p>
+          )}
           <button
             type="button"
             onClick={reset}

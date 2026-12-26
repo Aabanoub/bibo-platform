@@ -21,14 +21,19 @@ export default function RouteError({ error, reset }: RouteErrorProps) {
 
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-slate-900/90 p-6 text-center shadow-2xl">
+      <div className="w-full max-w-md rounded-xl border border-rose-500/30 bg-[var(--bg-surface)] p-6 text-center shadow-lg">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-500/15 text-rose-400">
           <AlertTriangle size={24} />
         </div>
         <h2 className="text-lg font-bold text-white">Something went wrong on this page</h2>
         <p className="mt-2 text-xs leading-relaxed text-slate-400">
-          {error.message || 'An unexpected rendering error occurred. Your saved data is safe.'}
+          An unexpected rendering error occurred. Your saved data is safe.
         </p>
+        {error.digest && (
+          <p className="mt-1 text-[10px] font-mono text-slate-500">
+            Reference: {error.digest}
+          </p>
+        )}
         <div className="mt-6 flex items-center justify-center gap-3">
           <button type="button" onClick={reset} className="btn-primary text-xs">
             <RotateCcw size={14} />

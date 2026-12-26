@@ -277,10 +277,10 @@ function TypingIndicator() {
         <Bot size={16} className="text-zinc-300" />
       </div>
       <div className="rounded-2xl rounded-bl-md bg-zinc-800 px-4 py-3">
-        <div className="flex items-center gap-1">
-          <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-400 [animation-delay:0ms]" />
-          <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-400 [animation-delay:150ms]" />
-          <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-400 [animation-delay:300ms]" />
+        <div className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-400" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-400 [animation-delay:150ms]" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-400 [animation-delay:300ms]" />
         </div>
       </div>
     </div>
@@ -308,6 +308,7 @@ export default function ChatPage() {
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -647,7 +648,7 @@ export default function ChatPage() {
         const errorMsg: ChatMessage = {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content: `⚠️ Error: ${errorContent}`,
+          content: `Error: ${errorContent}`,
           session_id: targetSessionId,
           created_at: new Date().toISOString(),
           persona,
@@ -667,9 +668,10 @@ export default function ChatPage() {
   const handleClearCurrentChat = useCallback(async () => {
     if (!activeSessionId) {
       setMessages([]);
+      setConfirmClearChat(false);
       return;
     }
-    if (!confirm('Delete this saved chat? Other chats in your history will stay untouched.')) return;
+    setConfirmClearChat(false);
     await handleDeleteSession(activeSessionId);
   }, [activeSessionId, handleDeleteSession]);
 
@@ -858,7 +860,7 @@ export default function ChatPage() {
             className="fixed inset-0 z-[55] bg-black/70 backdrop-blur-sm md:hidden"
             onClick={() => setMobileHistoryOpen(false)}
           />
-          <aside className="fixed inset-y-0 left-0 z-[60] w-72 max-w-[82vw] h-[100dvh] border-r border-zinc-800 shadow-2xl md:hidden">
+          <aside className="fixed inset-y-0 left-0 z-[60] w-72 max-w-[82vw] h-[100dvh] border-r border-zinc-800 shadow-lg md:hidden">
             {historyListContent}
           </aside>
         </>
@@ -913,14 +915,34 @@ export default function ChatPage() {
                 <span>New</span>
               </button>
               {activeSessionId && (
-                <button
-                  onClick={handleClearCurrentChat}
-                  title="Delete chat"
-                  aria-label="Delete chat"
-                  className="flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
-                >
-                  <Trash2 size={14} />
-                </button>
+                confirmClearChat ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleClearCurrentChat}
+                      className="rounded-lg bg-red-600 px-2 py-1.5 text-[11px] font-bold text-white hover:bg-red-500"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearChat(false)}
+                      className="rounded-lg bg-zinc-800 px-2 py-1.5 text-[11px] text-zinc-300"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearChat(true)}
+                    title="Delete chat"
+                    aria-label="Delete chat"
+                    className="flex items-center justify-center h-9 w-9 rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -954,13 +976,34 @@ export default function ChatPage() {
             </button>
 
             {activeSessionId && (
-              <button
-                onClick={handleClearCurrentChat}
-                title="Delete this chat"
-                className="hidden sm:flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400 hover:border-zinc-700 shrink-0"
-              >
-                <Trash2 size={14} />
-              </button>
+              confirmClearChat ? (
+                <div className="hidden sm:flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleClearCurrentChat}
+                    className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-red-500"
+                  >
+                    Confirm Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearChat(false)}
+                    className="rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-700"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearChat(true)}
+                  title="Delete this chat"
+                  aria-label="Delete this chat"
+                  className="hidden sm:flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400 hover:border-zinc-700 shrink-0"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )
             )}
           </div>
         </header>

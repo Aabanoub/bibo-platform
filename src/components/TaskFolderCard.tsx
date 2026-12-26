@@ -112,39 +112,18 @@ export default function TaskFolderCard({
   return (
     <div
       onClick={() => onSelect(folder.id)}
-      className={`group relative rounded-2xl border p-4 sm:p-5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden ${
+      className={`group relative rounded-xl border p-4 sm:p-5 transition-colors cursor-pointer flex flex-col justify-between overflow-hidden ${
         isSelected
-          ? `${colorCfg.border} bg-slate-900/95 ring-2 ${colorCfg.ring} shadow-xl`
-          : 'border-slate-800/80 bg-slate-900/70 backdrop-blur-sm hover:border-slate-700 hover:bg-slate-900/95 hover:shadow-lg hover:-translate-y-0.5'
+          ? `${colorCfg.border} bg-[var(--bg-elevated)] ring-1 ${colorCfg.ring}`
+          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60'
       }`}
     >
-      {/* Top Colored Accent Hairline */}
-      <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${colorCfg.gradient} opacity-80`} />
-      {/* Ambient Glow Aura */}
-      {isSelected && (
-        <div
-          className="absolute -right-8 -top-8 w-28 h-28 rounded-full blur-2xl opacity-20 pointer-events-none"
-          style={{
-            backgroundColor:
-              folder.color === 'purple'
-                ? '#9333ea'
-                : folder.color === 'emerald'
-                ? '#10b981'
-                : folder.color === 'amber'
-                ? '#f59e0b'
-                : folder.color === 'rose'
-                ? '#f43f5e'
-                : '#0A84FF',
-          }}
-        />
-      )}
-
       <div>
         {/* Top Header: Icon, Name & Action Menu */}
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className={`p-2 rounded-xl border shrink-0 transition-transform group-hover:scale-105 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
+              className={`p-2 rounded-lg border shrink-0 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
             >
               <IconComponent className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
@@ -237,9 +216,9 @@ export default function TaskFolderCard({
             </span>
           </div>
 
-          <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+          <div className="h-1.5 w-full bg-[var(--bg-elevated)] rounded-full overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-500 bg-gradient-to-r ${colorCfg.gradient}`}
+              className="h-full rounded-full transition-all duration-500 bg-[var(--accent)]"
               style={{ width: `${percent}%` }}
             />
           </div>

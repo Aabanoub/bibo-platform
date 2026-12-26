@@ -15,6 +15,11 @@ import {
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { getActiveAiTrainingPrompt } from '@/lib/ai-training';
+import {
+  enforcePlatformAccessAndQuota,
+  getPlatformSettings,
+  recordAppError,
+} from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -271,6 +276,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
       }
 
+      if (authenticatedUser) {
+        const guardBlock = await enforcePlatformAccessAndQuota({
+          user: authenticatedUser,
+          featureKey: 'ai_chat',
+          quotaBucket: 'chat',
+          routeLabel: '/api/ai',
+        });
+        if (guardBlock) return guardBlock;
+      } else {
+        await getPlatformSettings();
+      }
+
       if (user) {
         const latestQuery = messages[messages.length - 1]?.content || '';
         const platformData = await fetchUserPlatformData(supabaseClient, user.id, latestQuery);
@@ -464,10 +481,11 @@ export async function POST(req: NextRequest) {
                 strategy,
               },
             });
-          } catch (err: any) {
+          } catch (err: unknown) {
+            console.error('[/api/ai stream] Error:', err);
             sendEvent({
               type: 'error',
-              error: err?.message || 'Streaming AI failure.',
+              error: 'AI streaming failed. Please try again in a moment.',
             });
           } finally {
             controller.close();
@@ -535,7 +553,14 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: unknown) {
     console.error('[/api/ai] Fatal Error:', err);
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    recordAppError({
+      source: '/api/ai',
+      message: err instanceof Error ? err.message : 'Unexpected AI chat error',
+      severity: 'error',
+    }).catch(() => {});
+    return NextResponse.json(
+      { error: 'AI service encountered an unexpected error. Please try again.' },
+      { status: 500 }
+    );
   }
 }

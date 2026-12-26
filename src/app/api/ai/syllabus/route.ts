@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase-server';
 import { generateStructuredJson } from '@/lib/ai-providers';
 import { calculateSmartDistribution } from '@/lib/smart-distribution';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 45;
@@ -41,6 +42,14 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'syllabus_import',
+      quotaBucket: 'ai_tools',
+      routeLabel: '/api/ai/syllabus',
+    });
+    if (guardBlock) return guardBlock;
 
     const body = await req.json().catch(() => ({}));
     const rawText = typeof body?.rawText === 'string' ? body.rawText.trim() : '';
@@ -106,7 +115,7 @@ Keep lessons in strict natural ascending numerical order (Lesson 1, Lesson 2...)
       distribution,
     });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Failed to parse syllabus.';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error('[/api/ai/syllabus] Error:', err);
+    return NextResponse.json({ error: 'Failed to parse syllabus.' }, { status: 500 });
   }
 }

@@ -22,6 +22,7 @@ export default function VoiceRecorderButton({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recorderError, setRecorderError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -42,6 +43,7 @@ export default function VoiceRecorderButton({
    */
   const startRecording = async () => {
     if (disabled || isRecording || isTranscribing) return;
+    setRecorderError(null);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -103,7 +105,7 @@ export default function VoiceRecorderButton({
           }
         } catch (err: any) {
           console.error('Voice transcription error:', err);
-          alert(err.message || 'Could not transcribe voice audio.');
+          setRecorderError(err?.message || 'Could not transcribe voice audio.');
         } finally {
           setIsTranscribing(false);
           setIsRecording(false);
@@ -119,7 +121,7 @@ export default function VoiceRecorderButton({
       }, 1000);
     } catch (err: any) {
       console.error('Microphone access denied or error:', err);
-      alert('Could not access microphone. Please grant microphone permission in your browser.');
+      setRecorderError('Microphone permission denied or unavailable.');
       setIsRecording(false);
     }
   };
@@ -176,14 +178,25 @@ export default function VoiceRecorderButton({
   }
 
   return (
-    <button
-      type="button"
-      onClick={startRecording}
-      disabled={disabled}
-      title="Voice memo (Groq Whisper)"
-      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 ${className}`}
-    >
-      <Mic size={18} />
-    </button>
+    <div className="relative inline-flex items-center gap-2">
+      <button
+        type="button"
+        onClick={startRecording}
+        disabled={disabled}
+        title="Voice memo (Groq Whisper)"
+        aria-label="Record voice memo"
+        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 ${className}`}
+      >
+        <Mic size={18} />
+      </button>
+      {recorderError && (
+        <span
+          role="alert"
+          className="text-[11px] font-medium text-rose-400 max-w-[180px] leading-tight"
+        >
+          {recorderError}
+        </span>
+      )}
+    </div>
   );
 }

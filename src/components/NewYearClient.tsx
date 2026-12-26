@@ -407,10 +407,7 @@ export default function NewYearClient({
   return (
     <div className="space-y-6 pb-8">
       {/* Hero Banner with Live 2027 Countdown */}
-      <section className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-br from-[#13172b] via-[#171229] to-[#0f172a] p-6 shadow-xl shadow-amber-950/20">
-        <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-amber-500/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-indigo-500/15 blur-3xl" />
-
+      <section className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
         <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300">
@@ -677,7 +674,7 @@ export default function NewYearClient({
               type="button"
               onClick={handleCoThinkGenerate}
               disabled={generatingBlueprint}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-110 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 py-2.5 text-sm font-medium text-white transition-colors disabled:opacity-50"
             >
               {generatingBlueprint ? (
                 <>
@@ -775,7 +772,7 @@ export default function NewYearClient({
               type="button"
               onClick={handleImportPdf}
               disabled={importingPdf || !selectedFile}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 py-2.5 text-sm font-medium text-white transition-colors disabled:opacity-50"
             >
               {importingPdf ? (
                 <>
@@ -916,9 +913,9 @@ export default function NewYearClient({
                   <span
                     key={idx}
                     dir="auto"
-                    className="rounded-lg border border-amber-400/20 bg-slate-950/60 px-2.5 py-1 text-xs text-amber-200"
+                    className="rounded-lg border border-amber-400/20 bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-amber-200"
                   >
-                    ✨ {shift}
+                    {shift}
                   </span>
                 ))}
               </div>
@@ -1143,11 +1140,7 @@ export default function NewYearClient({
                 type="button"
                 onClick={handleCommitPlan}
                 disabled={committing || (selectionCounts.tasks === 0 && selectionCounts.habits === 0)}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-50 ${
-                  newYearStarted
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-emerald-500/20'
-                    : 'bg-gradient-to-r from-amber-400 to-orange-500 shadow-amber-500/20'
-                }`}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-5 py-2.5 text-sm font-medium text-white transition-colors disabled:opacity-50"
               >
                 {committing ? (
                   <>

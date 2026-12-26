@@ -192,7 +192,8 @@ export async function PUT(request: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[api/ai/training PUT] DB error:', error);
+      return NextResponse.json({ error: 'Failed to save AI training rules.' }, { status: 500 });
     }
 
     invalidateAiTrainingCache();
@@ -263,7 +264,10 @@ export async function POST(request: NextRequest) {
         .eq('id', body.id.trim())
         .select('*')
         .single();
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) {
+        console.error('[api/ai/training POST update] DB error:', error);
+        return NextResponse.json({ error: 'Failed to update training example.' }, { status: 500 });
+      }
       saved = data;
     } else {
       const { data, error } = await admin
@@ -278,7 +282,10 @@ export async function POST(request: NextRequest) {
         })
         .select('*')
         .single();
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) {
+        console.error('[api/ai/training POST insert] DB error:', error);
+        return NextResponse.json({ error: 'Failed to save training example.' }, { status: 500 });
+      }
       saved = data;
     }
 
@@ -317,7 +324,8 @@ export async function DELETE(request: NextRequest) {
     const admin = getSupabaseAdmin({ requireServiceRole: true });
     const { error } = await admin.from('ai_training_examples').delete().eq('id', id);
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[api/ai/training DELETE] DB error:', error);
+      return NextResponse.json({ error: 'Failed to delete training example.' }, { status: 500 });
     }
 
     invalidateAiTrainingCache();

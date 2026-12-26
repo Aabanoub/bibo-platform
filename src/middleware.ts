@@ -6,6 +6,51 @@ import {
   generateCspNonce,
   shouldSkipMiddlewareAuth,
 } from "@/lib/security-headers.mjs";
+import { isOwnerUser } from "@/lib/admin-auth";
+
+let cachedMaintenance: { enabled: boolean; expiresAt: number } | null = null;
+
+/**
+ * Checks global `platform_settings.maintenance_mode` with a 3-second Edge cache
+ * so live owner toggles take effect immediately across all non-owner sessions.
+ */
+async function isGlobalMaintenanceActive(): Promise<boolean> {
+  const now = Date.now();
+  if (cachedMaintenance && now < cachedMaintenance.expiresAt) {
+    return cachedMaintenance.enabled;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (
+    !supabaseUrl ||
+    supabaseUrl.includes("placeholder") ||
+    !serviceKey ||
+    !serviceKey.startsWith("eyJ")
+  ) {
+    return false;
+  }
+
+  try {
+    const res = await fetch(
+      `${supabaseUrl}/rest/v1/platform_settings?id=eq.global&select=maintenance_mode&limit=1`,
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return false;
+    const rows = (await res.json()) as Array<{ maintenance_mode?: boolean }>;
+    const enabled = Boolean(rows?.[0]?.maintenance_mode);
+    cachedMaintenance = { enabled, expiresAt: now + 3000 };
+    return enabled;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Next.js middleware that:
@@ -86,12 +131,24 @@ export async function middleware(request: NextRequest) {
     (lockedEmails.includes(userEmail) ||
       (user?.app_metadata as any)?.is_locked === true);
 
-  // If this user is locked for updates
-  if (isUserLocked) {
+  const owner = isOwnerUser(user);
+  const globalMaintenance = owner ? false : await isGlobalMaintenanceActive();
+  const isMaintenanceBlocked = (isUserLocked && !owner) || globalMaintenance;
+
+  // Keep config, auth callbacks, and login reachable during maintenance
+  const isMaintenanceExemptApi =
+    pathname.startsWith('/api/platform/config') ||
+    pathname.startsWith('/api/auth/');
+
+  if (isMaintenanceBlocked && !isMaintenanceExemptApi) {
     if (pathname.startsWith('/api/')) {
       return applySecurityHeaders(
         NextResponse.json(
-          { error: 'Sorry, we are working on it. Your account is currently undergoing updates.' },
+          {
+            error: isUserLocked
+              ? 'Your account is temporarily locked by the administrator.'
+              : 'Evolve is undergoing scheduled maintenance. Please check back shortly.',
+          },
           { status: 503 }
         ),
         cspHeader
@@ -100,6 +157,8 @@ export async function middleware(request: NextRequest) {
 
     const isAllowedForLocked =
       pathname === '/maintenance' ||
+      pathname === '/login' ||
+      pathname === '/privacy' ||
       pathname === '/auth/callback' ||
       pathname === '/auth/confirm' ||
       pathname.startsWith('/_next/') ||
@@ -115,8 +174,8 @@ export async function middleware(request: NextRequest) {
     return applySecurityHeaders(supabaseResponse, cspHeader);
   }
 
-  // If a non-locked user manually visits /maintenance, send them to home
-  if (!isUserLocked && pathname === '/maintenance') {
+  // If neither user-locked nor global maintenance applies and user visits /maintenance, return home
+  if (!isMaintenanceBlocked && pathname === '/maintenance') {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = '/';
     return applySecurityHeaders(NextResponse.redirect(homeUrl), cspHeader);

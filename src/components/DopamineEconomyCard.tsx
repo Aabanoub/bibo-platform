@@ -136,7 +136,7 @@ export default function DopamineEconomyCard({
       : Math.max(0, Math.round(summary.remainingFunAmount));
 
   return (
-    <div className="mb-4 rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/35 via-slate-900/90 to-purple-950/25 p-3.5 sm:p-4 shadow-md transition-all">
+    <div className="mb-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         {/* Left: Status & Earned Fun Budget */}
         <div className="space-y-1.5 min-w-0 flex-1">
@@ -169,9 +169,9 @@ export default function DopamineEconomyCard({
 
           {/* Next Tier Progress Bar */}
           <div className="flex items-center gap-2 max-w-md">
-            <div className="h-1.5 flex-1 rounded-full bg-slate-800/90 overflow-hidden">
+            <div className="h-1.5 flex-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-400 to-emerald-400 transition-all duration-500"
+                className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
                 style={{ width: `${summary.tier.progressPct}%` }}
               />
             </div>
@@ -187,7 +187,7 @@ export default function DopamineEconomyCard({
             <button
               type="button"
               onClick={() => onRedeemTreat(suggestedTreat)}
-              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
+              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
               title="Log an Entertainment expense funded by your earned discipline XP"
             >
               <Gift className="w-3.5 h-3.5" />

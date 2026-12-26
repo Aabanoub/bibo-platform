@@ -115,12 +115,12 @@ export default function CurriculumBuilderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
-        <div className="flex items-start justify-between border-b border-slate-800 pb-4">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-lg space-y-5 my-auto">
+        <div className="flex items-start justify-between border-b border-[var(--border-subtle)] pb-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-cyan-500/20 border border-cyan-500/30 text-cyan-300">
-              <GraduationCap className="w-5 h-5" />
+            <div className="p-2.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-[var(--accent-text)]">
+              <GraduationCap className="w-5 h-5" strokeWidth={1.75} />
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-white">
@@ -220,9 +220,9 @@ export default function CurriculumBuilderModal({
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'love' as const, label: '💚 Love / Enjoy It' },
-                  { id: 'neutral' as const, label: '⚖️ Neutral' },
-                  { id: 'heavy' as const, label: '🏋️ Heavy / Must Do' },
+                  { id: 'love' as const, label: 'Enjoyable' },
+                  { id: 'neutral' as const, label: 'Neutral' },
+                  { id: 'heavy' as const, label: 'Demanding' },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -251,7 +251,7 @@ export default function CurriculumBuilderModal({
               <button
                 type="submit"
                 disabled={generating || !topic.trim()}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 py-2 text-xs font-medium text-white transition-colors disabled:opacity-50"
               >
                 {generating ? (
                   <>
@@ -316,7 +316,7 @@ export default function CurriculumBuilderModal({
                   </div>
                   {lesson.first_2_min_step && (
                     <p dir="auto" className="mt-1 pl-6 text-[11px] text-emerald-300/90">
-                      🚀 First 2 min: {lesson.first_2_min_step}
+                      First 2 min: {lesson.first_2_min_step}
                     </p>
                   )}
                 </div>

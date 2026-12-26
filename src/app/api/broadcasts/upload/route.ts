@@ -47,8 +47,9 @@ export async function POST(request: NextRequest) {
       .createSignedUploadUrl(objectPath);
 
     if (error || !data?.signedUrl) {
+      console.error('[api/broadcasts/upload POST] Signed URL error:', error);
       return NextResponse.json(
-        { error: error?.message || 'Could not initialize media upload.' },
+        { error: 'Could not initialize media upload.' },
         { status: 500 }
       );
     }

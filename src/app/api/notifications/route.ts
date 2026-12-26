@@ -30,37 +30,39 @@ function isCategoryEnabled(prefs: Record<string, any> | null | undefined, catego
  * has a linked Telegram chat ID.
  */
 export async function GET() {
-  const botConfigured = Boolean((process.env.TELEGRAM_BOT_TOKEN || '').trim());
-  let linked = false;
-
   try {
     const sessionClient = await createServerClient();
     const {
       data: { user },
     } = await sessionClient.auth.getUser();
 
-    if (user) {
-      const supabase = getSupabaseAdmin({ requireServiceRole: true });
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('telegram_chat_id')
-        .eq('id', user.id)
-        .maybeSingle();
-      linked = Boolean(
-        profile?.telegram_chat_id ||
-          (isOwnerUser(user) && process.env.TELEGRAM_DEFAULT_CHAT_ID)
-      );
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
-  } catch {
-    // Non-fatal
-  }
 
-  return NextResponse.json({
-    status: botConfigured ? 'healthy' : 'unconfigured',
-    channel: 'telegram',
-    linked,
-    timestamp: new Date().toISOString(),
-  });
+    const botConfigured = Boolean((process.env.TELEGRAM_BOT_TOKEN || '').trim());
+    const supabase = getSupabaseAdmin({ requireServiceRole: true });
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('telegram_chat_id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const linked = Boolean(
+      profile?.telegram_chat_id ||
+        (isOwnerUser(user) && process.env.TELEGRAM_DEFAULT_CHAT_ID)
+    );
+
+    return NextResponse.json({
+      status: botConfigured ? 'healthy' : 'unconfigured',
+      channel: 'telegram',
+      linked,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('[api/notifications GET] Error:', err);
+    return NextResponse.json({ error: 'Failed to check notification status.' }, { status: 500 });
+  }
 }
 
 /**
@@ -158,8 +160,7 @@ async function dispatchTelegramAlert(req: NextRequest) {
     });
   } catch (err: unknown) {
     console.error('[api/notifications] Error:', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to dispatch notification.' }, { status: 500 });
   }
 }
 

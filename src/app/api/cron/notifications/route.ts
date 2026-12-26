@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase-server';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { dispatchDueScheduledNotifications } from '@/lib/notification-dispatcher';
+import { recordCronStatus } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -49,6 +50,15 @@ async function processDueNotifications(req: NextRequest) {
   }
 
   const summary = await dispatchDueScheduledNotifications(supabase, scopedUserId);
+  if (!scopedUserId) {
+    await recordCronStatus(
+      'notifications',
+      true,
+      summary.total === 0
+        ? 'No pending notifications due'
+        : `Sent ${summary.sentCount}/${summary.total} notification(s)`
+    );
+  }
   if (summary.total === 0) {
     return NextResponse.json({
       message: 'No pending scheduled notifications due at this time.',

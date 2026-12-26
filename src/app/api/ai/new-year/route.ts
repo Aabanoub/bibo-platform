@@ -10,6 +10,7 @@ import {
   type NewYearPlanBlueprint,
 } from '@/lib/new-year';
 import { releaseDueNewYearPlans } from '@/lib/new-year-release';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -57,8 +58,9 @@ export async function GET() {
       justReleasedCount: releaseSummary.launched,
     });
   } catch (err: unknown) {
+    console.error('[/api/ai/new-year GET] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Could not fetch 2027 vault.' },
+      { error: 'Could not fetch 2027 vault.' },
       { status: 500 }
     );
   }
@@ -92,8 +94,9 @@ export async function DELETE(req: NextRequest) {
     if (error) throw error;
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
+    console.error('[/api/ai/new-year DELETE] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Could not delete queued plan.' },
+      { error: 'Could not delete queued plan.' },
       { status: 500 }
     );
   }
@@ -120,11 +123,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
 
-    const contentType = req.headers.get('content-type') || '';
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'new_year_vault',
+      quotaBucket: 'ai_tools',
+      routeLabel: '/api/ai/new-year',
+    });
+    if (guardBlock) return guardBlock;
 
-    // -----------------------------------------------------------------------
-    // Multipart Upload: External Year Plan PDF / Text / Markdown
-    // -----------------------------------------------------------------------
+    const contentType = req.headers.get('content-type') || '';
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       const file = formData.get('file') as File | Blob | null;
@@ -325,7 +332,9 @@ My 2026 Context:
     return NextResponse.json({ error: 'Unsupported New Year AI mode.' }, { status: 400 });
   } catch (err: unknown) {
     console.error('[/api/ai/new-year] Error:', err);
-    const message = err instanceof Error ? err.message : 'Failed to process New Year request.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to process New Year request.' },
+      { status: 500 }
+    );
   }
 }

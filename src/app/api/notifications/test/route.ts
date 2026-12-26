@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
       latencyMs: Date.now() - startTime,
     });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Test failed';
-    return NextResponse.json({ success: false, error: msg }, { status: 500 });
+    console.error('[api/notifications/test] Error:', err);
+    return NextResponse.json({ success: false, error: 'Test notification failed.' }, { status: 500 });
   }
 }

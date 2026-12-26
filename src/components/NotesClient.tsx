@@ -262,7 +262,7 @@ export default function NotesClient({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ backfill: true }),
-          }).catch(() => {});
+          }).catch((err) => console.warn('[NotesClient] Embedding backfill skipped:', err));
         }
       }
     } catch (e: any) {
@@ -271,7 +271,9 @@ export default function NotesClient({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [supabase]);
+
+  const createNoteRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     fetchNotes().then(() => {
@@ -279,7 +281,7 @@ export default function NotesClient({
         const params = new URLSearchParams(window.location.search);
         if (params.get('new') === 'true') {
           window.history.replaceState({}, '', '/notes');
-          createNote();
+          createNoteRef.current?.();
         }
       }
     });
@@ -392,7 +394,7 @@ export default function NotesClient({
       }
     };
     save();
-  }, [debouncedTitle, debouncedContent, selectedId]);
+  }, [debouncedTitle, debouncedContent, selectedId, supabase, triggerNoteEmbed]);
 
   // -------------------------------------------------------------------------
   // Note CRUD & Tag Actions
@@ -466,6 +468,7 @@ export default function NotesClient({
       setIsCreatingNote(false);
     }
   };
+  createNoteRef.current = createNote;
 
   /**
    * Optimistically removes a note from local state (clearing the editor if it

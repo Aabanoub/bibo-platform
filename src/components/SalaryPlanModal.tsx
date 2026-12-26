@@ -19,6 +19,7 @@ import {
   Info,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
+import UiIcon from '@/components/UiIcon';
 import {
   SalaryPlan,
   SalaryCategoryAllocation,
@@ -54,7 +55,21 @@ const WEEKDAYS = [
   { value: 6, label: 'Saturday' },
 ];
 
-const PRESET_EMOJIS = ['🤝', '🍔', '🎬', '📄', '🎒', '🏠', '🚗', '🛍️', '🏥', '📈', '📦', '💡', '✈️'];
+const PRESET_ICON_OPTIONS = [
+  { id: 'wallet', label: 'Wallet' },
+  { id: 'utensils', label: 'Food' },
+  { id: 'film', label: 'Entertainment' },
+  { id: 'file', label: 'Bills' },
+  { id: 'briefcase', label: 'Work' },
+  { id: 'home', label: 'Home' },
+  { id: 'car', label: 'Transport' },
+  { id: 'shopping', label: 'Shopping' },
+  { id: 'heart', label: 'Health' },
+  { id: 'trending', label: 'Savings' },
+  { id: 'target', label: 'Other' },
+  { id: 'lightbulb', label: 'Ideas' },
+  { id: 'plane', label: 'Travel' },
+];
 
 /**
  * Modal for configuring zero-based salary distribution plans and viewing past
@@ -153,7 +168,7 @@ export default function SalaryPlanModal({
             setSalaryAmount(Number(data.salary_amount));
             setCurrency(data.currency || 'EGP');
             setFrequency(data.frequency || 'monthly');
-            setUserTimezone(data.timezone || userTimezone);
+            setUserTimezone((prev) => data.timezone || prev);
 
             const cfg = data.schedule_config || {};
             setDayOfMonth(cfg.day_of_month || 25);
@@ -278,14 +293,14 @@ export default function SalaryPlanModal({
    */
   const handleAddCategory = () => {
     const newId = `cat_${Date.now()}`;
-    const unusedEmoji =
-      PRESET_EMOJIS.find((e) => !allocations.some((a) => a.emoji === e)) || '📦';
+    const unusedIcon =
+      PRESET_ICON_OPTIONS.find((opt) => !allocations.some((a) => a.emoji === opt.id))?.id || 'target';
     setAllocations((prev) => [
       ...prev,
       {
         id: newId,
         name: 'New Category',
-        emoji: unusedEmoji,
+        emoji: unusedIcon,
         percentage: 0,
       },
     ]);
@@ -410,7 +425,7 @@ export default function SalaryPlanModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl max-h-[90dvh] flex flex-col bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden my-auto">
+      <div className="relative w-full max-w-2xl max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-lg overflow-hidden my-auto">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/90">
           <div className="flex items-center gap-2.5">
@@ -624,8 +639,8 @@ export default function SalaryPlanModal({
                   )}
 
                   {frequency === 'custom' && (
-                    <p className="text-[11px] text-slate-400 pt-1">
-                      💡 <strong>Custom Schedule:</strong> Checklists will be created manually on demand or prompted whenever an income transaction is categorized as Salary.
+                    <p className="text-[11px] text-zinc-400 pt-1">
+                      <strong>Custom Schedule:</strong> Checklists are created on demand or prompted when an income transaction is categorized as Salary.
                     </p>
                   )}
                 </div>
@@ -718,17 +733,24 @@ export default function SalaryPlanModal({
                         className="p-2.5 rounded-2xl bg-slate-950/40 border border-slate-800/80 hover:border-slate-700/80 transition-colors"
                       >
                         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                          {/* Emoji Picker / Select */}
-                          <div className="relative">
+                          {/* Icon Picker */}
+                          <div className="relative flex items-center gap-1.5">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--accent-text)]">
+                              <UiIcon value={cat.emoji} fallback="wallet" size={16} />
+                            </span>
                             <select
                               value={cat.emoji}
                               onChange={(e) => handleEmojiChange(cat.id, e.target.value)}
-                              className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 text-lg flex items-center justify-center text-center cursor-pointer outline-none appearance-none"
-                              title="Change category emoji"
+                              aria-label="Category icon"
+                              className="h-9 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-2 text-xs text-zinc-300 cursor-pointer outline-none"
+                              title="Change category icon"
                             >
-                              {PRESET_EMOJIS.map((em) => (
-                                <option key={em} value={em}>
-                                  {em}
+                              {!PRESET_ICON_OPTIONS.some((opt) => opt.id === cat.emoji) && (
+                                <option value={cat.emoji}>Saved</option>
+                              )}
+                              {PRESET_ICON_OPTIONS.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.label}
                                 </option>
                               ))}
                             </select>
@@ -922,16 +944,17 @@ export default function SalaryPlanModal({
                               key={item.id}
                               className="text-[11px] flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800/80"
                             >
-                              <span className="flex items-center gap-1.5 text-slate-300 truncate">
-                                <span>{item.emoji}</span>
+                              <span className="flex items-center gap-1.5 text-zinc-300 truncate">
+                                <UiIcon value={item.emoji} fallback="wallet" size={13} className="shrink-0 text-zinc-400" />
                                 <span className="truncate">{item.name}</span>
                               </span>
                               <span
-                                className={`font-semibold ml-1 flex-shrink-0 ${
-                                  item.is_checked ? 'text-emerald-400' : 'text-slate-500'
+                                className={`inline-flex items-center gap-1 font-semibold ml-1 flex-shrink-0 ${
+                                  item.is_checked ? 'text-emerald-400' : 'text-zinc-500'
                                 }`}
                               >
-                                {item.is_checked ? '✓' : ''} {formatCurrency(item.allocated_amount, currency)}
+                                {item.is_checked && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
+                                <span>{formatCurrency(item.allocated_amount, currency)}</span>
                               </span>
                             </div>
                           ))}

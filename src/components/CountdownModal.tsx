@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Loader2,
 } from 'lucide-react';
+import UiIcon, { COUNTDOWN_ICON_OPTIONS } from '@/components/UiIcon';
 import type { CountdownEvent, ReminderIntervalId } from '@/types';
 
 interface CountdownModalProps {
@@ -25,17 +26,15 @@ interface CountdownModalProps {
 }
 
 const CATEGORIES = [
-  { id: 'event', label: 'Event', defaultEmoji: '🎉' },
-  { id: 'goal', label: 'Goal', defaultEmoji: '🎯' },
-  { id: 'deadline', label: 'Deadline', defaultEmoji: '⏰' },
-  { id: 'launch', label: 'Launch', defaultEmoji: '🚀' },
-  { id: 'exam', label: 'Exam', defaultEmoji: '📚' },
-  { id: 'travel', label: 'Travel', defaultEmoji: '✈️' },
-  { id: 'birthday', label: 'Birthday', defaultEmoji: '🎂' },
-  { id: 'other', label: 'Milestone', defaultEmoji: '⭐' },
+  { id: 'event', label: 'Event', defaultEmoji: 'calendar' },
+  { id: 'goal', label: 'Goal', defaultEmoji: 'target' },
+  { id: 'deadline', label: 'Deadline', defaultEmoji: 'clock' },
+  { id: 'launch', label: 'Launch', defaultEmoji: 'rocket' },
+  { id: 'exam', label: 'Exam', defaultEmoji: 'book' },
+  { id: 'travel', label: 'Travel', defaultEmoji: 'plane' },
+  { id: 'birthday', label: 'Birthday', defaultEmoji: 'gift' },
+  { id: 'other', label: 'Milestone', defaultEmoji: 'star' },
 ] as const;
-
-const POPULAR_EMOJIS = ['🎯', '🚀', '📚', '🏆', '✈️', '🎂', '💼', '💍', '🎉', '⭐', '🔥', '💡', '⏰', '🏖️', '💪'];
 
 const COLOR_THEMES = [
   { id: 'blue', label: 'Blue', border: 'border-blue-500', bg: 'bg-blue-500/20', text: 'text-blue-400', ring: 'ring-blue-500' },
@@ -73,7 +72,8 @@ export default function CountdownModal({
   const [description, setDescription] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [category, setCategory] = useState<CountdownEvent['category']>('event');
-  const [emoji, setEmoji] = useState('🎯');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [emoji, setEmoji] = useState('target');
   const [color, setColor] = useState<CountdownEvent['color']>('blue');
   const [isPinned, setIsPinned] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,7 +98,7 @@ export default function CountdownModal({
         setTargetDate('');
       }
       setCategory(initialEvent.category);
-      setEmoji(initialEvent.emoji || '🎯');
+      setEmoji(initialEvent.emoji || 'target');
       setColor(initialEvent.color || 'blue');
       setIsPinned(initialEvent.is_pinned ?? true);
       setSelectedReminders(initialEvent.reminder_intervals || ['at_time', '1h', '1d']);
@@ -114,7 +114,7 @@ export default function CountdownModal({
       setDescription('');
       setTargetDate(localISOTime);
       setCategory('event');
-      setEmoji('🎯');
+      setEmoji('target');
       setColor('blue');
       setIsPinned(true);
       setSelectedReminders(['at_time', '1h', '1d']);
@@ -151,7 +151,7 @@ export default function CountdownModal({
     const offset = d.getTimezoneOffset() * 60000;
     setTargetDate(new Date(d.getTime() - offset).toISOString().slice(0, 16));
     setTitle(title || `New Year ${nextYear}`);
-    setEmoji('🎉');
+    setEmoji('calendar');
   };
 
   /**
@@ -191,19 +191,19 @@ export default function CountdownModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto overscroll-contain animate-fade-in">
-      <div className="relative w-full max-w-xl rounded-2xl border border-slate-700/70 bg-slate-900/95 shadow-2xl shadow-blue-500/10 p-5 sm:p-7 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto">
+      <div className="relative w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg p-5 sm:p-7 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white shadow-md shadow-blue-500/20">
-              <Clock size={18} />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent)] text-white">
+              <Clock size={18} strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">
+              <h2 className="text-lg font-semibold tracking-tight text-zinc-100">
                 {initialEvent ? 'Edit Countdown Event' : 'Create Countdown Event'}
               </h2>
-              <p className="text-xs text-slate-400">
-                Anchored live countdown with configurable push notifications
+              <p className="text-xs text-zinc-400">
+                Anchored live countdown with configurable reminders
               </p>
             </div>
           </div>
@@ -213,23 +213,22 @@ export default function CountdownModal({
             disabled={saving}
             aria-label="Close countdown modal"
             title="Close"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40 disabled:pointer-events-none transition"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-[var(--bg-elevated)] hover:text-zinc-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
           >
-            <X size={18} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-5">
-          {/* Title & Emoji */}
+          {/* Title & Icon */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label className="block text-xs font-medium uppercase tracking-wider text-zinc-300">
               Event Title <span className="text-rose-400">*</span>
             </label>
             <div className="flex gap-2">
-              {/* Emoji quick display */}
               <div className="relative flex-shrink-0">
-                <span className="flex h-11 w-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/80 text-xl shadow-inner">
-                  {emoji}
+                <span className="flex h-11 w-12 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--accent-text)]">
+                  <UiIcon value={emoji} size={20} />
                 </span>
               </div>
               <input
@@ -238,23 +237,24 @@ export default function CountdownModal({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Product Launch, Final Exam, Vacation"
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
-            {/* Quick Emoji selection */}
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {POPULAR_EMOJIS.map((e) => (
+              {COUNTDOWN_ICON_OPTIONS.map((opt) => (
                 <button
-                  key={e}
+                  key={opt.id}
                   type="button"
-                  onClick={() => setEmoji(e)}
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg text-sm transition ${
-                    emoji === e
-                      ? 'bg-blue-600/30 border border-blue-500 scale-110 shadow-sm'
-                      : 'bg-slate-800/50 hover:bg-slate-800 border border-transparent'
+                  title={opt.label}
+                  aria-label={opt.label}
+                  onClick={() => setEmoji(opt.id)}
+                  className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+                    emoji === opt.id
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-zinc-400 hover:border-[var(--border-strong)] hover:text-zinc-100'
                   }`}
                 >
-                  {e}
+                  <UiIcon value={opt.id} size={15} />
                 </button>
               ))}
             </div>
@@ -308,9 +308,9 @@ export default function CountdownModal({
               <button
                 type="button"
                 onClick={handleNewYear}
-                className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-900/50 to-pink-900/50 hover:from-purple-800/50 hover:to-pink-800/50 text-pink-300 border border-purple-500/30 transition"
+                className="px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] text-[var(--accent-text)] border border-[var(--border-subtle)] transition-colors"
               >
-                🎉 New Year
+                New Year
               </button>
             </div>
           </div>
@@ -440,20 +440,40 @@ export default function CountdownModal({
           {/* Modal Actions */}
           <div className="flex items-center justify-between pt-4 border-t border-slate-800">
             {initialEvent && onDelete ? (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => {
-                  if (confirm('Are you sure you want to delete this countdown event?')) {
-                    onDelete(initialEvent.id);
-                    onClose();
-                  }
-                }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 disabled:pointer-events-none transition"
-              >
-                <Trash2 size={15} />
-                <span>Delete</span>
-              </button>
+              confirmDelete ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      onDelete(initialEvent.id);
+                      setConfirmDelete(false);
+                      onClose();
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-40 transition"
+                  >
+                    <Trash2 size={14} />
+                    <span>Confirm Delete</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 transition"
+                  >
+                    Keep
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 disabled:pointer-events-none transition"
+                >
+                  <Trash2 size={15} />
+                  <span>Delete</span>
+                </button>
+              )
             ) : (
               <div />
             )}
@@ -470,7 +490,7 @@ export default function CountdownModal({
               <button
                 type="submit"
                 disabled={!title.trim() || !targetDate || saving}
-                className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-xs font-semibold text-white shadow-lg shadow-blue-500/25 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed transition active:scale-95"
+                className="flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-medium text-white disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed transition-colors"
               >
                 {saving ? (
                   <Loader2 size={14} className="animate-spin" />

@@ -50,7 +50,8 @@ export async function GET() {
       .order('updated_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[api/broadcasts GET] DB error:', error);
+      return NextResponse.json({ error: 'Failed to load broadcasts.' }, { status: 500 });
     }
     const hydrated = ((data || []) as PopupBroadcast[]).map(hydrateBroadcastTargeting);
     return NextResponse.json({ broadcasts: hydrated });
@@ -110,7 +111,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[api/broadcasts POST] DB error:', error);
+      return NextResponse.json({ error: 'Failed to create broadcast.' }, { status: 500 });
     }
 
     return NextResponse.json(
@@ -153,7 +155,8 @@ export async function PUT(request: NextRequest) {
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        console.error('[api/broadcasts PUT toggle] DB error:', error);
+        return NextResponse.json({ error: 'Failed to update broadcast status.' }, { status: 500 });
       }
       return NextResponse.json({
         ok: true,
@@ -195,7 +198,8 @@ export async function PUT(request: NextRequest) {
     }
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[api/broadcasts PUT] DB error:', error);
+      return NextResponse.json({ error: 'Failed to update broadcast.' }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -225,7 +229,8 @@ export async function DELETE(request: NextRequest) {
     const admin = getSupabaseAdmin({ requireServiceRole: true });
     const { error } = await admin.from('popup_broadcasts').delete().eq('id', id);
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[api/broadcasts DELETE] DB error:', error);
+      return NextResponse.json({ error: 'Failed to delete broadcast.' }, { status: 500 });
     }
 
     return NextResponse.json({ ok: true });

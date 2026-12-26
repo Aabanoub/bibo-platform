@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isOwnerUser } from '@/lib/admin-auth';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { sanitizeRedirectPath, sanitizeSvgMarkup } from '@/lib/url-safety';
 import { shouldSkipMiddlewareAuth } from '@/lib/security-headers.mjs';
@@ -51,7 +52,6 @@ describe('url-safety & security-utils', () => {
       expect(shouldSkipMiddlewareAuth('/icon-192.png')).toBe(true);
       expect(shouldSkipMiddlewareAuth('/api/telegram')).toBe(true);
       expect(shouldSkipMiddlewareAuth('/api/cron/notifications')).toBe(true);
-      expect(shouldSkipMiddlewareAuth('/api/speed')).toBe(true);
       expect(shouldSkipMiddlewareAuth('/auth/callback')).toBe(true);
     });
 
@@ -62,6 +62,29 @@ describe('url-safety & security-utils', () => {
       expect(shouldSkipMiddlewareAuth('/notes')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/login')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/api/ai')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/api/telegram/schedule')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/api/telegram/briefing')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/api/speed')).toBe(false);
+    });
+  });
+
+  describe('isOwnerUser', () => {
+    it('blocks unverified instant_password accounts from owner elevation unless Google-verified', () => {
+      expect(
+        isOwnerUser({
+          email: 'abanoubtamer52@gmail.com',
+          email_confirmed_at: '2026-12-26T00:00:00Z',
+          app_metadata: { signup_channel: 'instant_password', email_verified_by_inbox: false },
+        })
+      ).toBe(false);
+
+      expect(
+        isOwnerUser({
+          email: 'abanoubtamer52@gmail.com',
+          email_confirmed_at: '2026-12-26T00:00:00Z',
+          app_metadata: { provider: 'google', email_verified_by_inbox: false },
+        })
+      ).toBe(true);
     });
   });
 });

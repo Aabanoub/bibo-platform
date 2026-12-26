@@ -7,6 +7,7 @@ import { toLocalDateStr, parseLocalDate } from '@/lib/date-utils';
 import type { Habit, HabitLog, HabitFrequency, TaskFolder } from '@/types';
 import { getExamDaysLeft, isEssentialExamHabit, EXAM_SURVIVAL_THRESHOLD_DAYS } from '@/lib/exam-survival';
 import CollapsibleSection from '@/components/ui/CollapsibleSection';
+import UiIcon, { HABIT_ICON_OPTIONS } from '@/components/UiIcon';
 import {
   Plus,
   Trash2,
@@ -14,6 +15,7 @@ import {
   AlertOctagon,
   Loader2,
   X,
+  Check,
   CheckCircle2,
   Circle,
   Flame,
@@ -140,8 +142,6 @@ const COLOR_OPTIONS = [
   '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#64748b',
 ];
 
-const EMOJI_OPTIONS = ['💪', '📚', '🧘', '🏃', '💧', '🎯', '✍️', '🛌', '🥗', '🧠', '🎵', '🌿'];
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -165,7 +165,7 @@ export default function HabitsPage() {
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formFreq, setFormFreq] = useState<HabitFrequency>('daily');
-  const [formEmoji, setFormEmoji] = useState('💪');
+  const [formEmoji, setFormEmoji] = useState('dumbbell');
   const [formColor, setFormColor] = useState('#6366f1');
   const [submitting, setSubmitting] = useState(false);
 
@@ -656,7 +656,7 @@ export default function HabitsPage() {
 
         {/* Exam Survival Notice (Only when an exam is <= 5 days away) */}
         {urgentExamName && urgentExamDays !== null && (
-          <div className="mb-4 p-3 rounded-xl border border-amber-500/35 bg-gradient-to-r from-rose-950/35 via-slate-900 to-amber-950/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="mb-4 p-3 rounded-xl border border-amber-500/30 bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" />
               <span className="text-slate-200">
@@ -783,19 +783,24 @@ export default function HabitsPage() {
               </select>
             </div>
 
-            {/* Emoji picker */}
+            {/* Icon picker */}
             <div className="mt-3">
-              <label className="block text-xs text-slate-400 mb-1.5">Icon</label>
+              <label className="block text-xs text-zinc-400 mb-1.5">Icon</label>
               <div className="flex flex-wrap gap-2">
-                {EMOJI_OPTIONS.map((e) => (
+                {HABIT_ICON_OPTIONS.map((opt) => (
                   <button
-                    key={e}
-                    onClick={() => setFormEmoji(e)}
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center text-lg transition-all ${
-                      formEmoji === e ? 'bg-purple-600 ring-2 ring-purple-400 scale-110' : 'bg-slate-800 hover:bg-slate-700'
+                    key={opt.id}
+                    type="button"
+                    title={opt.label}
+                    aria-label={opt.label}
+                    onClick={() => setFormEmoji(opt.id)}
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
+                      formEmoji === opt.id
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-400 hover:border-[var(--border-strong)] hover:text-zinc-100'
                     }`}
                   >
-                    {e}
+                    <UiIcon value={opt.id} size={17} />
                   </button>
                 ))}
               </div>
@@ -910,7 +915,12 @@ export default function HabitsPage() {
                       {/* Info */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-lg shrink-0">{habit.icon ?? '🎯'}</span>
+                          <UiIcon
+                            value={habit.icon}
+                            fallback="target"
+                            size={17}
+                            className="shrink-0 text-zinc-400"
+                          />
                           <p className={`text-sm sm:text-base font-semibold truncate ${done ? 'line-through text-slate-500' : 'text-white'}`}>
                             {habit.name}
                           </p>
@@ -1003,7 +1013,7 @@ export default function HabitsPage() {
                     className="grid grid-cols-[minmax(140px,1fr)_repeat(7,48px)_76px] gap-1 p-3 border-b border-slate-800/50 items-center hover:bg-slate-800/30 transition-colors"
                   >
                     <div className="sticky left-0 z-10 bg-slate-900/95 backdrop-blur-sm flex items-center gap-2 min-w-0 pr-2 py-1">
-                      <span className="text-sm shrink-0">{habit.icon ?? '🎯'}</span>
+                      <UiIcon value={habit.icon} fallback="target" size={15} className="shrink-0 text-zinc-400" />
                       <span className="text-sm font-medium truncate text-slate-200">{habit.name}</span>
                     </div>
                     {weekDays.map((d) => {
@@ -1016,13 +1026,13 @@ export default function HabitsPage() {
                             disabled={togglingKeys.has(`${habit.id}_${d.date.slice(0, 10)}`)}
                             aria-label={`Toggle ${habit.name} for ${d.label}`}
                             title={`${habit.name} — ${d.label}`}
-                            className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110 active:scale-95 disabled:opacity-50"
+                            className="w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-50"
                             style={{
                               backgroundColor: done ? (habit.color ?? '#6366f1') : 'transparent',
                               border: done ? 'none' : '2px solid rgb(51 65 85)',
                             }}
                           >
-                            {done && <span className="text-white text-xs font-bold">✓</span>}
+                            {done && <Check className="w-3.5 h-3.5 text-white" strokeWidth={2.5} aria-hidden="true" />}
                           </button>
                         </div>
                       );

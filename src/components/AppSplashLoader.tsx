@@ -1,130 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
-import { useTheme, type ThemeId } from '@/context/ThemeContext';
-
-interface ThemeSplashConfig {
-  bg: string;
-  glowPrimary: string;
-  glowSecondary: string;
-  accentGradient: string;
-  logoBorder: string;
-  logoShadow: string;
-  orbitStops: { stop1: string; stop2: string; stop3: string };
-  textGradient: string;
-  taglineColor: string;
-  beamGradient: string;
-  arrowGlow: string;
-  satelliteColor: string;
-}
-
-const THEME_SPLASH_MAP: Record<ThemeId, ThemeSplashConfig> = {
-  'midnight-pulse': {
-    bg: '#080E1C',
-    glowPrimary: 'rgba(37, 99, 235, 0.28)', // #2563EB
-    glowSecondary: 'rgba(6, 182, 212, 0.22)', // #06B6D4
-    accentGradient: 'from-blue-600 to-cyan-400',
-    logoBorder: 'border-blue-500/40',
-    logoShadow: 'shadow-blue-500/25',
-    orbitStops: { stop1: '#2563eb', stop2: '#38bdf8', stop3: '#06b6d4' },
-    textGradient: 'from-blue-400 via-cyan-200 to-white',
-    taglineColor: 'text-cyan-300/80',
-    beamGradient: 'from-transparent via-cyan-400/80 to-transparent',
-    arrowGlow: 'text-cyan-400 shadow-cyan-400/50',
-    satelliteColor: '#06b6d4',
-  },
-  'forest-gravity': {
-    bg: '#09140F',
-    glowPrimary: 'rgba(22, 163, 106, 0.28)', // #16A36A
-    glowSecondary: 'rgba(163, 230, 53, 0.22)', // #A3E635
-    accentGradient: 'from-emerald-600 to-lime-400',
-    logoBorder: 'border-emerald-500/40',
-    logoShadow: 'shadow-emerald-500/25',
-    orbitStops: { stop1: '#16a36a', stop2: '#84cc16', stop3: '#a3e635' },
-    textGradient: 'from-emerald-400 via-lime-200 to-white',
-    taglineColor: 'text-lime-300/80',
-    beamGradient: 'from-transparent via-lime-400/80 to-transparent',
-    arrowGlow: 'text-lime-400 shadow-lime-400/50',
-    satelliteColor: '#a3e635',
-  },
-  'violet-dream': {
-    bg: '#130D20',
-    glowPrimary: 'rgba(147, 51, 234, 0.28)', // #9333EA
-    glowSecondary: 'rgba(236, 72, 153, 0.22)', // #EC4899
-    accentGradient: 'from-purple-600 to-pink-500',
-    logoBorder: 'border-purple-500/40',
-    logoShadow: 'shadow-purple-500/25',
-    orbitStops: { stop1: '#9333ea', stop2: '#d946ef', stop3: '#ec4899' },
-    textGradient: 'from-purple-400 via-pink-200 to-white',
-    taglineColor: 'text-pink-300/80',
-    beamGradient: 'from-transparent via-pink-400/80 to-transparent',
-    arrowGlow: 'text-pink-400 shadow-pink-400/50',
-    satelliteColor: '#ec4899',
-  },
-  'rose-aura': {
-    bg: '#190D16',
-    glowPrimary: 'rgba(232, 74, 117, 0.28)', // #E84A75
-    glowSecondary: 'rgba(251, 154, 141, 0.22)', // #FB9A8D
-    accentGradient: 'from-rose-500 to-orange-300',
-    logoBorder: 'border-rose-500/40',
-    logoShadow: 'shadow-rose-500/25',
-    orbitStops: { stop1: '#e84a75', stop2: '#f43f5e', stop3: '#fb9a8d' },
-    textGradient: 'from-rose-400 via-orange-200 to-white',
-    taglineColor: 'text-rose-300/80',
-    beamGradient: 'from-transparent via-rose-400/80 to-transparent',
-    arrowGlow: 'text-rose-400 shadow-rose-400/50',
-    satelliteColor: '#fb9a8d',
-  },
-  'ios-glass': {
-    bg: '#070B16',
-    glowPrimary: 'rgba(10, 132, 255, 0.32)',
-    glowSecondary: 'rgba(94, 92, 230, 0.28)',
-    accentGradient: 'from-[#0A84FF] via-[#5E5CE6] to-[#64D2FF]',
-    logoBorder: 'border-white/30',
-    logoShadow: 'shadow-blue-500/35',
-    orbitStops: { stop1: '#0A84FF', stop2: '#5E5CE6', stop3: '#64D2FF' },
-    textGradient: 'from-sky-300 via-blue-200 to-white',
-    taglineColor: 'text-sky-300/85',
-    beamGradient: 'from-transparent via-sky-400/80 to-transparent',
-    arrowGlow: 'text-sky-400 shadow-sky-400/50',
-    satelliteColor: '#64D2FF',
-  },
-};
 
 /**
- * Full-screen animated startup splash loader for EVOLVE.
- * Plays a 4-stage reveal sequence themed to the user's active palette, checks
- * Supabase session readiness, and dismisses once per browser session.
+ * Minimal startup splash loader for EVOLVE.
+ * Displays a brief, restrained logo fade once per browser session, honoring
+ * reduced-motion preferences cleanly without decorative glow layers.
  */
 export default function AppSplashLoader() {
-  const { theme } = useTheme();
-
-  // Resolve initial theme from context or localStorage before mount
-  const activeThemeId: ThemeId = useMemo(() => {
-    if (theme && THEME_SPLASH_MAP[theme]) return theme;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('bibo_user_theme') as ThemeId;
-      if (stored && THEME_SPLASH_MAP[stored]) return stored;
-    }
-    return 'midnight-pulse';
-  }, [theme]);
-
-  const cfg = THEME_SPLASH_MAP[activeThemeId] || THEME_SPLASH_MAP['midnight-pulse'];
-
-  // Animation Sequence Stages:
-  // 1: 0-400ms (Dark Screen + Ambient Glow emergence)
-  // 2: 400-1200ms (Logo & Monogram Formation, Orbital draw, Arrow nudge)
-  // 3: 1200-1800ms (Brand Reveal: EVOLVE + BECOME YOUR BEST + Light beam)
-  // 4: 1800-2300ms (Hold & Seamless Transition to Dashboard)
-  const [stage, setStage] = useState<1 | 2 | 3 | 4>(1);
   const [visible, setVisible] = useState(true);
   const [mounted, setMounted] = useState(true);
 
   useEffect(() => {
-    // Only display the animated intro on fresh application launch / browser session
-    // Internal client-side route navigation will not re-trigger it
-    // Skip splash if the user has already seen it during this browser session
     if (typeof window !== 'undefined') {
       const alreadyShown = sessionStorage.getItem('evolve_intro_shown');
       if (alreadyShown === 'true') {
@@ -138,9 +26,7 @@ export default function AppSplashLoader() {
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Respect OS reduced-motion preference by bypassing timed animations
     if (reducedMotion) {
-      setStage(3);
       setVisible(false);
       try {
         sessionStorage.setItem('evolve_intro_shown', 'true');
@@ -151,10 +37,6 @@ export default function AppSplashLoader() {
       };
     }
 
-    /**
-     * Fades out the splash overlay immediately after brief visual reveal so
-     * SSR HTML is never stalled waiting on a duplicate auth network call.
-     */
     const finishSplash = () => {
       if (!isSubscribed) return;
       setVisible(false);
@@ -166,24 +48,10 @@ export default function AppSplashLoader() {
       }, 150);
     };
 
-    const tStage2 = setTimeout(() => {
-      if (isSubscribed) setStage(2);
-    }, 30);
-    const tStage3 = setTimeout(() => {
-      if (isSubscribed) setStage(3);
-    }, 75);
-    const tStage4 = setTimeout(() => {
-      if (isSubscribed) setStage(4);
-    }, 125);
-    const maxSafety = setTimeout(() => {
-      finishSplash();
-    }, 180);
+    const maxSafety = setTimeout(finishSplash, 180);
 
     return () => {
       isSubscribed = false;
-      clearTimeout(tStage2);
-      clearTimeout(tStage3);
-      clearTimeout(tStage4);
       clearTimeout(maxSafety);
     };
   }, []);
@@ -193,184 +61,26 @@ export default function AppSplashLoader() {
   return (
     <div
       role="status"
-      aria-label="Loading EVOLVE"
-      style={{ backgroundColor: cfg.bg }}
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center select-none overflow-hidden transition-all duration-500 ease-out ${
-        visible
-          ? 'opacity-100 scale-100 pointer-events-auto'
-          : 'opacity-0 scale-[1.02] pointer-events-none'
+      aria-label="Loading Evolve"
+      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[var(--bg-canvas)] select-none transition-opacity duration-200 ease-out ${
+        visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
-      {/* ── Ambient Radial Glows (Adapts to Active Theme) ───────────────────── */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {/* Primary Accent Glow */}
-        <div
-          className="absolute -top-24 left-1/2 -translate-x-1/2 w-[620px] h-[620px] rounded-full blur-[130px] transition-opacity duration-1000 ease-out"
-          style={{
-            backgroundColor: cfg.glowPrimary,
-            opacity: stage >= 1 ? 1 : 0,
-          }}
-        />
-        {/* Secondary Accent Glow */}
-        <div
-          className="absolute -bottom-24 left-1/2 -translate-x-1/2 w-[540px] h-[540px] rounded-full blur-[130px] transition-opacity duration-1000 ease-out"
-          style={{
-            backgroundColor: cfg.glowSecondary,
-            opacity: stage >= 2 ? 1 : 0,
-          }}
-        />
-        {/* Subtle grid pattern for depth */}
-        <div className="absolute inset-0 bg-[radial-gradient(#ffffff_0.75px,transparent_0.75px)] [background-size:28px_28px] opacity-[0.06]" />
-      </div>
-
-      {/* ── Center Stage ───────────────────────────────────────────────────── */}
-      <div className="relative z-10 flex flex-col items-center">
-        {/* Logo & Orbital Composition */}
-        <div className="relative w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center">
-          {/* Neon Aura Glow around Logo Card */}
-          <div
-            className={`absolute inset-4 rounded-3xl blur-2xl transition-all duration-700 ease-out ${
-              stage >= 2 ? 'opacity-80 scale-100' : 'opacity-0 scale-75'
-            }`}
-            style={{
-              background: `radial-gradient(circle, ${cfg.glowPrimary} 0%, ${cfg.glowSecondary} 100%)`,
-            }}
+      <div className="flex flex-col items-center gap-3">
+        <div className="h-16 w-16 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <Image
+            src="/logo-lg.webp"
+            alt="Evolve"
+            width={64}
+            height={64}
+            priority
+            className="h-full w-full object-cover select-none"
+            draggable={false}
           />
-
-          {/* SVG Orbital Element (Stage 2: draws itself around the logo) */}
-          <svg
-            className={`absolute -inset-5 w-[calc(100%+40px)] h-[calc(100%+40px)] pointer-events-none transition-opacity duration-700 ${
-              stage >= 2 ? 'opacity-100 animate-evolve-orbit' : 'opacity-0'
-            }`}
-            viewBox="0 0 220 220"
-          >
-            <defs>
-              <linearGradient id="splashOrbitGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor={cfg.orbitStops.stop1} stopOpacity="0.9" />
-                <stop offset="50%" stopColor={cfg.orbitStops.stop2} stopOpacity="0.4" />
-                <stop offset="100%" stopColor={cfg.orbitStops.stop3} stopOpacity="0.95" />
-              </linearGradient>
-            </defs>
-            {/* Smooth glowing orbital trajectory */}
-            <circle
-              cx="110"
-              cy="110"
-              r="94"
-              fill="none"
-              stroke="url(#splashOrbitGradient)"
-              strokeWidth="2"
-              className={stage >= 2 ? 'animate-evolve-draw-orbit' : ''}
-            />
-            {/* Glowing orbital satellite dot */}
-            <circle
-              cx="110"
-              cy="16"
-              r="3.5"
-              fill={cfg.satelliteColor}
-              className="drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]"
-            />
-          </svg>
-
-          {/* Core Approved EVOLVE Logo Card */}
-          <div
-            className={`relative w-28 h-28 sm:w-36 sm:h-36 rounded-3xl overflow-hidden border bg-zinc-950/80 shadow-2xl transition-all duration-700 ease-out ${
-              cfg.logoBorder
-            } ${cfg.logoShadow} ${
-              stage >= 2
-                ? 'opacity-100 scale-100 translate-y-0'
-                : 'opacity-0 scale-90 translate-y-3'
-            } animate-evolve-float`}
-          >
-            {/* Shimmer light sweep */}
-            <div className="absolute inset-0 z-20 pointer-events-none bg-gradient-to-r from-transparent via-white/20 to-transparent animate-evolve-shimmer" />
-
-            {/* Official EVOLVE Logo Asset (Letter E, Bibo monogram, upward arrow, orbital swoosh) */}
-            <Image
-              src="/logo-lg.webp"
-              alt="EVOLVE"
-              width={144}
-              height={144}
-              priority
-              className="w-full h-full object-cover select-none"
-              draggable={false}
-            />
-          </div>
-
-          {/* Upward Growth Arrow Sparkle Accent (Upper Right) */}
-          <div
-            className={`absolute -top-1 -right-1 z-30 transition-all duration-700 ease-out ${
-              stage >= 2 ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
-            }`}
-          >
-            <div className="animate-evolve-sparkle">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M7 17L17 7M17 7H9M17 7V15"
-                  stroke={cfg.satelliteColor}
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="drop-shadow-[0_0_6px_currentColor]"
-                />
-              </svg>
-            </div>
-          </div>
         </div>
-
-        {/* ── Brand Reveal (Stage 3: 1200ms–1800ms) ─────────────────────────── */}
-        <div className="mt-8 flex flex-col items-center text-center">
-          {/* Brand Name: EVOLVE */}
-          <div
-            className={`transition-all duration-600 ease-out ${
-              stage >= 3
-                ? 'opacity-100 translate-y-0'
-                : 'opacity-0 translate-y-3'
-            }`}
-          >
-            <h1
-              className={`text-2xl sm:text-3xl font-black tracking-[0.35em] uppercase pl-[0.35em] bg-clip-text text-transparent bg-gradient-to-r ${cfg.textGradient} drop-shadow-sm font-sans`}
-            >
-              Evolve
-            </h1>
-          </div>
-
-          {/* Tagline: BECOME YOUR BEST */}
-          <div
-            className={`mt-2 transition-all duration-600 delay-100 ease-out ${
-              stage >= 3
-                ? 'opacity-100 translate-y-0'
-                : 'opacity-0 translate-y-2'
-            }`}
-          >
-            <p
-              className={`text-[10px] sm:text-xs font-semibold tracking-[0.3em] uppercase pl-[0.3em] ${cfg.taglineColor}`}
-            >
-              Become Your Best
-            </p>
-          </div>
-
-          {/* Sleek Horizontal Light Divider Beam */}
-          <div
-            className={`mt-4 h-[1px] w-48 max-w-xs transition-all duration-700 ease-out ${
-              stage >= 3 ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'
-            }`}
-          >
-            <div
-              className={`h-full w-full bg-gradient-to-r ${cfg.beamGradient} rounded-full`}
-            />
-          </div>
-
-          {/* Minimal Divider Spacing */}
-        </div>
-      </div>
-
-      {/* ── Footer Subtitle ────────────────────────────────────────────────── */}
-      <div
-        className={`absolute bottom-6 text-[10px] tracking-[0.25em] uppercase font-semibold text-slate-600 transition-opacity duration-700 ${
-          stage >= 3 ? 'opacity-70' : 'opacity-0'
-        }`}
-      >
-        Personal Operating System
+        <span className="text-base font-semibold tracking-[-0.02em] text-zinc-100">
+          Evolve
+        </span>
       </div>
     </div>
   );

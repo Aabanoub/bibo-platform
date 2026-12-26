@@ -81,6 +81,7 @@ export default function PhotoEnhancerPage() {
   const [isHistogramExpanded, setIsHistogramExpanded] = useState(true);
   const [copied, setCopied] = useState(false);
   const [exportFormat, setExportFormat] = useState<'png' | 'jpeg'>('png');
+  const [studioError, setStudioError] = useState<string | null>(null);
 
   // References
   const previewImgRef = useRef<HTMLImageElement | null>(null);
@@ -249,9 +250,10 @@ export default function PhotoEnhancerPage() {
    */
   const handleFileUpload = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      alert('Please upload a valid image file (PNG, JPG, WebP).');
+      setStudioError('Please upload a valid image file (PNG, JPG, WebP).');
       return;
     }
+    setStudioError(null);
     const reader = new FileReader();
     reader.onload = (e) => {
       const dataUri = e.target?.result as string;
@@ -403,7 +405,7 @@ export default function PhotoEnhancerPage() {
       link.click();
     } catch (err) {
       console.error('Export error:', err);
-      alert('Failed to export image. Please try again.');
+      setStudioError('Failed to export image. Please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -422,7 +424,7 @@ export default function PhotoEnhancerPage() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      alert('Could not copy directly to clipboard. You can download the image instead.');
+      setStudioError('Could not copy directly to clipboard. You can download the image instead.');
     }
   };
 
@@ -520,7 +522,7 @@ export default function PhotoEnhancerPage() {
       {/* Background Rendering Modal for High-Res Export */}
       {isExporting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="p-6 rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl max-w-sm w-full mx-4 text-center space-y-4">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg max-w-sm w-full mx-4 text-center space-y-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600/20 text-indigo-400 mx-auto animate-pulse">
               <Sparkles size={28} />
             </div>
@@ -577,6 +579,11 @@ export default function PhotoEnhancerPage() {
       </header>
 
       {/* Main Studio View */}
+      {studioError && (
+        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-300">
+          {studioError}
+        </div>
+      )}
       {!originalImage ? (
         /* Upload Area */
         <div className="space-y-6">
@@ -809,7 +816,7 @@ export default function PhotoEnhancerPage() {
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
               onTouchMove={handleTouchMove}
-              className={`relative w-full aspect-[4/3] max-h-[580px] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl select-none flex items-center justify-center ${
+              className={`relative w-full aspect-[4/3] max-h-[580px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-zinc-950 shadow-lg select-none flex items-center justify-center ${
                 zoomLevel > 1 ? 'cursor-grab active:cursor-grabbing' : ''
               }`}
             >

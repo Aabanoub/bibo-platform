@@ -3,7 +3,7 @@ import { getStaticSecurityHeaders } from './src/lib/security-headers.mjs';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   compress: true,
-  swcMinify: true,
+  poweredByHeader: false,
   images: {
     formats: ['image/avif', 'image/webp'],
   },

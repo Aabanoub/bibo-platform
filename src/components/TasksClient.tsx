@@ -138,6 +138,7 @@ export default function TasksClient({
   const [survivalRecallTopic, setSurvivalRecallTopic] = useState<string | null>(null);
   const [loading, setLoading] = useState(!initialTasks);
   const [error, setError] = useState<string | null>(null);
+  const [confirmClearDone, setConfirmClearDone] = useState(false);
 
   // View & Filter states
   const [activeTab, setActiveTab] = useState<TabOption>('all');
@@ -1828,11 +1829,13 @@ export default function TasksClient({
   const clearCompletedTasks = async () => {
     if (isClearingCompleted) return;
     const doneIds = tasks.filter((t) => t.status === 'done').map((t) => t.id);
-    if (doneIds.length === 0) return;
-
-    if (!confirm(`Are you sure you want to clear ${doneIds.length} completed task(s)?`)) return;
+    if (doneIds.length === 0) {
+      setConfirmClearDone(false);
+      return;
+    }
 
     const doneIdSet = new Set(doneIds);
+    setConfirmClearDone(false);
     setIsClearingCompleted(true);
     try {
       setTasks((prev) => prev.filter((t) => t.status !== 'done'));
@@ -2152,7 +2155,7 @@ export default function TasksClient({
               {isToolsMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-60 rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-1.5 z-40 space-y-1"
+                  className="absolute right-0 mt-2 w-60 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-lg p-1.5 z-40 space-y-1"
                 >
                   <button
                     type="button"
@@ -2266,9 +2269,9 @@ export default function TasksClient({
 
       {/* ── EXAM SURVIVAL STRIP (AUTO-ACTIVE WHEN EXAM <= 5 DAYS AWAY) ── */}
       {examSurvival.isActive && examSurvival.primaryExam && (
-        <div className="mb-4 p-3 sm:p-3.5 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-rose-950/35 via-slate-900/90 to-amber-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm">
+        <div className="mb-4 p-3.5 rounded-xl border border-amber-500/30 bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+            <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" strokeWidth={1.75} />
             <div className="min-w-0 text-xs">
               <p className="font-bold text-amber-200 truncate">
                 Exam Survival Mode: {examSurvival.primaryExam.folder.name} (
@@ -2366,13 +2369,13 @@ export default function TasksClient({
               <button
                 type="button"
                 onClick={() => setActiveMainTab('planner')}
-                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
                   activeMainTab === 'planner'
-                    ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/20'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-[var(--bg-elevated)]/60'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-300 shrink-0" />
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={1.75} />
                 <span className="sm:hidden">AI Planner</span>
                 <span className="hidden sm:inline">AI Daily Planner</span>
               </button>
@@ -2380,34 +2383,34 @@ export default function TasksClient({
               <button
                 type="button"
                 onClick={() => setActiveMainTab('forecast')}
-                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
                   activeMainTab === 'forecast'
-                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-[var(--bg-elevated)]/60'
                 }`}
               >
-                <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
+                <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={1.75} />
                 <span className="sm:hidden">Forecast</span>
                 <span className="hidden sm:inline">Weekly Forecast</span>
               </button>
             </div>
 
             {/* Compact Mood & Hours Pill Strip */}
-            <div className="lg:col-span-5 flex items-center justify-between gap-2.5 rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/35 via-slate-900/90 to-slate-900/90 px-3.5 py-2.5">
+            <div className="lg:col-span-5 flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
               <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <Brain className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span className="text-xs font-semibold text-white truncate">
-                  {dailyMood === 'great' ? '🔥 Energized' : dailyMood === 'low' ? '😔 Low Energy' : '🙂 Steady'}
+                <Brain className="w-4 h-4 text-[var(--accent-text)] shrink-0" strokeWidth={1.75} />
+                <span className="text-xs font-medium text-zinc-100 truncate">
+                  {dailyMood === 'great' ? 'Energized' : dailyMood === 'low' ? 'Low Energy' : 'Steady'}
                 </span>
-                <span className="text-slate-600">·</span>
-                <span className="text-xs font-bold text-cyan-300 shrink-0">{dailyHoursAvailable}h</span>
-                {savingCheckIn && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400 shrink-0" />}
+                <span className="text-zinc-600">·</span>
+                <span className="text-xs font-semibold tabular-nums text-[var(--accent-text)] shrink-0">{dailyHoursAvailable}h</span>
+                {savingCheckIn && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-text)] shrink-0" />}
               </div>
 
               <button
                 type="button"
                 onClick={() => setIsCheckInExpanded((prev) => !prev)}
-                className="shrink-0 px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-semibold text-indigo-200 hover:text-white transition"
+                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-zinc-700/70 border border-[var(--border-subtle)] text-xs font-medium text-zinc-200 transition-colors"
               >
                 {isCheckInExpanded ? 'Done' : 'Tune'}
               </button>
@@ -2415,25 +2418,25 @@ export default function TasksClient({
           </div>
 
           {isCheckInExpanded && (
-            <div className="rounded-2xl border border-indigo-500/25 bg-slate-900/90 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 shadow-sm">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                  How is your mood &amp; energy right now?
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                  Current energy level
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {[
-                    { id: 'great' as const, label: '🔥 Energized (Tackle heavy work)' },
-                    { id: 'normal' as const, label: '🙂 Steady (Balanced mix)' },
-                    { id: 'low' as const, label: '😔 Low Mood (Shift heavy & add enjoyable wins)' },
+                    { id: 'great' as const, label: 'Energized (Tackle heavy work)' },
+                    { id: 'normal' as const, label: 'Steady (Balanced mix)' },
+                    { id: 'low' as const, label: 'Low mood (Prioritize lighter wins)' },
                   ].map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => handleSaveDailyCheckIn(m.id, dailyHoursAvailable)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                         dailyMood === m.id
-                          ? 'border-indigo-400 bg-indigo-500/20 text-white'
-                          : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white'
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-zinc-100'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       {m.label}
@@ -2630,9 +2633,9 @@ export default function TasksClient({
                 </div>
               </form>
 
-              {/* ── TODAY & OVERDUE FOCUS SPOTLIGHT (BENTO CARDS) ── */}
+              {/* ── TODAY & OVERDUE FOCUS SPOTLIGHT ── */}
               {focusSpotlightTasks.length > 0 && (
-                <div className="rounded-2xl border border-blue-500/25 bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-blue-950/30 p-4 shadow-sm space-y-3">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0">
@@ -3161,7 +3164,7 @@ export default function TasksClient({
             <button
               type="button"
               onClick={handleOpenCreateFolder}
-              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md shadow-blue-500/20 active:scale-95 shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span>New Folder</span>
@@ -3227,10 +3230,10 @@ export default function TasksClient({
 
       {/* ── ACTIVE FOLDER BANNER ── */}
       {activeFolder && (
-        <div className="mb-4 p-3.5 rounded-2xl bg-gradient-to-r from-blue-950/40 via-slate-900/90 to-slate-900/90 border border-blue-500/40 flex items-center justify-between gap-3 shadow-lg shadow-blue-950/20 animate-in fade-in duration-200">
+        <div className="mb-4 p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--accent)]/35 flex items-center justify-between gap-3 animate-in fade-in duration-150">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className={`p-2 rounded-xl border shrink-0 ${
+              className={`p-2 rounded-lg border shrink-0 ${
                 FOLDER_COLORS[activeFolder.color]?.bg || 'bg-blue-500/20'
               } ${FOLDER_COLORS[activeFolder.color]?.border || 'border-blue-500/40'} ${
                 FOLDER_COLORS[activeFolder.color]?.text || 'text-blue-300'
@@ -3243,15 +3246,15 @@ export default function TasksClient({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] text-blue-300 font-bold uppercase tracking-wider">
-                  Viewing Folder:
+                <span className="text-[11px] text-[var(--accent-text)] font-medium">
+                  Folder
                 </span>
-                <span className="text-sm font-bold text-white truncate">
+                <span className="text-sm font-semibold text-zinc-100 truncate">
                   {activeFolder.name}
                 </span>
                 {activeFolder.due_date && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-200 border border-blue-500/30 font-medium">
-                    📅 Exam: {new Date(activeFolder.due_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
+                  <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--border-subtle)] font-medium tabular-nums">
+                    Exam: {new Date(activeFolder.due_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
                   </span>
                 )}
               </div>
@@ -3327,10 +3330,10 @@ export default function TasksClient({
                       onChange={(e) => setQuickFolderId(e.target.value)}
                       className="text-[11px] font-medium py-1 px-2.5 rounded-lg border border-slate-700/60 bg-slate-800/80 text-slate-300 outline-none cursor-pointer appearance-none pr-5 hover:bg-slate-700"
                     >
-                      <option value="">📁 General (No Folder)</option>
+                      <option value="">General (No Folder)</option>
                       {folders.map((f) => (
                         <option key={f.id} value={f.id}>
-                          📁 {f.name} {f.due_date ? `(Exam: ${new Date(f.due_date).toLocaleDateString([], { month: 'short', day: 'numeric' })})` : ''}
+                          {f.name} {f.due_date ? `(Exam: ${new Date(f.due_date).toLocaleDateString([], { month: 'short', day: 'numeric' })})` : ''}
                         </option>
                       ))}
                     </select>
@@ -3446,7 +3449,8 @@ export default function TasksClient({
                     : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700 hover:bg-slate-800/60'
                 }`}
               >
-                <span>📁 {f.name}</span>
+                <Folder className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>{f.name}</span>
                 <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/30 font-mono">
                   {stats?.done || 0}/{stats?.total || 0}
                 </span>
@@ -3545,28 +3549,50 @@ export default function TasksClient({
               className="bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 text-xs rounded-xl px-2.5 py-1.5 outline-none focus:border-blue-500 cursor-pointer pr-7 appearance-none font-medium"
               title="Change task sorting algorithm"
             >
-              <option value="smart">⚡ Smart Algorithm</option>
-              <option value="due_date">📅 Due Date</option>
-              <option value="priority">🚩 Priority (Urgent first)</option>
-              <option value="newest">🕒 Newest first</option>
+              <option value="smart">Smart order</option>
+              <option value="due_date">Due date</option>
+              <option value="priority">Priority (Urgent first)</option>
+              <option value="newest">Newest first</option>
             </select>
             <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500" />
           </div>
 
-          {/* Clear Completed button */}
+          {/* Clear Completed button (two-step inline confirmation) */}
           {taskStats.done > 0 && activeTab === 'done' && (
-            <button
-              onClick={clearCompletedTasks}
-              disabled={isClearingCompleted}
-              className="px-2.5 py-1.5 rounded-xl bg-red-950/40 border border-red-800/60 hover:bg-red-900/60 disabled:opacity-50 disabled:pointer-events-none text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
-            >
-              {isClearingCompleted ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
+            confirmClearDone ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={clearCompletedTasks}
+                  disabled={isClearingCompleted}
+                  className="px-2.5 py-1.5 min-h-[36px] rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                >
+                  {isClearingCompleted ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isClearingCompleted ? 'Clearing...' : `Confirm (${taskStats.done})`}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearDone(false)}
+                  className="px-2.5 py-1.5 min-h-[36px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearDone(true)}
+                disabled={isClearingCompleted}
+                className="px-2.5 py-1.5 min-h-[36px] rounded-xl bg-red-950/40 border border-red-800/60 hover:bg-red-900/60 disabled:opacity-50 disabled:pointer-events-none text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
+              >
                 <Trash2 className="w-3.5 h-3.5" />
-              )}
-              <span>{isClearingCompleted ? 'Clearing...' : 'Clear Done'}</span>
-            </button>
+                <span>Clear Done</span>
+              </button>
+            )
           )}
         </div>
       </div>
@@ -3728,7 +3754,7 @@ export default function TasksClient({
       {/* ── UNIFIED TASK MODAL (ADD & EDIT - MATCHING IMAGE 2/3) ── */}
       {isTaskModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-[#0b1120] border border-slate-800 rounded-t-3xl sm:rounded-2xl w-full max-w-lg max-h-[88dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 pb-6 shadow-2xl animate-in fade-in zoom-in-95 duration-150 sm:my-auto">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl w-full max-w-lg max-h-[88dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 pb-6 shadow-lg animate-in fade-in duration-150 sm:my-auto">
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-semibold text-base text-white flex items-center gap-2">
@@ -3778,10 +3804,10 @@ export default function TasksClient({
                     onChange={(e) => setTaskModalFolderId(e.target.value)}
                     className="w-full bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none pr-8"
                   >
-                    <option value="">📁 General (No Folder)</option>
+                    <option value="">General (No Folder)</option>
                     {folders.map((f) => (
                       <option key={f.id} value={f.id}>
-                        📁 {f.name} {f.due_date ? `(Exam: ${new Date(f.due_date).toLocaleDateString([], { month: 'short', day: 'numeric' })})` : ''}
+                        {f.name} {f.due_date ? `(Exam: ${new Date(f.due_date).toLocaleDateString([], { month: 'short', day: 'numeric' })})` : ''}
                       </option>
                     ))}
                   </select>
@@ -3867,9 +3893,9 @@ export default function TasksClient({
                       onChange={(e) => setTaskModalDifficulty(e.target.value as TaskDifficulty)}
                       className="w-full bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none pr-7"
                     >
-                      <option value="medium">🔵 Medium (Standard)</option>
-                      <option value="easy">🟢 Easy (Low effort)</option>
-                      <option value="hard">🔴 Hard (Deep focus)</option>
+                      <option value="medium">Medium (Standard)</option>
+                      <option value="easy">Easy (Low effort)</option>
+                      <option value="hard">Hard (Deep focus)</option>
                     </select>
                     <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500" />
                   </div>
@@ -4030,31 +4056,26 @@ export default function TasksClient({
 
       {/* ── NO SCHEDULE ALERT POPUP MODAL ── */}
       {isNoScheduleAlertOpen && (
-        <div className="fixed inset-0 z-[100000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in">
-          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
-            {/* Warning Icon Badge */}
-            <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping opacity-40" />
-              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/30 to-yellow-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 shadow-lg">
-                <Calendar className="w-8 h-8" />
-              </div>
+        <div className="fixed inset-0 z-[100000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-lg space-y-5 text-center my-auto">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
+              <Calendar className="w-6 h-6" strokeWidth={1.75} />
             </div>
 
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
-                <AlertCircle className="w-3.5 h-3.5" />
-                <span>AI Daily Planner</span>
-              </div>
+              <p className="text-xs font-medium text-amber-300">
+                AI Daily Planner
+              </p>
 
               {/* Exact user-requested message */}
-              <div className="p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 to-amber-500/5 border border-amber-500/30 shadow-inner">
-                <p className="text-base sm:text-lg font-black text-amber-200 tracking-tight leading-snug">
+              <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <p className="text-sm sm:text-base font-semibold text-amber-200 leading-snug">
                   &ldquo;there is no schadual for today go to the (ai daily planner) first.&rdquo;
                 </p>
               </div>
 
-              <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
-                The AI needs to build your optimized day plan with smart study blocks and break intervals before generating your luxury schedule PDF.
+              <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
+                Generate your daily schedule with study blocks and break intervals before exporting your schedule PDF.
               </p>
             </div>
 
@@ -4065,10 +4086,10 @@ export default function TasksClient({
                   setIsNoScheduleAlertOpen(false);
                   setActiveMainTab('planner');
                 }}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:brightness-110 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all"
+                className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
               >
-                <Sparkles className="w-4 h-4 text-purple-200" />
-                <span>Go to (AI Daily Planner)</span>
+                <Sparkles className="w-4 h-4" strokeWidth={1.75} />
+                <span>Go to AI Daily Planner</span>
               </button>
 
               <button

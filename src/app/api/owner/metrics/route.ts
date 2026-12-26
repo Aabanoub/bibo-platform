@@ -33,7 +33,7 @@ export async function GET() {
   } catch (err) {
     console.error('[api/owner/metrics GET] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load owner metrics.' },
+      { error: 'Failed to load owner metrics.' },
       { status: 500 }
     );
   }

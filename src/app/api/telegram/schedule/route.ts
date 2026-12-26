@@ -80,7 +80,7 @@ export async function GET() {
   } catch (err: unknown) {
     console.error('[/api/telegram/schedule GET] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load Telegram schedules.' },
+      { error: 'Failed to load Telegram schedules.' },
       { status: 500 }
     );
   }
@@ -230,7 +230,7 @@ export async function PATCH(req: NextRequest) {
   } catch (err: unknown) {
     console.error('[/api/telegram/schedule PATCH] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to update Telegram profile.' },
+      { error: 'Failed to update Telegram profile.' },
       { status: 500 }
     );
   }
@@ -356,7 +356,7 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     console.error('[/api/telegram/schedule POST] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to save schedule.' },
+      { error: 'Failed to save schedule.' },
       { status: 500 }
     );
   }
@@ -386,8 +386,9 @@ export async function DELETE(req: NextRequest) {
     if (error) throw error;
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
+    console.error('[/api/telegram/schedule DELETE] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Delete failed.' },
+      { error: 'Delete failed.' },
       { status: 500 }
     );
   }

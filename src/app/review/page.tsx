@@ -414,7 +414,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
       }
     } catch (err: any) {
       console.error('AI review generation error:', err);
-      alert(err.message || 'Could not generate AI review');
+      setPdfError(err?.message || 'Could not generate AI review right now.');
     } finally {
       setGeneratingAi(false);
     }
@@ -474,8 +474,8 @@ Score out of 10 with brief justification based specifically on this 7-day window
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-4">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-md shadow-indigo-500/20">
-            <Award size={18} />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white">
+            <Award size={18} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">Sunday Life Review</h1>
@@ -505,7 +505,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
           <button
             onClick={generateAiSynthesis}
             disabled={generatingAi || loading}
-            className="flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 active:scale-95"
+            className="flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 py-2 text-xs font-medium text-white transition-colors disabled:opacity-50"
           >
             {generatingAi ? (
               <RefreshCw size={14} className="animate-spin" />
@@ -610,7 +610,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
 
             {/* Cross-Domain Life Correlations */}
             {correlations && correlations.bullets.length > 0 && (
-              <div className="rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-950/25 via-zinc-900 to-zinc-900 p-4 sm:p-5 space-y-2.5">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-2.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <h3 className="text-xs sm:text-sm font-bold text-purple-300 flex items-center gap-2 uppercase tracking-wider">
                     <Sparkles size={15} className="text-purple-400" />
@@ -643,7 +643,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
 
         {/* AI Review Output with Rich Markdown + Tables */}
         {aiReview && (
-          <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/30 via-zinc-900 to-purple-950/20 p-4 sm:p-6 shadow-xl space-y-4">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2 text-indigo-400 font-semibold text-sm">
                 <Sparkles size={18} />

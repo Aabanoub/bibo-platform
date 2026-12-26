@@ -32,8 +32,9 @@ export function isOwnerEmail(email?: string | null): boolean {
 }
 
 /**
- * Verifies that an authenticated Supabase user holds a confirmed/verified
- * email matching an authorized application owner.
+ * Verifies that an authenticated Supabase user holds a verified email
+ * matching an authorized application owner, rejecting unverified
+ * `instant_password` accounts unless claimed via verified OAuth.
  */
 export function isOwnerUser(
   user:
@@ -48,10 +49,16 @@ export function isOwnerUser(
 ): boolean {
   if (!user || !isOwnerEmail(user.email)) return false;
 
-  // Require verified email ownership (or Google OAuth session) to prevent unverified spoofing
   const provider = String(user.app_metadata?.provider || '').toLowerCase();
-  const isVerified = Boolean(
-    user.email_confirmed_at || user.confirmed_at || provider === 'google'
-  );
-  return isVerified;
+  const providers = Array.isArray(user.app_metadata?.providers)
+    ? (user.app_metadata?.providers as unknown[]).map((p) => String(p).toLowerCase())
+    : [];
+  const isGoogleVerified = provider === 'google' || providers.includes('google');
+
+  // Block unverified instant-password accounts from owner elevation even if added to ADMIN_OWNER_EMAILS later
+  if (user.app_metadata?.email_verified_by_inbox === false && !isGoogleVerified) {
+    return false;
+  }
+
+  return Boolean(user.email_confirmed_at || user.confirmed_at || isGoogleVerified);
 }

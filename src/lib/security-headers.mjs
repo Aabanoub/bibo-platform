@@ -90,9 +90,8 @@ export function shouldSkipMiddlewareAuth(pathname) {
   if (
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/static/') ||
-    pathname.startsWith('/api/telegram') ||
+    pathname === '/api/telegram' ||
     pathname.startsWith('/api/cron/') ||
-    pathname === '/api/speed' ||
     pathname === '/auth/callback' ||
     pathname === '/auth/confirm' ||
     pathname === '/sw.js' ||

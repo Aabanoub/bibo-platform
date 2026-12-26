@@ -496,14 +496,14 @@ export default function TelegramChiefCard() {
                           key={opt.key}
                           type="button"
                           onClick={() => toggleSection(opt.key)}
-                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                             active
-                              ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                              : 'border-zinc-800 bg-zinc-900 text-zinc-500'
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-zinc-100'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-400'
                           }`}
                         >
-                          {active ? '✓ ' : ''}
-                          {opt.label}
+                          {active && <CheckCircle2 size={12} strokeWidth={1.75} className="text-[var(--accent-text)]" />}
+                          <span>{opt.label}</span>
                         </button>
                       );
                     })}

@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = getSupabaseAdmin({ requireServiceRole: true });
-    await admin.from('popup_broadcast_dismissals').upsert(
+    const { error: dismissErr } = await admin.from('popup_broadcast_dismissals').upsert(
       {
         broadcast_id: broadcastId,
         user_id: user.id,
@@ -126,6 +126,11 @@ export async function POST(request: NextRequest) {
       },
       { onConflict: 'broadcast_id,user_id' }
     );
+
+    if (dismissErr) {
+      console.error('[api/broadcasts/active POST] DB error:', dismissErr);
+      return NextResponse.json({ error: 'Failed to dismiss popup.' }, { status: 500 });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {

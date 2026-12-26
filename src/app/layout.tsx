@@ -50,12 +50,12 @@ export const viewport: Viewport = {
  * a nonced inline bootstrap script, and wraps every route in global providers
  * (PWA installer, theme, splash screen, shared navigation/notifications, and study guard).
  */
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const nonce = headers().get('x-nonce') || undefined;
+  const nonce = (await headers()).get('x-nonce') || undefined;
 
   return (
     <html lang="en" className={`${inter.variable} dark`} suppressHydrationWarning>
@@ -68,7 +68,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#0f172a] font-sans text-slate-200 antialiased">
+      <body className="min-h-screen w-full max-w-full overflow-x-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)] antialiased">
         <PwaRegister />
         <ThemeProvider>
           <AppSplashLoader />

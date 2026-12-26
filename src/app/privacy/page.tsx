@@ -13,39 +13,36 @@ export const metadata = {
  */
 export default function PrivacyPolicyPage() {
   return (
-    <div className="min-h-[100dvh] w-full bg-[#070b14] px-4 py-10 text-slate-200 sm:px-6">
-      <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="min-h-[100dvh] w-full bg-[var(--bg-canvas)] px-4 py-10 text-zinc-200 sm:px-6">
+      <div className="mx-auto w-full max-w-[68ch] space-y-6">
         <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <EvolveLogoMark size={32} />
-            <span className="text-lg font-black tracking-tight text-white">Evolve</span>
+          <div className="flex items-center gap-2.5">
+            <EvolveLogoMark size={28} />
+            <span className="text-base font-semibold tracking-tight text-zinc-100">Evolve</span>
           </div>
           <Link
             href="/login"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-cyan-300 transition-colors hover:bg-slate-800 hover:text-white"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[var(--bg-elevated)] hover:text-white"
           >
-            <ArrowLeft size={14} aria-hidden="true" />
-            <span>Back to Sign In</span>
+            <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>Back to sign in</span>
           </Link>
         </div>
 
-        <article className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl sm:p-8 space-y-6">
-          <header className="space-y-2 border-b border-slate-800 pb-5">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300">
-              <ShieldCheck size={14} aria-hidden="true" />
-              <span>Privacy Policy</span>
-            </div>
-            <h1 className="text-2xl font-black text-white sm:text-3xl">
+        <article className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+          <header className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
+            <p className="text-xs font-medium text-[var(--accent-text)]">Privacy Policy</p>
+            <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-3xl">
               Your workspace belongs only to you
             </h1>
-            <p className="text-xs text-slate-400">
-              Effective date: December 24, 2026
+            <p className="text-xs text-zinc-400">
+              Effective December 24, 2026
             </p>
           </header>
 
-          <section className="space-y-2 text-sm leading-relaxed text-slate-300">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Database size={16} className="text-cyan-400" aria-hidden="true" />
+          <section className="space-y-2 text-sm leading-relaxed text-zinc-300">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+              <Database size={16} strokeWidth={1.75} className="text-zinc-400" aria-hidden="true" />
               <span>1. Information We Collect</span>
             </h2>
             <p>
@@ -56,9 +53,9 @@ export default function PrivacyPolicyPage() {
             </p>
           </section>
 
-          <section className="space-y-2 text-sm leading-relaxed text-slate-300">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Lock size={16} className="text-emerald-400" aria-hidden="true" />
+          <section className="space-y-2 text-sm leading-relaxed text-zinc-300">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+              <Lock size={16} strokeWidth={1.75} className="text-zinc-400" aria-hidden="true" />
               <span>2. Data Isolation &amp; Security</span>
             </h2>
             <p>
@@ -68,9 +65,9 @@ export default function PrivacyPolicyPage() {
             </p>
           </section>
 
-          <section className="space-y-2 text-sm leading-relaxed text-slate-300">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Bot size={16} className="text-purple-400" aria-hidden="true" />
+          <section className="space-y-2 text-sm leading-relaxed text-zinc-300">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+              <Bot size={16} strokeWidth={1.75} className="text-zinc-400" aria-hidden="true" />
               <span>3. AI &amp; Optional Integrations</span>
             </h2>
             <p>

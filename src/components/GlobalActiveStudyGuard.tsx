@@ -196,8 +196,8 @@ export default function GlobalActiveStudyGuard() {
       className="fixed inset-0 top-0 left-0 w-screen h-screen z-[999999] bg-[#070b14] flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in"
     >
       <div className="relative mb-6">
-        <div className="w-20 h-20 rounded-3xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shadow-2xl shadow-blue-500/20 animate-pulse">
-          <Lock className="w-10 h-10" />
+        <div className="w-16 h-16 rounded-2xl bg-[var(--accent-soft)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-text)]">
+          <Lock className="w-8 h-8" strokeWidth={1.75} />
         </div>
       </div>
       <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs font-bold uppercase tracking-wider mb-4">

@@ -58,14 +58,15 @@ export default function DashboardClient({
   initialUserName = '',
 }: DashboardClientProps) {
   const supabase = createClient();
-  const { slots, currentUser } = useNavigation();
+  const { slots, currentUser, platformConfig } = useNavigation();
   const [data, setData] = useState<DashboardData>(initialData ?? defaultDashboardData);
   const [userName, setUserName] = useState(initialUserName);
   const [loading, setLoading] = useState(!initialData);
   const [nyCountdown, setNyCountdown] = useState<NewYearCountdownState | null>(null);
   const [welcomeTourOpen, setWelcomeTourOpen] = useState(false);
 
-  // Automatically open the 5-slide Mission Briefing once for genuinely fresh accounts
+  // Automatically open the 5-slide walkthrough once for genuinely fresh accounts
+  // OR whenever the owner manually retriggers onboarding for this user (`tourResetAt`).
   useEffect(() => {
     if (loading || !currentUser?.id) return;
     const isFreshWorkspace =
@@ -75,11 +76,16 @@ export default function DashboardClient({
       data.totalNotes === 0 &&
       data.totalIncome === 0 &&
       data.totalExpenses === 0;
-    if (!isFreshWorkspace) return;
+
+    const resetMarker = platformConfig.tourResetAt || '';
+    if (!isFreshWorkspace && !resetMarker) return;
 
     try {
       const storageKey = `evolve_onboarding_seen_${currentUser.id}`;
-      if (!localStorage.getItem(storageKey)) {
+      const seenVal = localStorage.getItem(storageKey);
+      if (resetMarker) {
+        if (seenVal !== resetMarker) setWelcomeTourOpen(true);
+      } else if (!seenVal) {
         setWelcomeTourOpen(true);
       }
     } catch {
@@ -88,6 +94,7 @@ export default function DashboardClient({
   }, [
     loading,
     currentUser?.id,
+    platformConfig.tourResetAt,
     data.openTasks,
     data.completedToday,
     data.totalHabits,
@@ -100,7 +107,10 @@ export default function DashboardClient({
     setWelcomeTourOpen(false);
     if (!currentUser?.id) return;
     try {
-      localStorage.setItem(`evolve_onboarding_seen_${currentUser.id}`, '1');
+      localStorage.setItem(
+        `evolve_onboarding_seen_${currentUser.id}`,
+        platformConfig.tourResetAt || '1'
+      );
     } catch {
       // Ignore storage write errors
     }
@@ -290,66 +300,59 @@ export default function DashboardClient({
   const summaryCards = [
     {
       title: 'Tasks',
-      icon: <CheckSquare size={22} />,
+      icon: <CheckSquare size={18} strokeWidth={1.75} />,
       value: data.openTasks,
       label: 'open tasks',
       sub: `${data.completedToday} completed today`,
-      gradient: 'from-blue-500/20 to-blue-600/5',
-      border: 'border-blue-500/20',
-      iconColor: 'text-blue-400',
+      valueTone: 'text-zinc-100',
       href: '/tasks',
     },
     {
       title: 'Finance',
-      icon: <Wallet size={22} />,
+      icon: <Wallet size={18} strokeWidth={1.75} />,
       value: `${data.netBalance >= 0 ? '+' : '-'}$${Math.abs(data.netBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       label: 'net balance',
       sub: `$${data.monthlySpending.toFixed(2)} spent this month`,
-      gradient: 'from-emerald-500/20 to-emerald-600/5',
-      border: 'border-emerald-500/20',
-      iconColor: data.netBalance >= 0 ? 'text-emerald-400' : 'text-rose-400',
+      valueTone: data.netBalance >= 0 ? 'text-emerald-400' : 'text-rose-400',
       href: '/finance',
     },
     {
       title: 'Habits',
-      icon: <Activity size={22} />,
+      icon: <Activity size={18} strokeWidth={1.75} />,
       value: data.habitsLeftToday,
       label: 'habits left today',
       sub:
         data.totalHabits > 0 && data.habitsLeftToday === 0
-          ? `All ${data.totalHabits} completed today! 🎉`
+          ? `All ${data.totalHabits} completed today`
           : `${data.habitsCompletedToday} of ${data.totalHabits} completed today`,
-      gradient: 'from-purple-500/20 to-purple-600/5',
-      border: 'border-purple-500/20',
-      iconColor: data.totalHabits > 0 && data.habitsLeftToday === 0 ? 'text-emerald-400' : 'text-purple-400',
+      valueTone:
+        data.totalHabits > 0 && data.habitsLeftToday === 0 ? 'text-emerald-400' : 'text-zinc-100',
       href: '/habits',
     },
     {
       title: 'Notes',
-      icon: <StickyNote size={22} />,
+      icon: <StickyNote size={18} strokeWidth={1.75} />,
       value: data.totalNotes,
       label: 'total notes',
       sub: `${data.recentlyUpdatedNotes} updated recently`,
-      gradient: 'from-amber-500/20 to-amber-600/5',
-      border: 'border-amber-500/20',
-      iconColor: 'text-amber-400',
+      valueTone: 'text-zinc-100',
       href: '/notes',
     },
   ];
 
   // Quick Actions definitions with navId to dynamically filter out items present in Mobile Bottom Nav
   const allQuickActions = [
-    { navId: 'notes', label: 'New Note', icon: <StickyNote size={18} />, href: '/notes?new=true', color: 'text-amber-400' },
-    { navId: 'tasks', label: 'Add Task', icon: <Plus size={18} />, href: '/tasks?new=true', color: 'text-blue-400' },
-    { navId: 'finance', label: 'Log Expense', icon: <Wallet size={18} />, href: '/finance?new=true', color: 'text-emerald-400' },
-    { navId: 'focus', label: 'Focus Mode', icon: <Flame size={18} />, href: '/focus', color: 'text-rose-400' },
-    { navId: 'habits', label: 'Check Habits', icon: <Activity size={18} />, href: '/habits', color: 'text-purple-400' },
-    { navId: 'qr', label: 'QR Studio', icon: <QrCode size={18} />, href: '/qr', color: 'text-cyan-400' },
-    { navId: 'enhance', label: 'Enhance Photo', icon: <Wand2 size={18} />, href: '/enhance', color: 'text-indigo-400' },
-    { navId: 'review', label: 'Life Review', icon: <Award size={18} />, href: '/review', color: 'text-purple-400' },
-    { navId: 'new-year', label: '2027 Plan', icon: <Sparkles size={18} />, href: '/new-year', color: 'text-amber-400' },
-    { navId: 'chat', label: 'AI Assistant', icon: <MessageSquare size={18} />, href: '/chat', color: 'text-indigo-400' },
-    { navId: 'settings', label: 'Settings', icon: <SettingsIcon size={18} />, href: '/settings', color: 'text-slate-400' },
+    { navId: 'notes', label: 'New note', icon: <StickyNote size={16} strokeWidth={1.75} />, href: '/notes?new=true' },
+    { navId: 'tasks', label: 'Add task', icon: <Plus size={16} strokeWidth={1.75} />, href: '/tasks?new=true' },
+    { navId: 'finance', label: 'Log expense', icon: <Wallet size={16} strokeWidth={1.75} />, href: '/finance?new=true' },
+    { navId: 'focus', label: 'Focus mode', icon: <Flame size={16} strokeWidth={1.75} />, href: '/focus' },
+    { navId: 'habits', label: 'Check habits', icon: <Activity size={16} strokeWidth={1.75} />, href: '/habits' },
+    { navId: 'qr', label: 'QR studio', icon: <QrCode size={16} strokeWidth={1.75} />, href: '/qr' },
+    { navId: 'enhance', label: 'Enhance photo', icon: <Wand2 size={16} strokeWidth={1.75} />, href: '/enhance' },
+    { navId: 'review', label: 'Life review', icon: <Award size={16} strokeWidth={1.75} />, href: '/review' },
+    { navId: 'new-year', label: '2027 plan', icon: <Sparkles size={16} strokeWidth={1.75} />, href: '/new-year' },
+    { navId: 'chat', label: 'AI assistant', icon: <MessageSquare size={16} strokeWidth={1.75} />, href: '/chat' },
+    { navId: 'settings', label: 'Settings', icon: <SettingsIcon size={16} strokeWidth={1.75} />, href: '/settings' },
   ];
 
   // Dynamic filter: if an action is already accessible in the user's Mobile Bottom Navigation Bar, remove it from dashboard Quick Actions
@@ -361,61 +364,43 @@ export default function DashboardClient({
       navId: 'chat',
       href: '/chat',
       title: 'AI Assistant',
-      desc: 'Chat with your personal assistant powered by Gemini for insights & organization.',
-      icon: <MessageSquare size={18} />,
-      border: 'border-indigo-500/20 hover:border-indigo-500/40',
-      gradient: 'from-indigo-950/40 to-slate-900',
-      iconBg: 'bg-indigo-500/20 text-indigo-400',
+      desc: 'Plan tasks, summarize notes, and query your workspace data.',
+      icon: <MessageSquare size={17} strokeWidth={1.75} />,
     },
     {
       navId: 'focus',
       href: '/focus',
       title: 'Focus Mode',
-      desc: 'Pomodoro deep work timer with customizable focus & break times and ambient rain sound.',
-      icon: <Flame size={18} />,
-      border: 'border-amber-500/20 hover:border-amber-500/40',
-      gradient: 'from-amber-950/40 to-slate-900',
-      iconBg: 'bg-amber-500/20 text-amber-400',
+      desc: 'Timed deep-work sprints with custom durations and ambient rain.',
+      icon: <Flame size={17} strokeWidth={1.75} />,
     },
     {
       navId: 'qr',
       href: '/qr',
       title: 'QR Code Studio',
-      desc: 'Generate QR codes for URLs, Wi-Fi, vCard contacts, WhatsApp & Crypto.',
-      icon: <QrCode size={18} />,
-      border: 'border-cyan-500/20 hover:border-cyan-500/40',
-      gradient: 'from-cyan-950/40 to-slate-900',
-      iconBg: 'bg-cyan-500/20 text-cyan-400',
+      desc: 'Create QR codes for URLs, Wi-Fi networks, and contact cards.',
+      icon: <QrCode size={17} strokeWidth={1.75} />,
     },
     {
       navId: 'enhance',
       href: '/enhance',
       title: 'Photo Enhancer',
-      desc: 'Restore clarity, de-blur edges, upscale 2x/4x & enhance details with AI.',
-      icon: <Wand2 size={18} />,
-      border: 'border-indigo-500/20 hover:border-indigo-500/40',
-      gradient: 'from-indigo-950/40 to-slate-900',
-      iconBg: 'bg-indigo-500/20 text-indigo-400',
+      desc: 'Restore sharpness and upscale photos locally in your browser.',
+      icon: <Wand2 size={17} strokeWidth={1.75} />,
     },
     {
       navId: 'review',
       href: '/review',
       title: 'Sunday Life Review',
-      desc: 'Weekly savings rate, task performance & downloadable AI PDF report with tables.',
-      icon: <Award size={18} />,
-      border: 'border-purple-500/20 hover:border-purple-500/40',
-      gradient: 'from-purple-950/40 to-slate-900',
-      iconBg: 'bg-purple-500/20 text-purple-400',
+      desc: 'Weekly savings rate, focus output, and downloadable PDF summary.',
+      icon: <Award size={17} strokeWidth={1.75} />,
     },
     {
       navId: 'new-year',
       href: '/new-year',
       title: '2027 New Year Studio',
-      desc: 'Co-think 2027 goals with AI or import a Year Plan PDF directly into Tasks & Habits.',
-      icon: <Sparkles size={18} />,
-      border: 'border-amber-500/30 hover:border-amber-400/50',
-      gradient: 'from-amber-950/35 to-slate-900',
-      iconBg: 'bg-amber-500/20 text-amber-300',
+      desc: 'Draft 2027 goals or import a Year Plan PDF into queued tasks.',
+      icon: <Sparkles size={17} strokeWidth={1.75} />,
     },
   ];
 
@@ -424,36 +409,36 @@ export default function DashboardClient({
 
   if (loading) {
     return (
-      <div className="space-y-8 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
-        <header className="pt-2 space-y-2">
-          <div className="h-8 w-64 max-w-full rounded-lg bg-slate-800" />
-          <div className="h-4 w-40 rounded-md bg-slate-800/60" />
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
+        <header className="space-y-2 pt-2">
+          <div className="h-8 w-64 max-w-full rounded-lg bg-[var(--bg-elevated)]" />
+          <div className="h-4 w-40 rounded-md bg-[var(--bg-surface)]" />
         </header>
 
-        <div className="h-24 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4 flex items-center justify-between">
+        <div className="flex h-20 items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="space-y-2">
-            <div className="h-4 w-40 rounded bg-slate-800" />
-            <div className="h-3 w-28 rounded bg-slate-800/60" />
+            <div className="h-4 w-40 rounded bg-[var(--bg-elevated)]" />
+            <div className="h-3 w-28 rounded bg-[var(--bg-elevated)]/60" />
           </div>
-          <div className="h-9 w-24 rounded-xl bg-slate-800" />
+          <div className="h-8 w-24 rounded-lg bg-[var(--bg-elevated)]" />
         </div>
 
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-28 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 space-y-3">
-              <div className="h-3.5 w-24 rounded bg-slate-800" />
-              <div className="h-7 w-16 rounded bg-slate-800/90" />
-              <div className="h-2.5 w-28 rounded bg-slate-800/60" />
+            <div key={i} className="h-28 space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+              <div className="h-3.5 w-24 rounded bg-[var(--bg-elevated)]" />
+              <div className="h-7 w-16 rounded bg-[var(--bg-elevated)]" />
+              <div className="h-2.5 w-28 rounded bg-[var(--bg-elevated)]/60" />
             </div>
           ))}
         </section>
 
-        <section className="grid gap-4 md:grid-cols-3">
+        <section className="grid gap-3 md:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-36 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 space-y-3">
-              <div className="h-4 w-32 rounded bg-slate-800" />
-              <div className="h-3 w-full rounded bg-slate-800/60" />
-              <div className="h-3 w-3/4 rounded bg-slate-800/50" />
+            <div key={i} className="h-32 space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+              <div className="h-4 w-32 rounded bg-[var(--bg-elevated)]" />
+              <div className="h-3 w-full rounded bg-[var(--bg-elevated)]/60" />
+              <div className="h-3 w-3/4 rounded bg-[var(--bg-elevated)]/40" />
             </div>
           ))}
         </section>
@@ -462,33 +447,29 @@ export default function DashboardClient({
   }
 
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="space-y-6 animate-fade-in">
       {/* Header / Greeting */}
-      <header className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <header className="flex flex-col justify-between gap-3 pt-2 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-white sm:text-3xl">
-            {getGreeting()},{' '}
-            <span className="gradient-text">
-              {userName}
-            </span>
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-3xl">
+            {getGreeting()}, {userName}
           </h1>
-          <p className="mt-1 text-sm text-slate-400">{formatDate()}</p>
+          <p className="mt-1 text-sm text-zinc-400">{formatDate()}</p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             onClick={() => setWelcomeTourOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 px-3 py-1.5 text-xs font-semibold text-blue-200 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
           >
-            <Sparkles size={13} className="text-cyan-300" />
-            <span>App Tour</span>
+            <Compass size={13} strokeWidth={1.75} className="text-[var(--accent-text)]" />
+            <span>App tour</span>
           </button>
           <Link
             href="/guide"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-zinc-100"
           >
-            <Compass size={13} className="text-slate-400" />
             <span>Features</span>
           </Link>
         </div>
@@ -501,34 +482,27 @@ export default function DashboardClient({
       <ExamSurvivalBanner />
 
       {/* Summary Cards (Primary Daily Overview) */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {summaryCards.map((card) => (
           <Link
             key={card.title}
             href={card.href}
-            className={`group relative overflow-hidden rounded-xl border ${card.border} bg-gradient-to-br ${card.gradient} p-5 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] hover:shadow-lg hover:shadow-black/20`}
+            className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60"
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                  {card.title}
-                </p>
-                <p className="mt-2 text-2xl font-bold text-white">{card.value}</p>
-                <p className="mt-0.5 text-sm text-slate-400">{card.label}</p>
-              </div>
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800/60 ${card.iconColor}`}
-              >
+            <div className="flex items-center justify-between text-zinc-400">
+              <span className="text-xs font-medium uppercase tracking-wider">{card.title}</span>
+              <span className="text-zinc-400 group-hover:text-zinc-200 transition-colors">
                 {card.icon}
-              </div>
+              </span>
             </div>
-            <p className="mt-3 flex items-center gap-1 text-xs text-slate-500">
-              <TrendingUp size={12} />
-              {card.sub}
+            <p className={`mt-2.5 text-2xl font-semibold tracking-tight tabular-nums ${card.valueTone}`}>
+              {card.value}
             </p>
-            <div className="absolute bottom-0 right-0 translate-x-4 translate-y-4 opacity-5">
-              <div className={card.iconColor}>{card.icon}</div>
-            </div>
+            <p className="mt-0.5 text-xs text-zinc-400">{card.label}</p>
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-zinc-500 tabular-nums">
+              <TrendingUp size={12} strokeWidth={1.75} />
+              <span>{card.sub}</span>
+            </p>
           </Link>
         ))}
       </section>
@@ -540,15 +514,14 @@ export default function DashboardClient({
           title="Workspace Apps & Quick Actions"
           badge={`${platformTools.length + quickActions.length} shortcuts`}
           summary="Focus Timer, AI Chat, Weekly Review, Quick Add & utilities"
-          icon={<Zap size={16} />}
-          accent="blue"
+          icon={<Zap size={16} strokeWidth={1.75} />}
+          accent="slate"
         >
           <div className="space-y-6">
             {platformTools.length > 0 && (
               <div>
-                <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Sparkles size={14} className="text-blue-400" />
-                  Platform Apps &amp; Tools
+                <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Apps &amp; tools
                 </h2>
                 <div
                   className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
@@ -559,15 +532,15 @@ export default function DashboardClient({
                     <Link
                       key={tool.title}
                       href={tool.href}
-                      className={`group relative overflow-hidden rounded-2xl border ${tool.border} bg-gradient-to-br ${tool.gradient} p-4 transition hover:border-opacity-60 hover:scale-[1.01] active:scale-[0.98]`}
+                      className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
                     >
-                      <div className="flex items-center gap-3 mb-2">
-                        <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${tool.iconBg}`}>
+                      <div className="mb-2 flex items-center gap-2.5">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--bg-elevated)] text-[var(--accent-text)]">
                           {tool.icon}
                         </div>
-                        <h3 className="font-semibold text-white text-sm">{tool.title}</h3>
+                        <h3 className="text-sm font-medium text-zinc-100">{tool.title}</h3>
                       </div>
-                      <p className="text-xs text-slate-400">{tool.desc}</p>
+                      <p className="text-xs leading-relaxed text-zinc-400">{tool.desc}</p>
                     </Link>
                   ))}
                 </div>
@@ -576,23 +549,18 @@ export default function DashboardClient({
 
             {quickActions.length > 0 && (
               <div>
-                <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Zap size={13} className="text-yellow-400" />
-                  Quick Actions
+                <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Quick actions
                 </h2>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                   {quickActions.map((action) => (
                     <Link
                       key={action.label}
                       href={action.href}
-                      className="group flex items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/40 px-4 py-3.5 transition-all duration-200 hover:border-slate-600 hover:bg-slate-800/70 active:scale-95"
+                      className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-zinc-100"
                     >
-                      <span className={`${action.color} transition-transform duration-200 group-hover:scale-110`}>
-                        {action.icon}
-                      </span>
-                      <span className="text-sm font-medium text-slate-300 group-hover:text-white">
-                        {action.label}
-                      </span>
+                      <span className="text-[var(--accent-text)]">{action.icon}</span>
+                      <span className="truncate">{action.label}</span>
                     </Link>
                   ))}
                 </div>
@@ -609,32 +577,32 @@ export default function DashboardClient({
         badge={
           nyCountdown
             ? nyCountdown.isPostNewYear
-              ? 'Happy 2027!'
+              ? 'Happy 2027'
               : `${nyCountdown.days}d ${nyCountdown.hours}h left`
             : '2027 Plan'
         }
-        summary="Co-think your 2027 goals with AI or import a Year Plan PDF"
-        icon={<Sparkles size={16} />}
-        accent="amber"
+        summary="Draft your 2027 goals with AI or import a Year Plan PDF"
+        icon={<Sparkles size={16} strokeWidth={1.75} />}
+        accent="slate"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm font-semibold text-white">
-            Co-think your 2027 goals with AI or import an external Year Plan PDF into Tasks &amp; Habits
+          <p className="max-w-[65ch] text-sm text-zinc-300">
+            Draft 2027 goals or import an external Year Plan PDF into queued Tasks &amp; Habits.
           </p>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
               href="/new-year"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 hover:brightness-110 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
             >
-              <Sparkles size={14} />
-              <span>Design 2027 Plan</span>
+              <Sparkles size={14} strokeWidth={1.75} />
+              <span>Design 2027 plan</span>
             </Link>
             <Link
               href="/new-year"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
             >
-              <Upload size={14} />
-              <span>Upload Plan PDF</span>
+              <Upload size={14} strokeWidth={1.75} />
+              <span>Upload plan PDF</span>
             </Link>
           </div>
         </div>

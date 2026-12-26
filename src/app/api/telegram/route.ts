@@ -265,11 +265,12 @@ export async function POST(req: NextRequest) {
         if (!handled && transcript) {
           await forwardToInternalAi(token, chatId, transcript, senderName, supabaseAdmin, ownerUserId);
         }
-      } catch (voiceErr: any) {
+      } catch (voiceErr: unknown) {
+        console.error('[/api/telegram] Voice processing error:', voiceErr);
         await sendTelegramMarkdown(
           token,
           chatId,
-          `⚠️ Voice processing error: ${voiceErr?.message || 'Could not transcribe audio.'}`
+          '⚠️ Voice processing error: Could not transcribe audio right now. Please try a clearer clip or text message.'
         );
       }
       return NextResponse.json({ status: 'ok', mode: 'voice' });
@@ -288,11 +289,12 @@ export async function POST(req: NextRequest) {
           caption,
           chatId
         );
-      } catch (photoErr: any) {
+      } catch (photoErr: unknown) {
+        console.error('[/api/telegram] Photo scan error:', photoErr);
         await sendTelegramMarkdown(
           token,
           chatId,
-          `⚠️ Photo scan error: ${photoErr?.message || 'Could not analyze image.'}`
+          '⚠️ Photo scan error: Could not analyze image right now. Please try another photo.'
         );
       }
       return NextResponse.json({ status: 'ok', mode: 'photo' });
@@ -314,11 +316,12 @@ export async function POST(req: NextRequest) {
           caption,
           chatId
         );
-      } catch (docErr: any) {
+      } catch (docErr: unknown) {
+        console.error('[/api/telegram] Document import error:', docErr);
         await sendTelegramMarkdown(
           token,
           chatId,
-          `⚠️ Document import error: ${docErr?.message || 'Could not parse Year Plan PDF.'}`
+          '⚠️ Document import error: Could not parse this Year Plan document right now.'
         );
       }
       return NextResponse.json({ status: 'ok', mode: 'document' });
@@ -362,11 +365,8 @@ export async function POST(req: NextRequest) {
 }
 
 /**
- * Handles `GET /api/telegram` as a health-check endpoint confirming the webhook route is active.
+ * Handles `GET /api/telegram` as a minimal liveness endpoint.
  */
 export async function GET() {
-  return NextResponse.json({
-    status: 'online',
-    description: 'Evolve Platform Telegram Chief of Staff webhook is live.',
-  });
+  return NextResponse.json({ ok: true });
 }

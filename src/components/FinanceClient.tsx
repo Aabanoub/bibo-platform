@@ -31,7 +31,8 @@ import {
   Sparkles,
   Sliders,
 } from 'lucide-react';
-import { CATEGORIES, CATEGORY_EMOJI, QUICK_AMOUNTS } from '@/lib/finance-constants';
+import { CATEGORIES, QUICK_AMOUNTS } from '@/lib/finance-constants';
+import FinanceCategoryIcon from '@/components/FinanceCategoryIcon';
 import DopamineEconomyCard from '@/components/DopamineEconomyCard';
 import PaydayChecklistCard from '@/components/PaydayChecklistCard';
 import CollapsibleSection from '@/components/ui/CollapsibleSection';
@@ -96,6 +97,7 @@ export default function FinanceClient({
   const [formDate, setFormDate] = useState(toLocalDateStr());
   const [submitting, setSubmitting] = useState(false);
   const [deletingInModal, setDeletingInModal] = useState(false);
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState(false);
 
   // Filters
   const [showFilters, setShowFilters] = useState(false);
@@ -160,7 +162,7 @@ export default function FinanceClient({
     } catch (e) {
       console.error('fetchSalaryData error:', e);
     }
-  }, [supabase]);
+  }, [supabase, activeUserId]);
 
   /**
    * Hydrates transactions immediately from SWR cache (`finance_<uid>`) when
@@ -184,16 +186,27 @@ export default function FinanceClient({
         setLoading(false);
       }
 
-      const { data, error: err } = await supabase
-        .from('transactions')
-        .select('id, user_id, amount, type, category, description, receipt_url, date, created_at')
-        .eq('user_id', uid)
-        .order('date', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(2000);
+      const PAGE_SIZE = 1000;
+      const MAX_PAGES = 10;
+      const allRows: any[] = [];
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const from = page * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        const { data, error: err } = await supabase
+          .from('transactions')
+          .select('id, user_id, amount, type, category, description, receipt_url, date, created_at')
+          .eq('user_id', uid)
+          .order('date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .range(from, to);
 
-      if (err) throw err;
-      const parsed = ((data as any[]) ?? []).map((t) => ({
+        if (err) throw err;
+        const batch = data ?? [];
+        allRows.push(...batch);
+        if (batch.length < PAGE_SIZE) break;
+      }
+
+      const parsed = allRows.map((t) => ({
         ...t,
         amount: Number(t.amount) || 0,
       }));
@@ -204,7 +217,7 @@ export default function FinanceClient({
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, [supabase, activeUserId]);
 
   // ---------------------------------------------------------------------------
   // Single Mount Auth + Data Load + Supabase Realtime Subscriptions
@@ -350,6 +363,7 @@ export default function FinanceClient({
    */
   const openEditModal = (t: Transaction, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    setConfirmDeleteTx(false);
     setEditingTransaction(t);
     setFormAmount(t.amount ? t.amount.toString() : '');
     setFormType(t.type);
@@ -366,6 +380,7 @@ export default function FinanceClient({
   const closeModal = () => {
     setModalOpen(false);
     setEditingTransaction(null);
+    setConfirmDeleteTx(false);
     setSubmitting(false);
     setDeletingInModal(false);
   };
@@ -620,9 +635,17 @@ export default function FinanceClient({
     setVisibleCount(40);
   }, [debouncedSearchQuery, filterType, filterCategory, filterDateFrom, filterDateTo]);
 
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const currentMonthName = now.toLocaleString('default', { month: 'long', year: 'numeric' });
+  const currentDateKey = toLocalDateStr(new Date());
+  const currentMonth = currentDateKey.slice(0, 7);
+  const [currentYearNum, currentMonthNum] = currentMonth.split('-').map(Number);
+  const currentMonthName = useMemo(
+    () =>
+      new Date(currentYearNum, currentMonthNum - 1, 1).toLocaleString('default', {
+        month: 'long',
+        year: 'numeric',
+      }),
+    [currentYearNum, currentMonthNum]
+  );
 
   // All-time totals
   const allTimeIncome = useMemo(
@@ -675,7 +698,7 @@ export default function FinanceClient({
 
   // Daily Spending Chart (Current Month)
   const dailySpending = useMemo(() => {
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const daysInMonth = new Date(currentYearNum, currentMonthNum, 0).getDate();
     const spending: { day: number; amount: number }[] = [];
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -686,7 +709,7 @@ export default function FinanceClient({
       spending.push({ day: d, amount: dayTotal });
     }
     return spending;
-  }, [monthlyTransactions, currentMonth, now]);
+  }, [monthlyTransactions, currentMonth, currentYearNum, currentMonthNum]);
 
   const actualMaxSpending = Math.max(...dailySpending.map((d) => d.amount), 0);
   const maxSpending = Math.max(actualMaxSpending, 1);
@@ -884,7 +907,7 @@ export default function FinanceClient({
                   <option value="">All Categories</option>
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
-                      {CATEGORY_EMOJI[c]} {c}
+                      {c}
                     </option>
                   ))}
                 </select>
@@ -934,7 +957,7 @@ export default function FinanceClient({
         {/* Metrics Cards Grid (Net Balance at the Top) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
           {/* Net Balance Card (Top Priority - Full width on mobile, 1st on desktop) */}
-          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-850 border border-slate-800/90 shadow-md relative overflow-hidden group">
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] relative overflow-hidden">
             <div className="flex items-center justify-between mb-1.5">
               <span className="flex items-center gap-2 text-xs font-semibold text-slate-300">
                 <DollarSign className="w-4 h-4 text-blue-400" /> Net Balance
@@ -1126,8 +1149,8 @@ export default function FinanceClient({
             </div>
 
             {/* Hint for mobile users */}
-            <span className="text-[11px] text-slate-400 hidden sm:inline-block">
-              💡 Tap any transaction to edit
+            <span className="text-[11px] text-zinc-400 hidden sm:inline-block">
+              Click any transaction to edit
             </span>
           </div>
 
@@ -1169,13 +1192,13 @@ export default function FinanceClient({
                   >
                     {/* Category Icon Badge */}
                     <div
-                      className={`w-11 h-11 rounded-2xl flex items-center justify-center text-xl flex-shrink-0 border transition-transform group-hover:scale-105 ${
+                      className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 border ${
                         isIncome
                           ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
                           : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
                       }`}
                     >
-                      {CATEGORY_EMOJI[t.category ?? 'Other'] ?? '📦'}
+                      <FinanceCategoryIcon category={t.category} size={17} />
                     </div>
 
                     {/* Transaction Details */}
@@ -1253,7 +1276,7 @@ export default function FinanceClient({
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md overflow-y-auto overscroll-contain animate-in fade-in duration-200">
           <div
-            className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-2xl max-h-[88dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain pb-4 shadow-2xl animate-in zoom-in-95 sm:slide-in-from-bottom-0 slide-in-from-bottom-8 duration-200 sm:my-auto"
+            className="w-full max-w-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl max-h-[88dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain pb-4 shadow-lg animate-in fade-in duration-150 sm:my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Mobile Drag Indicator */}
@@ -1395,7 +1418,7 @@ export default function FinanceClient({
                             : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-850'
                         }`}
                       >
-                        <span className="text-base shrink-0">{CATEGORY_EMOJI[cat]}</span>
+                        <FinanceCategoryIcon category={cat} size={14} className="shrink-0 text-zinc-400" />
                         <span className="truncate">{cat}</span>
                       </button>
                     );
@@ -1463,18 +1486,35 @@ export default function FinanceClient({
               {/* Footer Actions */}
               <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
                 {editingTransaction ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (confirm('Are you sure you want to delete this transaction?')) {
-                        deleteTransaction(editingTransaction.id);
-                      }
-                    }}
-                    className="px-3 py-2 rounded-xl text-xs font-medium bg-red-950/40 border border-red-800/60 hover:bg-red-900/60 text-red-300 transition-colors flex items-center gap-1.5"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
+                  confirmDeleteTx ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deletingInModal}
+                        onClick={() => deleteTransaction(editingTransaction.id)}
+                        className="px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Confirm Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTx(false)}
+                        className="px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800"
+                      >
+                        Keep
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteTx(true)}
+                      className="px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium bg-red-950/40 border border-red-800/60 hover:bg-red-900/60 text-red-300 transition-colors flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"

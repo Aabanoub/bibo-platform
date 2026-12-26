@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { isWinterHolidaySeason } from '@/lib/seasonal-event';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface EvolveLogoMarkProps {
   size?: 28 | 32 | 64;
@@ -11,14 +12,16 @@ interface EvolveLogoMarkProps {
 
 /**
  * Renders the Evolve rounded logo badge with a playful seasonal red Santa hat
- * tilted on the top corner during the holiday season (silently reverting after Jan 15).
+ * tilted on the top corner during the holiday season (silently reverting after Jan 15
+ * unless overridden by the platform owner).
  */
 export default function EvolveLogoMark({ size = 32, className = '' }: EvolveLogoMarkProps) {
+  const { platformConfig } = useNavigation();
   const [showHat, setShowHat] = useState(false);
 
   useEffect(() => {
-    setShowHat(isWinterHolidaySeason(new Date()));
-  }, []);
+    setShowHat(isWinterHolidaySeason(new Date(), platformConfig.seasonalOverride));
+  }, [platformConfig.seasonalOverride]);
 
   const boxSizeClass =
     size === 64

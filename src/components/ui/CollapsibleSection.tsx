@@ -14,34 +14,34 @@ const ACCENT_STYLES: Record<
   }
 > = {
   blue: {
-    border: 'border-blue-500/25 hover:border-blue-500/40',
-    iconBg: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
-    badge: 'bg-blue-500/15 text-blue-200 border-blue-500/30',
+    border: 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+    iconBg: 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--border-subtle)]',
+    badge: 'bg-[var(--bg-elevated)] text-zinc-300 border-[var(--border-subtle)]',
   },
   purple: {
-    border: 'border-purple-500/25 hover:border-purple-500/40',
-    iconBg: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
-    badge: 'bg-purple-500/15 text-purple-200 border-purple-500/30',
+    border: 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+    iconBg: 'bg-[var(--bg-elevated)] text-zinc-300 border-[var(--border-subtle)]',
+    badge: 'bg-[var(--bg-elevated)] text-zinc-300 border-[var(--border-subtle)]',
   },
   emerald: {
-    border: 'border-emerald-500/25 hover:border-emerald-500/40',
-    iconBg: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    badge: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30',
+    border: 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+    iconBg: 'bg-[var(--bg-elevated)] text-emerald-400 border-[var(--border-subtle)]',
+    badge: 'bg-[var(--bg-elevated)] text-zinc-300 border-[var(--border-subtle)]',
   },
   amber: {
-    border: 'border-amber-500/30 hover:border-amber-500/45',
-    iconBg: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    badge: 'bg-amber-500/15 text-amber-200 border-amber-500/30',
+    border: 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+    iconBg: 'bg-[var(--bg-elevated)] text-amber-400 border-[var(--border-subtle)]',
+    badge: 'bg-[var(--bg-elevated)] text-amber-300 border-[var(--border-subtle)]',
   },
   rose: {
-    border: 'border-rose-500/35 hover:border-rose-500/50',
-    iconBg: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-    badge: 'bg-rose-500/20 text-rose-200 border-rose-500/35',
+    border: 'border-rose-500/30 hover:border-rose-500/45',
+    iconBg: 'bg-rose-500/10 text-rose-300 border-rose-500/25',
+    badge: 'bg-rose-500/10 text-rose-200 border-rose-500/25',
   },
   slate: {
-    border: 'border-slate-800 hover:border-slate-700',
-    iconBg: 'bg-slate-800 text-slate-300 border-slate-700',
-    badge: 'bg-slate-800 text-slate-300 border-slate-700',
+    border: 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+    iconBg: 'bg-[var(--bg-elevated)] text-zinc-300 border-[var(--border-subtle)]',
+    badge: 'bg-[var(--bg-elevated)] text-zinc-300 border-[var(--border-subtle)]',
   },
 };
 
@@ -111,55 +111,55 @@ export default function CollapsibleSection({
 
   return (
     <section
-      className={`rounded-2xl border bg-slate-900/75 backdrop-blur-sm overflow-hidden transition-colors shadow-sm ${styles.border} ${className}`}
+      className={`rounded-xl border bg-[var(--bg-surface)] overflow-hidden transition-colors ${styles.border} ${className}`}
     >
       <button
         type="button"
         onClick={handleToggle}
         aria-expanded={isOpen}
-        className="w-full px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition-colors select-none"
+        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-elevated)]/60 transition-colors select-none"
       >
         <div className="flex items-center gap-3 min-w-0 flex-1">
           {icon && (
             <div
-              className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${styles.iconBg}`}
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${styles.iconBg}`}
             >
               {icon}
             </div>
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs sm:text-sm font-semibold text-white">{title}</span>
+              <span className="text-sm font-medium text-zinc-100">{title}</span>
               {badge && (
                 <span
-                  className={`text-[10px] sm:text-[11px] font-semibold px-2 py-0.5 rounded-full border ${styles.badge}`}
+                  className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${styles.badge}`}
                 >
                   {badge}
                 </span>
               )}
             </div>
             {summary && (
-              <p className="text-[11px] sm:text-xs text-slate-400 truncate mt-0.5">
+              <p className="text-xs text-zinc-400 truncate mt-0.5">
                 {summary}
               </p>
             )}
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 shrink-0 pl-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 shrink-0 pl-2">
           <span className="hidden sm:inline">{isOpen ? 'Hide' : 'Show'}</span>
           <span
-            className={`flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 transition-transform duration-200 ${
-              isOpen ? 'rotate-180 text-white' : ''
+            className={`flex h-7 w-7 items-center justify-center rounded-md bg-[var(--bg-elevated)] text-zinc-300 transition-transform duration-150 ${
+              isOpen ? 'rotate-180 text-zinc-100' : ''
             }`}
           >
-            <ChevronDown size={15} />
+            <ChevronDown size={15} strokeWidth={1.75} />
           </span>
         </span>
       </button>
 
       {isOpen && (
-        <div className="border-t border-slate-800/80 p-3.5 sm:p-4 bg-slate-950/35">
+        <div className="border-t border-[var(--border-subtle)] p-4 bg-[var(--bg-canvas)]/40">
           {children}
         </div>
       )}

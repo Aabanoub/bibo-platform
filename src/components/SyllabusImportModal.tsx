@@ -200,7 +200,7 @@ export default function SyllabusImportModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border border-slate-800 bg-[#0b1120] p-5 sm:p-6 shadow-2xl space-y-4 my-auto"
+        className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-lg space-y-4 my-auto"
       >
         <div className="flex items-start justify-between pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5">

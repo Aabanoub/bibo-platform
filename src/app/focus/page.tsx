@@ -329,6 +329,31 @@ export default function FocusPage() {
     };
   }, [loadTasks]);
 
+  /**
+   * Stops the active timer, plays the appropriate completion alarm, increments
+   * `completedSessions` after focus blocks, and transitions to the next mode
+   * (every 4th focus session schedules a `longBreak`).
+   */
+  const handleSessionComplete = useCallback(() => {
+    setIsRunning(false);
+
+    if (mode === 'focus') {
+      playStudyFinishedAlarm();
+      recordPomodoroFocusMinutes(Math.max(1, Math.round(durations.focus / 60)));
+      setCompletedSessions((prevCount) => {
+        const nextCount = prevCount + 1;
+        const nextMode = nextCount % 4 === 0 ? 'longBreak' : 'shortBreak';
+        setMode(nextMode);
+        setTimeLeft(durations[nextMode]);
+        return nextCount;
+      });
+    } else {
+      playBreakFinishedAlarm();
+      setMode('focus');
+      setTimeLeft(durations.focus);
+    }
+  }, [mode, durations]);
+
   // Handle Timer ticking
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
@@ -345,7 +370,7 @@ export default function FocusPage() {
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [isRunning, timeLeft]);
+  }, [isRunning, timeLeft, handleSessionComplete]);
 
   // Handle ambient sound toggle
   useEffect(() => {
@@ -359,28 +384,6 @@ export default function FocusPage() {
   // -------------------------------------------------------------------------
   // Timer Controls, Duration Settings & Task Completion
   // -------------------------------------------------------------------------
-
-  /**
-   * Stops the active timer, plays the appropriate completion alarm, increments
-   * `completedSessions` after focus blocks, and transitions to the next mode
-   * (every 4th focus session schedules a `longBreak`).
-   */
-  const handleSessionComplete = () => {
-    setIsRunning(false);
-
-    if (mode === 'focus') {
-      playStudyFinishedAlarm();
-      recordPomodoroFocusMinutes(Math.max(1, Math.round(durations.focus / 60)));
-      setCompletedSessions((c) => c + 1);
-      const nextMode = (completedSessions + 1) % 4 === 0 ? 'longBreak' : 'shortBreak';
-      setMode(nextMode);
-      setTimeLeft(durations[nextMode]);
-    } else {
-      playBreakFinishedAlarm();
-      setMode('focus');
-      setTimeLeft(durations.focus);
-    }
-  };
 
   /**
    * Pauses the timer and switches directly to the chosen Pomodoro `Mode`,
@@ -646,7 +649,7 @@ export default function FocusPage() {
                 {timeFormatted}
               </span>
               <span className="mt-2 text-xs font-medium uppercase tracking-wider text-zinc-400">
-                {isRunning ? (mode === 'focus' ? '⚡ In Deep Work' : '☕ Relaxing') : 'Paused'}
+                {isRunning ? (mode === 'focus' ? 'In Deep Work' : 'Relaxing') : 'Paused'}
               </span>
             </div>
           </div>
@@ -820,7 +823,7 @@ export default function FocusPage() {
       {/* Customize Timer Modal */}
       {settingsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto overscroll-contain animate-fade-in">
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl space-y-5 text-left animate-scale-in my-auto">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-lg space-y-5 text-left animate-scale-in my-auto">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400">

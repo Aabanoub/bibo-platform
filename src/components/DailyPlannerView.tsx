@@ -1178,7 +1178,7 @@ export default function DailyPlannerView({
             type="button"
             onClick={handleGeneratePlan}
             disabled={isSaving}
-            className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white text-xs font-bold shadow-md shadow-blue-500/20 hover:brightness-110 active:scale-95 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed transition-all flex items-center gap-1.5"
+            className="px-4 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
           >
             {isSaving ? (
               <>
@@ -1265,15 +1265,15 @@ export default function DailyPlannerView({
             <span>Day Progress</span>
             <span className="text-xs font-bold text-white font-mono">{progressPercent}%</span>
           </div>
-          <div className="mt-2.5 h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+          <div className="mt-2.5 h-1.5 w-full bg-[var(--bg-elevated)] rounded-full overflow-hidden">
             <div
-              className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-blue-500 to-emerald-400"
+              className="h-full rounded-full transition-all duration-500 bg-emerald-500"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
-          <p className="text-[11px] text-slate-500 mt-1.5">
+          <p className="text-[11px] text-zinc-400 mt-1.5">
             {completedTasks === totalTasks && totalTasks > 0
-              ? '🎉 Day completed!'
+              ? 'Day completed'
               : `${remainingTasks} tasks left to finish`}
           </p>
         </div>
@@ -1387,24 +1387,24 @@ export default function DailyPlannerView({
 
               {/* Digital Countdown Timer Display */}
               <div
-                className={`w-full max-w-lg p-6 sm:p-8 rounded-3xl border shadow-2xl backdrop-blur-xl transition-all ${
+                className={`w-full max-w-lg p-6 sm:p-8 rounded-2xl border shadow-lg backdrop-blur-md transition-colors ${
                   isBreakSession
-                    ? 'bg-gradient-to-b from-amber-950/40 to-slate-900/90 border-amber-500/30 shadow-amber-950/40'
-                    : 'bg-gradient-to-b from-blue-950/40 to-slate-900/90 border-blue-500/30 shadow-blue-950/40'
+                    ? 'bg-[var(--bg-surface)] border-amber-500/30'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
                 }`}
               >
                 {/* Big Monospace Digits */}
-                <div className="text-7xl sm:text-8xl md:text-9xl font-black font-mono tracking-tight text-white drop-shadow-[0_0_40px_rgba(59,130,246,0.35)] select-none">
+                <div className="text-7xl sm:text-8xl md:text-9xl font-bold font-mono tracking-tight tabular-nums text-zinc-100 select-none">
                   {formattedTime}
                 </div>
 
                 {/* Progress Bar */}
-                <div className="w-full bg-slate-800/80 rounded-full h-3 mt-6 overflow-hidden border border-slate-700/60 p-0.5">
+                <div className="w-full bg-[var(--bg-elevated)] rounded-full h-2 mt-6 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-1000 ease-linear ${
                       isBreakSession
-                        ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
-                        : 'bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-400'
+                        ? 'bg-amber-500'
+                        : 'bg-[var(--accent)]'
                     }`}
                     style={{ width: `${progressPercent}%` }}
                   />
@@ -1549,14 +1549,14 @@ export default function DailyPlannerView({
                   onClick={() => {
                     if (activeSession && !isCompletingSession) handleFinishTimer(activeSession);
                   }}
-                  className={`w-full sm:w-1/2 py-4 px-6 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center gap-2.5 text-white transition-all shadow-xl ${
+                  className={`w-full sm:w-1/2 py-3.5 px-6 rounded-xl font-semibold text-sm sm:text-base flex items-center justify-center gap-2 text-white transition-colors ${
                     isCompletingSession
                       ? 'opacity-60 cursor-not-allowed pointer-events-none'
-                      : 'active:scale-95'
+                      : ''
                   } ${
                     isBreakSession
-                      ? 'bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 shadow-amber-500/25 border border-amber-400/30'
-                      : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-500/25 border border-emerald-400/30'
+                      ? 'bg-amber-600 hover:bg-amber-500'
+                      : 'bg-emerald-600 hover:bg-emerald-500'
                   }`}
                   title={isCompletingSession ? 'Saving...' : 'Complete Session'}
                 >
@@ -1600,10 +1600,10 @@ export default function DailyPlannerView({
         return (
           <div
             data-timer-control="true"
-            className={`p-4 rounded-2xl border shadow-xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in ${
+            className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 animate-in fade-in ${
               isBreakSession
-                ? 'bg-gradient-to-r from-amber-950/70 via-slate-900 to-yellow-950/70 border-amber-500/40'
-                : 'bg-gradient-to-r from-blue-950/60 via-slate-900 to-indigo-950/60 border-blue-500/40'
+                ? 'bg-[var(--bg-surface)] border-amber-500/35'
+                : 'bg-[var(--bg-surface)] border-[var(--accent)]/40'
             }`}
           >
             <div className="flex items-center gap-3">
@@ -1784,7 +1784,10 @@ export default function DailyPlannerView({
                   <span>Generating AI Daily Plan...</span>
                 </>
               ) : (
-                <span>✨ Generate AI Daily Plan</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Generate AI Daily Plan</span>
+                </span>
               )}
             </button>
           </div>
@@ -2058,7 +2061,7 @@ export default function DailyPlannerView({
       {/* ── PREFERENCES MODAL ── */}
       {isPreferencesOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 my-auto">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-lg space-y-4 animate-in fade-in my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-bold text-base text-white flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-blue-400" />
@@ -2206,7 +2209,7 @@ export default function DailyPlannerView({
       {/* ── TIME ADJUSTMENT MODAL ── */}
       {timeEditingSession && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 my-auto">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-lg space-y-4 animate-in fade-in my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
                 <Clock className="w-4 h-4 text-blue-400" />
@@ -2283,32 +2286,27 @@ export default function DailyPlannerView({
       {isNoScheduleAlertOpen && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
-          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
-            {/* Warning Icon Badge */}
-            <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping opacity-40" />
-              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/30 to-yellow-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 shadow-lg">
-                <Calendar className="w-8 h-8" />
-              </div>
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-lg space-y-5 text-center my-auto">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
+              <Calendar className="w-6 h-6" strokeWidth={1.75} />
             </div>
 
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
-                <AlertCircle className="w-3.5 h-3.5" />
-                <span>AI Daily Planner</span>
-              </div>
+              <p className="text-xs font-medium text-amber-300">
+                AI Daily Planner
+              </p>
 
               {/* Exact user-requested message */}
-              <div className="p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 to-amber-500/5 border border-amber-500/30 shadow-inner">
-                <p className="text-base sm:text-lg font-black text-amber-200 tracking-tight leading-snug">
+              <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <p className="text-sm sm:text-base font-semibold text-amber-200 leading-snug">
                   &ldquo;there is no schadual for today go to the (ai daily planner) first.&rdquo;
                 </p>
               </div>
 
-              <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
-                The AI needs to build your optimized day plan with smart study blocks and break intervals before generating your luxury schedule PDF.
+              <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
+                Build your daily plan with study blocks and break intervals before exporting your schedule PDF.
               </p>
             </div>
 
@@ -2320,7 +2318,7 @@ export default function DailyPlannerView({
                   setIsNoScheduleAlertOpen(false);
                   handleGeneratePlan();
                 }}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:brightness-110 disabled:opacity-50 disabled:pointer-events-none text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all"
+                className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 disabled:pointer-events-none text-white font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 {isSaving ? (
                   <Loader2 className="w-4 h-4 animate-spin text-purple-200" />
@@ -2348,14 +2346,11 @@ export default function DailyPlannerView({
       {isNoTasksAlertOpen && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
-          <div className="bg-slate-900 border border-blue-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-blue-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
-            <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-2xl bg-blue-500/20 animate-ping opacity-40" />
-              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500/30 to-indigo-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 shadow-lg">
-                <Sparkles className="w-8 h-8" />
-              </div>
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-lg space-y-5 text-center my-auto">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-text)]">
+              <Sparkles className="w-6 h-6" strokeWidth={1.75} />
             </div>
 
             <div className="space-y-2">
@@ -2381,27 +2376,22 @@ export default function DailyPlannerView({
       {isNoisyAlertOpen && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
-          <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl shadow-amber-500/10 space-y-5 animate-in zoom-in-95 text-center my-auto">
-            {/* Warning Icon Badge */}
-            <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping opacity-50" />
-              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/30 via-red-500/20 to-amber-600/30 border border-amber-500/40 flex items-center justify-center text-amber-400 shadow-lg">
-                <VolumeX className="w-8 h-8" />
-              </div>
+          <div className="bg-[var(--bg-surface)] border border-amber-500/40 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-lg space-y-5 text-center my-auto">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+              <VolumeX className="w-6 h-6" strokeWidth={1.75} />
             </div>
 
             {/* Header & Exact User Quote */}
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Noisy Area Detected</span>
-              </div>
+              <p className="text-xs font-medium text-amber-300">
+                Noisy Area Detected
+              </p>
 
               {/* Exact user-requested message */}
-              <div className="p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 to-amber-500/5 border border-amber-500/30 shadow-inner">
-                <p className="text-base sm:text-lg font-black text-amber-200 tracking-tight leading-snug">
+              <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <p className="text-sm sm:text-base font-semibold text-amber-200 leading-snug">
                   “this is not a study mood don&apos;t trick your self go to better place”
                 </p>
               </div>
@@ -2461,7 +2451,7 @@ export default function DailyPlannerView({
                     }
                   }
                 }}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 active:scale-[0.98] transition-all"
+                className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Play className="w-4 h-4 fill-white" />
                 <span>I&apos;m in a Quiet Place (Resume Timer)</span>
@@ -2487,57 +2477,36 @@ export default function DailyPlannerView({
       {completedTimerModal && isMounted && createPortal(
         <div
           data-timer-control="true"
-          className="fixed inset-0 z-[1000000] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
         >
           <div
-            className={`bg-slate-900 border rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-5 animate-in zoom-in-95 text-center my-auto ${
-              completedTimerModal.type === 'study'
-                ? 'border-blue-500/50 shadow-blue-500/10'
-                : 'border-amber-500/50 shadow-amber-500/10'
-            }`}
+            className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-lg space-y-5 text-center my-auto"
           >
-            {/* Animated Alarm Icon */}
-            <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
-              <div
-                className={`absolute inset-0 rounded-2xl animate-ping opacity-40 ${
-                  completedTimerModal.type === 'study' ? 'bg-blue-500' : 'bg-amber-500'
-                }`}
-              />
-              <div
-                className={`relative w-16 h-16 rounded-2xl border flex items-center justify-center shadow-lg ${
-                  completedTimerModal.type === 'study'
-                    ? 'bg-gradient-to-br from-blue-600/30 to-indigo-600/30 border-blue-500/50 text-blue-300'
-                    : 'bg-gradient-to-br from-amber-600/30 to-yellow-600/30 border-amber-500/50 text-amber-300'
-                }`}
-              >
-                {completedTimerModal.type === 'study' ? (
-                  <Bell className="w-8 h-8 animate-bounce" />
-                ) : (
-                  <Coffee className="w-8 h-8 animate-bounce" />
-                )}
-              </div>
+            <div
+              className={`mx-auto w-12 h-12 rounded-xl border flex items-center justify-center ${
+                completedTimerModal.type === 'study'
+                  ? 'bg-[var(--accent-soft)] border-[var(--border-subtle)] text-[var(--accent-text)]'
+                  : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+              }`}
+            >
+              {completedTimerModal.type === 'study' ? (
+                <Bell className="w-6 h-6" strokeWidth={1.75} />
+              ) : (
+                <Coffee className="w-6 h-6" strokeWidth={1.75} />
+              )}
             </div>
 
             <div className="space-y-2">
-              <div
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
-                  completedTimerModal.type === 'study'
-                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
-                    : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>
-                  {completedTimerModal.type === 'study'
-                    ? 'Study Timer Finished!'
-                    : 'Break Time Finished!'}
-                </span>
-              </div>
-
-              <h3 className="text-lg font-black text-white">
+              <p className="text-xs font-medium text-[var(--accent-text)]">
                 {completedTimerModal.type === 'study'
-                  ? 'Session Complete! Great Job 🎉'
-                  : 'Time to Refocus! ⏰'}
+                  ? 'Study Timer Finished'
+                  : 'Break Time Finished'}
+              </p>
+
+              <h3 className="text-lg font-semibold tracking-tight text-zinc-100">
+                {completedTimerModal.type === 'study'
+                  ? 'Session Complete'
+                  : 'Time to Refocus'}
               </h3>
 
               <p className="text-xs text-slate-300 max-w-sm mx-auto leading-relaxed">

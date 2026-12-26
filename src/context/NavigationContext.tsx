@@ -60,6 +60,32 @@ export interface AuthUserSummary {
   avatar?: string;
 }
 
+interface PlatformPublicConfig {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  maintenanceEta: string;
+  signupMode: 'open' | 'invite_only' | 'paused';
+  seasonalOverride: 'auto' | 'force_on' | 'force_off';
+  userLocked: boolean;
+  lockedReason: string;
+  tier: 'standard' | 'beta' | 'vip';
+  tourResetAt: string;
+  features: Record<string, boolean>;
+}
+
+const DEFAULT_PUBLIC_CONFIG: PlatformPublicConfig = {
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  maintenanceEta: '',
+  signupMode: 'open',
+  seasonalOverride: 'auto',
+  userLocked: false,
+  lockedReason: '',
+  tier: 'standard',
+  tourResetAt: '',
+  features: {},
+};
+
 interface NavigationContextType {
   slots: [string, string, string, string];
   updateSlot: (slotIndex: 0 | 1 | 2 | 3, itemId: string) => void;
@@ -69,6 +95,8 @@ interface NavigationContextType {
   authReady: boolean;
   isOwner: boolean;
   currentUser: AuthUserSummary | null;
+  platformConfig: PlatformPublicConfig;
+  isFeatureEnabled: (featureKey: string) => boolean;
 }
 
 const NavigationContext = createContext<NavigationContextType>({
@@ -80,6 +108,8 @@ const NavigationContext = createContext<NavigationContextType>({
   authReady: false,
   isOwner: false,
   currentUser: null,
+  platformConfig: DEFAULT_PUBLIC_CONFIG,
+  isFeatureEnabled: () => true,
 });
 
 /** Maps a raw Supabase `User` object into the lightweight `AuthUserSummary` kept in shared context. */
@@ -102,6 +132,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   const [isStudyLockdownActive, setStudyLockdownActive] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AuthUserSummary | null>(null);
   const [isOwner, setIsOwner] = useState<boolean>(false);
+  const [platformConfig, setPlatformConfig] = useState<PlatformPublicConfig>(DEFAULT_PUBLIC_CONFIG);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [supabase] = useState(() => createClient());
 
@@ -181,15 +212,25 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
         setCurrentUser(toUserSummary(user));
 
-        const [profileRes, roleRes] = await Promise.all([
+        const [profileRes, roleRes, configRes] = await Promise.all([
           supabase.from('profiles').select('nav_slots').eq('id', user.id).maybeSingle(),
           fetch('/api/auth/role', { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : { isOwner: false }))
             .catch(() => ({ isOwner: false })),
+          fetch('/api/platform/config', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
         ]);
 
         if (active) {
           setIsOwner(Boolean(roleRes?.isOwner));
+          if (configRes && typeof configRes === 'object') {
+            setPlatformConfig({
+              ...DEFAULT_PUBLIC_CONFIG,
+              ...configRes,
+              features: configRes.features || {},
+            });
+          }
         }
 
         const profile = profileRes?.data;
@@ -296,6 +337,14 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     }
   };
 
+  const isFeatureEnabled = (featureKey: string): boolean => {
+    if (isOwner) return true;
+    if (Object.prototype.hasOwnProperty.call(platformConfig.features, featureKey)) {
+      return Boolean(platformConfig.features[featureKey]);
+    }
+    return true;
+  };
+
   return (
     <NavigationContext.Provider
       value={{
@@ -307,6 +356,8 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         authReady,
         isOwner,
         currentUser,
+        platformConfig,
+        isFeatureEnabled,
       }}
     >
       {children}

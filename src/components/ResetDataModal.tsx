@@ -122,7 +122,7 @@ export default function ResetDataModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto overscroll-contain">
-      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-red-500/30 bg-zinc-900 shadow-2xl my-auto">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-red-500/30 bg-[var(--bg-surface)] shadow-lg my-auto">
         {/* Header Banner */}
         <div className="flex items-center justify-between border-b border-zinc-800 bg-red-950/20 px-6 py-4">
           <div className="flex items-center gap-2.5">

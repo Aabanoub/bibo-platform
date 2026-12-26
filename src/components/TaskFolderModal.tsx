@@ -122,29 +122,10 @@ export default function TaskFolderModal({
   const isEditing = Boolean(initialFolder);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150 my-auto">
-        {/* Ambient Top Glow */}
-        <div
-          className="absolute -top-16 -right-16 w-36 h-36 rounded-full blur-3xl opacity-25 pointer-events-none"
-          style={{
-            backgroundColor:
-              color === 'blue'
-                ? '#0A84FF'
-                : color === 'purple'
-                ? '#9333ea'
-                : color === 'emerald'
-                ? '#10b981'
-                : color === 'amber'
-                ? '#f59e0b'
-                : color === 'rose'
-                ? '#f43f5e'
-                : '#06b6d4',
-          }}
-        />
-
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-lg relative animate-in fade-in duration-150 my-auto">
         {/* Modal Header */}
-        <div className="flex items-start justify-between pb-4 border-b border-slate-800/80 relative z-10">
+        <div className="flex items-start justify-between pb-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-3">
             <div className={`p-2.5 rounded-2xl border ${FOLDER_COLORS[color]?.bg} ${FOLDER_COLORS[color]?.border} ${FOLDER_COLORS[color]?.text}`}>
               {(() => {
@@ -336,9 +317,9 @@ export default function TaskFolderModal({
             </label>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: 'love' as const, label: '💚 Enjoy / Love It' },
-                { id: 'neutral' as const, label: '⚖️ Neutral' },
-                { id: 'heavy' as const, label: '🏋️ Heavy / Tough' },
+                { id: 'love' as const, label: 'Enjoyable' },
+                { id: 'neutral' as const, label: 'Neutral' },
+                { id: 'heavy' as const, label: 'Demanding' },
               ].map((opt) => (
                 <button
                   key={opt.id}

@@ -4,6 +4,7 @@ import { parseBrainDump, type BrainDumpRouteItem } from '@/lib/brain-dump';
 import { generatePlainText, getProviderKeys } from '@/lib/ai-providers';
 import { toLocalDateStr } from '@/lib/date-utils';
 import { CATEGORIES } from '@/lib/finance-constants';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -123,6 +124,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
 
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'voice_notes',
+      quotaBucket: 'ai_tools',
+      routeLabel: '/api/ai/brain-dump',
+    });
+    if (guardBlock) return guardBlock;
+
     const body = await req.json().catch(() => ({}));
     const rawText = typeof body?.text === 'string' ? body.text.trim().slice(0, 4000) : '';
     if (!rawText) {
@@ -239,6 +248,14 @@ export async function DELETE(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'voice_notes',
+      quotaBucket: 'ai_tools',
+      routeLabel: '/api/ai/brain-dump',
+    });
+    if (guardBlock) return guardBlock;
 
     const body = await req.json().catch(() => ({}));
     const items = Array.isArray(body?.items) ? body.items : [];

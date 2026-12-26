@@ -5,12 +5,12 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Sparkles,
-  PartyPopper,
+  CheckCircle2,
   AlertCircle,
   Archive,
   RefreshCw,
   Sliders,
+  Wallet,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { sendTelegramNotification } from '@/lib/notifications';
@@ -50,6 +50,8 @@ export default function PaydayChecklistCard({
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
 
   const checklist: ChecklistItem[] = useMemo(
@@ -216,7 +218,7 @@ export default function PaydayChecklistCard({
       onCycleCompleted();
     } catch (err: any) {
       console.error('Failed to complete distribution cycle:', err);
-      alert('Could not archive cycle: ' + (err.message || 'Unknown error'));
+      setActionError('Could not archive cycle: ' + (err.message || 'Unknown error'));
     } finally {
       setFinishing(false);
     }
@@ -224,13 +226,11 @@ export default function PaydayChecklistCard({
 
   // Archive Incomplete Cycle
   /**
-   * Prompts for confirmation and archives the current salary cycle with an
-   * `archived_incomplete` status in Supabase.
+   * Archives the current salary cycle with an `archived_incomplete` status in Supabase.
    */
   const handleArchiveIncomplete = async () => {
-    if (!confirm('Archive this distribution cycle as incomplete? It will be safely stored in your distribution history.')) {
-      return;
-    }
+    setConfirmArchive(false);
+    setActionError(null);
     setArchiving(true);
     try {
       const now = new Date().toISOString();
@@ -246,21 +246,22 @@ export default function PaydayChecklistCard({
       onCycleCompleted();
     } catch (err: any) {
       console.error('Failed to archive incomplete cycle:', err);
+      setActionError('Could not archive incomplete cycle. Please try again.');
     } finally {
       setArchiving(false);
     }
   };
 
   return (
-    <div className="mb-6 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 border border-emerald-500/30 shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-2 duration-300">
+    <div className="mb-6 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden animate-in fade-in duration-200">
       {/* Top Banner Header */}
-      <div className="p-4 sm:p-5 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="p-4 sm:p-5 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+          <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-emerald-400">
             {isAllDone ? (
-              <PartyPopper className="w-5 h-5 sm:w-6 sm:h-6 animate-bounce" />
+              <CheckCircle2 className="w-5 h-5" strokeWidth={1.75} />
             ) : (
-              <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
+              <Wallet className="w-5 h-5" strokeWidth={1.75} />
             )}
           </div>
           <div>
@@ -318,9 +319,9 @@ export default function PaydayChecklistCard({
       </div>
 
       {/* Progress Bar */}
-      <div className="w-full h-1.5 bg-slate-950">
+      <div className="w-full h-1 bg-[var(--bg-canvas)]">
         <div
-          className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
+          className="h-full bg-emerald-500 transition-all duration-300"
           style={{ width: `${percentageDone}%` }}
         />
       </div>
@@ -356,10 +357,10 @@ export default function PaydayChecklistCard({
                       {isUpdating && <RefreshCw className="w-3 h-3 animate-spin text-slate-400" />}
                     </div>
 
-                    {/* Category Emoji & Name */}
+                    {/* Category Name */}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-base">{item.emoji}</span>
+                        <Wallet className="w-3.5 h-3.5 text-zinc-400 shrink-0" strokeWidth={1.75} />
                         <span
                           className={`text-xs font-semibold truncate ${
                             isChecked ? 'line-through text-slate-400' : 'text-white'
@@ -397,11 +398,18 @@ export default function PaydayChecklistCard({
             })}
           </div>
 
-          {/* All Done Celebration Banner / Action Bar */}
+          {/* Action Error Banner */}
+          {actionError && (
+            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {actionError}
+            </div>
+          )}
+
+          {/* All Done Banner / Action Bar */}
           {isAllDone ? (
-            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row items-center justify-between gap-3 animate-in zoom-in-95 duration-200">
+            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex flex-col sm:flex-row items-center justify-between gap-3 animate-in fade-in duration-200">
               <div className="flex items-center gap-3">
-                <span className="text-2xl">🎉</span>
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" strokeWidth={1.75} />
                 <div>
                   <h4 className="text-xs sm:text-sm font-bold text-emerald-300">
                     All {totalCount} Envelopes Successfully Distributed!
@@ -434,9 +442,9 @@ export default function PaydayChecklistCard({
               </button>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] text-zinc-500">
               <span className="flex items-center gap-1">
-                💡 Checking categories marks distribution complete. No expenses or bank deductions are generated.
+                Checking categories marks distribution complete without generating expenses.
               </span>
 
               <div className="flex items-center gap-2 ml-auto">
@@ -448,15 +456,35 @@ export default function PaydayChecklistCard({
                   <Sliders className="w-3 h-3" />
                   <span>Edit Plan</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={archiving}
-                  onClick={handleArchiveIncomplete}
-                  className="hover:text-amber-400 transition-colors flex items-center gap-1 min-h-[28px] px-2 py-1 rounded-lg hover:bg-amber-500/10"
-                >
-                  <Archive className="w-3 h-3" />
-                  <span>Archive Incomplete</span>
-                </button>
+                {confirmArchive ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={archiving}
+                      onClick={handleArchiveIncomplete}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {archiving ? 'Archiving...' : 'Confirm Archive'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmArchive(false)}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => setConfirmArchive(true)}
+                    className="hover:text-amber-400 transition-colors flex items-center gap-1 min-h-[34px] px-2 py-1 rounded-lg hover:bg-amber-500/10"
+                  >
+                    <Archive className="w-3 h-3" />
+                    <span>Archive Incomplete</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

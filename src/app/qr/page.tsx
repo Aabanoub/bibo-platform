@@ -31,6 +31,7 @@ import {
   Circle,
   Square,
   ChevronDown,
+  Globe,
 } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -47,38 +48,32 @@ interface ColorPreset {
 
 interface PresetLogo {
   name: string;
-  icon: string;
   dataUri: string;
 }
 
 const PRESET_LOGOS: PresetLogo[] = [
   {
     name: 'WhatsApp',
-    icon: '💬',
     dataUri:
       'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="%2325D366"/><path fill="%23ffffff" d="M34.8 13.2C32 10.4 28.2 8.8 24.2 8.8c-8.5 0-15.4 6.9-15.4 15.4 0 2.7.7 5.4 2.1 7.7L9 40l8.3-2.2c2.2 1.2 4.7 1.9 7.1 1.9 8.5 0 15.4-6.9 15.4-15.4 0-4.1-1.6-7.9-4.5-10.7z"/></svg>',
   },
   {
     name: 'Website',
-    icon: '🌐',
     dataUri:
       'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="%232563EB"/><circle cx="24" cy="24" r="16" fill="none" stroke="%23ffffff" stroke-width="2.5"/><ellipse cx="24" cy="24" rx="8" ry="16" fill="none" stroke="%23ffffff" stroke-width="2.5"/><line x1="8" y1="24" x2="40" y2="24" stroke="%23ffffff" stroke-width="2.5"/></svg>',
   },
   {
     name: 'Wi-Fi',
-    icon: '📶',
     dataUri:
       'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="%23059669"/><path fill="%23ffffff" d="M24 33a3 3 0 100 6 3 3 0 000-6zm-7.8-5.7a11 11 0 0115.6 0l-2.1 2.1a8 8 0 00-11.4 0l-2.1-2.1zm-4.2-4.2a17 17 0 0124 0l-2.1 2.1a14 14 0 00-19.8 0l-2.1-2.1z"/></svg>',
   },
   {
     name: 'Bitcoin',
-    icon: '₿',
     dataUri:
       'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="%23F59E0B"/><text x="50%" y="54%" font-family="Arial,sans-serif" font-weight="bold" font-size="24" fill="%23ffffff" text-anchor="middle" dominant-baseline="middle">₿</text></svg>',
   },
   {
     name: 'User',
-    icon: '👤',
     dataUri:
       'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="%236366F1"/><circle cx="24" cy="18" r="8" fill="%23ffffff"/><path fill="%23ffffff" d="M10 38c0-7.7 6.3-14 14-14s14 6.3 14 14z"/></svg>',
   },
@@ -205,6 +200,7 @@ export default function QrGeneratorPage() {
   const [copied, setCopied] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [noteSaved, setNoteSaved] = useState(false);
+  const [qrError, setQrError] = useState<string | null>(null);
 
   // Center Photo / Logo states
   const [logoImage, setLogoImage] = useState<string | null>(null);
@@ -232,9 +228,10 @@ export default function QrGeneratorPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      alert('Please select a valid image file (PNG, JPG, SVG, WebP).');
+      setQrError('Please select a valid image file (PNG, JPG, SVG, WebP).');
       return;
     }
+    setQrError(null);
     /** Loads and sanitizes the uploaded raster or SVG image into `logoImage` state. */
     const loadSafeLogo = (targetFile: File) => {
       if (targetFile.type === 'image/svg+xml') {
@@ -642,9 +639,10 @@ export default function QrGeneratorPage() {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) {
-        alert('Please log in to save notes.');
+        setQrError('Please log in to save notes.');
         return;
       }
+      setQrError(null);
 
       await supabase.from('profiles').upsert(
         {
@@ -670,7 +668,7 @@ export default function QrGeneratorPage() {
       setTimeout(() => setNoteSaved(false), 2500);
     } catch (err: any) {
       console.error('Failed to save note:', err);
-      alert('Could not save note: ' + err.message);
+      setQrError('Could not save note: ' + (err?.message || 'Unexpected error'));
     } finally {
       setSavingNote(false);
     }
@@ -722,6 +720,11 @@ export default function QrGeneratorPage() {
 
       {/* Main Content Layout */}
       <div className="p-0 sm:p-2">
+        {qrError && (
+          <div role="alert" className="mx-auto mb-4 max-w-6xl rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-300">
+            {qrError}
+          </div>
+        )}
         <div className="mx-auto max-w-6xl grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Generator Inputs & Customization */}
           <div className="space-y-6 lg:col-span-7">
@@ -1188,7 +1191,11 @@ export default function QrGeneratorPage() {
                               : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-white'
                           }`}
                         >
-                          <span>{preset.icon}</span>
+                          {preset.name === 'WhatsApp' && <MessageCircle size={13} strokeWidth={1.75} />}
+                          {preset.name === 'Website' && <Globe size={13} strokeWidth={1.75} />}
+                          {preset.name === 'Wi-Fi' && <Wifi size={13} strokeWidth={1.75} />}
+                          {preset.name === 'Bitcoin' && <Coins size={13} strokeWidth={1.75} />}
+                          {preset.name === 'User' && <User size={13} strokeWidth={1.75} />}
                           <span>{preset.name}</span>
                         </button>
                       ))}
@@ -1435,7 +1442,7 @@ export default function QrGeneratorPage() {
               {/* Canvas Preview Container */}
               <div className="flex flex-col items-center gap-2">
                 <div
-                  className="p-4 rounded-2xl shadow-2xl transition-all duration-300 flex items-center justify-center border border-zinc-700/50"
+                  className="p-4 rounded-xl shadow-lg transition-colors flex items-center justify-center border border-zinc-700/50"
                   style={{ backgroundColor: bgColor }}
                 >
                   <canvas ref={canvasRef} className="max-w-full h-auto rounded-lg" />

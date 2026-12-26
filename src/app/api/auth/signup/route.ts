@@ -8,6 +8,8 @@ import {
 } from '@/lib/signup-rate-limit';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { getPlatformSettings, sendOwnerTelegramAlert } from '@/lib/platform-controls';
+import { safeSecretEqual } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +55,7 @@ export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
     const rateCheck = checkSignupRateLimit(clientIp, {
-      maxRequests: 10,
+      maxRequests: 6,
       windowMs: 15 * 60 * 1000,
     });
 
@@ -77,7 +79,7 @@ export async function POST(request: NextRequest) {
         .rpc('consume_signup_rate_limit', {
           p_key: `signup:${clientIp}`,
           p_window_seconds: 900,
-          p_max_requests: 10,
+          p_max_requests: 6,
         })
         .maybeSingle();
 
@@ -103,6 +105,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const settings = await getPlatformSettings();
+    if (settings.signup_mode === 'paused') {
+      return NextResponse.json(
+        { error: 'New account registration is temporarily paused by the administrator.' },
+        { status: 403 }
+      );
+    }
+    if (settings.signup_mode === 'invite_only') {
+      const submittedCode = typeof body.inviteCode === 'string' ? body.inviteCode.trim() : '';
+      const requiredCode = settings.signup_invite_code.trim();
+      if (!requiredCode || !safeSecretEqual(requiredCode, submittedCode)) {
+        return NextResponse.json(
+          { error: 'A valid invite code is required to create an account.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const rawEmail = typeof body.email === 'string' ? body.email : '';
     const cleanEmail = normalizeSignupEmail(rawEmail);
     const emailTextError = validatePlainTextField(cleanEmail, 'Email address');
@@ -116,13 +136,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Per-email rate limit prevents distributed brute-force/enumeration targeting a specific address
+    const emailRateCheck = checkSignupRateLimit(`email:${cleanEmail}`, {
+      maxRequests: 4,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!emailRateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many attempts for this email. Please wait a few minutes or sign in.' },
+        { status: 429, headers: { 'Retry-After': String(emailRateCheck.retryAfterSeconds) } }
+      );
+    }
+
     if (isOwnerEmail(cleanEmail)) {
       return NextResponse.json(
         {
           error:
-            'This email is reserved. Please sign in with your existing owner credentials or Google OAuth.',
+            'Could not complete registration with this email. Please sign in or continue with Google instead.',
         },
-        { status: 403 }
+        { status: 400 }
       );
     }
 
@@ -217,9 +249,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'Looks like this email already has an Evolve pass! Hop over to Sign In instead.',
+              'Could not complete registration with this email. Please sign in or continue with Google instead.',
           },
-          { status: 409 }
+          { status: 400 }
         );
       }
 
@@ -242,6 +274,12 @@ export async function POST(request: NextRequest) {
       );
     } catch {
       // Non-fatal: downstream pages and triggers also initialize profiles lazily
+    }
+
+    if (settings.owner_telegram_alerts.on_new_signup) {
+      sendOwnerTelegramAlert(
+        `New Evolve Signup:\nName: ${resolvedName}\nEmail: ${data.user.email || cleanEmail}`
+      ).catch(() => {});
     }
 
     return NextResponse.json(

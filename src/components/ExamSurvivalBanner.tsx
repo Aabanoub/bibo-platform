@@ -109,13 +109,13 @@ export default function ExamSurvivalBanner() {
     <>
       <section
         aria-label="Exam Survival Mode"
-        className="relative overflow-hidden rounded-2xl border border-amber-500/40 bg-gradient-to-br from-rose-950/45 via-slate-900/95 to-amber-950/35 p-4 sm:p-5 shadow-xl shadow-rose-950/20"
+        className="relative overflow-hidden rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 sm:p-5"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-2 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse">
-                <AlertOctagon className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                <AlertOctagon className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Exam Survival Mode</span>
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">
@@ -162,7 +162,7 @@ export default function ExamSurvivalBanner() {
             <button
               type="button"
               onClick={() => setRecallTopic(quizTarget)}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-all"
+              className="px-3.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
             >
               <Brain className="w-4 h-4" />
               <span>Active Recall Warmup</span>

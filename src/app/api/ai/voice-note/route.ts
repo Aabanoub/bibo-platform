@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { generateStructuredJson } from '@/lib/ai-providers';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -40,6 +41,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
 
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'voice_notes',
+      quotaBucket: 'media',
+      routeLabel: '/api/ai/voice-note',
+    });
+    if (guardBlock) return guardBlock;
+
     const body = await req.json().catch(() => ({}));
     const transcript = typeof body?.transcript === 'string' ? body.transcript.trim() : '';
     if (!transcript) {
@@ -72,7 +81,7 @@ Keep extracted_tasks empty [] if there are no clear action items. Support Englis
         : [],
     });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Failed to structure voice note.';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error('[/api/ai/voice-note] Error:', err);
+    return NextResponse.json({ error: 'Failed to structure voice note.' }, { status: 500 });
   }
 }

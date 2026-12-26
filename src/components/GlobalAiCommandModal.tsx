@@ -174,7 +174,7 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-3xl border border-slate-700/80 bg-[#0b1120] shadow-2xl shadow-purple-950/30 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg overflow-hidden animate-in fade-in duration-150"
       >
         {/* Top Command Input Bar */}
         <form

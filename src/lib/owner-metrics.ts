@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { isOwnerEmail } from '@/lib/admin-auth';
+import { getDateStrInTimeZone } from '@/lib/date-utils';
 
 export interface AuthUserRecord {
   id: string;
@@ -11,6 +13,9 @@ export interface AuthUserRecord {
   app_metadata?: {
     provider?: string | null;
     providers?: string[] | null;
+    is_locked?: boolean;
+    locked_reason?: string | null;
+    tier?: string | null;
   } | null;
   user_metadata?: {
     full_name?: string | null;
@@ -53,6 +58,11 @@ export interface OwnerUserDirectoryEntry {
   lastSignInAt: string | null;
   theme: string;
   hasTelegram: boolean;
+  tier: 'standard' | 'beta' | 'vip';
+  isLocked: boolean;
+  lockedReason: string;
+  isOwner: boolean;
+  todayAiCount: number;
 }
 
 export interface OwnerBroadcastStat {
@@ -112,6 +122,7 @@ export interface OwnerMetricsRawInputs {
   };
   broadcasts: BroadcastSummaryRow[];
   dismissals: BroadcastDismissalRow[];
+  dailyAiUsage?: Array<{ user_id: string; chat_count?: number; tools_count?: number; media_count?: number }>;
   now?: Date;
 }
 
@@ -134,6 +145,13 @@ export function buildOwnerMetricsSnapshot(input: OwnerMetricsRawInputs): OwnerMe
   const profileMap = new Map<string, ProfileMetadataRecord>();
   for (const profile of input.profiles) {
     if (profile?.id) profileMap.set(profile.id, profile);
+  }
+
+  const aiUsageMap = new Map<string, number>();
+  for (const row of input.dailyAiUsage || []) {
+    if (!row?.user_id) continue;
+    const total = Number(row.chat_count || 0) + Number(row.tools_count || 0) + Number(row.media_count || 0);
+    aiUsageMap.set(row.user_id, total);
   }
 
   let verified = 0;
@@ -197,6 +215,10 @@ export function buildOwnerMetricsSnapshot(input: OwnerMetricsRawInputs): OwnerMe
       authUser.user_metadata?.picture ||
       null;
 
+    const rawTier = String(authUser.app_metadata?.tier || '').toLowerCase();
+    const tier: 'standard' | 'beta' | 'vip' =
+      rawTier === 'beta' || rawTier === 'vip' ? rawTier : 'standard';
+
     return {
       id: authUser.id,
       email: authUser.email || 'unknown',
@@ -208,6 +230,11 @@ export function buildOwnerMetricsSnapshot(input: OwnerMetricsRawInputs): OwnerMe
       lastSignInAt: authUser.last_sign_in_at || null,
       theme: profile?.theme || 'ios-glass',
       hasTelegram,
+      tier,
+      isLocked: authUser.app_metadata?.is_locked === true,
+      lockedReason: String(authUser.app_metadata?.locked_reason || ''),
+      isOwner: isOwnerEmail(authUser.email),
+      todayAiCount: aiUsageMap.get(authUser.id) || 0,
     };
   });
 
@@ -309,6 +336,7 @@ export async function loadOwnerMetrics(): Promise<OwnerMetricsSnapshot> {
     queuedPlansCount,
     broadcastsRes,
     dismissalsRes,
+    aiUsageRes,
   ] = await Promise.all([
     listAllAuthUsers(admin),
     admin
@@ -335,11 +363,21 @@ export async function loadOwnerMetrics(): Promise<OwnerMetricsSnapshot> {
       .select('id, title, is_active, updated_at')
       .order('updated_at', { ascending: false }),
     admin.from('popup_broadcast_dismissals').select('broadcast_id'),
+    admin
+      .from('user_daily_ai_usage')
+      .select('user_id, chat_count, tools_count, media_count')
+      .eq('usage_date', getDateStrInTimeZone('Africa/Cairo', new Date())),
   ]);
 
   const profiles = (profilesRes.error ? [] : profilesRes.data || []) as ProfileMetadataRecord[];
   const broadcasts = (broadcastsRes.error ? [] : broadcastsRes.data || []) as BroadcastSummaryRow[];
   const dismissals = (dismissalsRes.error ? [] : dismissalsRes.data || []) as BroadcastDismissalRow[];
+  const dailyAiUsage = (aiUsageRes.error ? [] : aiUsageRes.data || []) as Array<{
+    user_id: string;
+    chat_count?: number;
+    tools_count?: number;
+    media_count?: number;
+  }>;
 
   return buildOwnerMetricsSnapshot({
     authUsers,
@@ -358,5 +396,6 @@ export async function loadOwnerMetrics(): Promise<OwnerMetricsSnapshot> {
     },
     broadcasts,
     dismissals,
+    dailyAiUsage,
   });
 }

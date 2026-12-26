@@ -258,7 +258,7 @@ export default function LifeWallCard({ userName = 'Evolve User' }: LifeWallCardP
           type="button"
           onClick={handleDownloadSnapshot}
           disabled={loading || !summary || exporting}
-          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all shrink-0 self-start sm:self-auto"
+          className="px-3.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 self-start sm:self-auto"
         >
           {exporting ? (
             <Loader2 size={14} className="animate-spin" />

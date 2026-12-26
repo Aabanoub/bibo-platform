@@ -21,6 +21,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import CountdownModal, { REMINDER_OPTIONS } from '@/components/CountdownModal';
+import UiIcon from '@/components/UiIcon';
 import {
   sendTelegramNotification,
   scheduleBackgroundNotification,
@@ -516,7 +517,7 @@ export default function CountdownWidget() {
                 const triggerTime = targetTime - opt.minutes * 60 * 1000;
                 if (triggerTime > Date.now()) {
                   const timeLabel = opt.minutes === 0 ? 'is happening NOW' : `is in ${opt.label.replace(' before', '')}`;
-                  const notifTitle = `⏰ ${data.emoji || '🎉'} ${data.title}`;
+                  const notifTitle = `Reminder: ${data.title}`;
                   const notifMsg = `Reminder: "${data.title}" ${timeLabel}! Target: ${new Date(
                     data.target_date
                   ).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
@@ -613,7 +614,7 @@ export default function CountdownWidget() {
                 const triggerTime = targetTime - opt.minutes * 60 * 1000;
                 if (triggerTime > Date.now()) {
                   const timeLabel = opt.minutes === 0 ? 'is happening NOW' : `is in ${opt.label.replace(' before', '')}`;
-                  const notifTitle = `⏰ ${newEvent.emoji || '🎉'} ${newEvent.title}`;
+                  const notifTitle = `Reminder: ${newEvent.title}`;
                   const notifMsg = `Reminder: "${newEvent.title}" ${timeLabel}! Target: ${new Date(
                     newEvent.target_date
                   ).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
@@ -743,22 +744,18 @@ export default function CountdownWidget() {
   if (!activeEvent) {
     return (
       <>
-        <section className="relative overflow-hidden rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/85 sm:bg-slate-900/60 p-6 sm:p-7 sm:backdrop-blur-md transition-all hover:border-slate-600">
+        <section className="relative overflow-hidden rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 sm:p-6 transition-colors">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white shadow-lg shadow-blue-500/20">
-                <Clock size={24} />
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white">
+                <Clock size={20} strokeWidth={1.75} />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-white">Anchored Countdown & Push Reminders</h3>
-                  <span className="rounded-full bg-blue-500/20 px-2 py-0.5 text-[10px] font-semibold text-blue-400 uppercase tracking-wider">
-                    New
-                  </span>
-                </div>
-                <p className="mt-1 text-xs sm:text-sm text-slate-400 max-w-xl leading-relaxed">
-                  Anchor a live ticking countdown timer to the top of your dashboard. Set custom deadlines,
-                  exams, project launches, or personal milestones, and configure automated push reminders.
+                <h3 className="text-sm sm:text-base font-semibold tracking-tight text-zinc-100">
+                  Anchored Countdown &amp; Reminders
+                </h3>
+                <p className="mt-1 text-xs sm:text-sm text-zinc-400 max-w-[65ch] leading-relaxed">
+                  Pin a live countdown to your dashboard for exams, project launches, or milestones with automated reminders.
                 </p>
               </div>
             </div>
@@ -768,9 +765,9 @@ export default function CountdownWidget() {
                 setEditingEvent(null);
                 setIsModalOpen(true);
               }}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-blue-500/25 transition active:scale-95 shrink-0"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs sm:text-sm font-medium text-white transition-colors shrink-0"
             >
-              <Plus size={16} />
+              <Plus size={15} strokeWidth={1.75} />
               <span>Create Countdown</span>
             </button>
           </div>
@@ -807,27 +804,13 @@ export default function CountdownWidget() {
   // ── Render: Active Countdown Hero Card ────────────────────────────────────
   return (
     <>
-      <section
-        className={`relative overflow-hidden rounded-2xl border ${isGirly ? 'border-pink-500/30 bg-pink-950/20 shadow-pink-500/10' : `${colorStyle.border} ${colorStyle.bg} ${colorStyle.glow}`
-          } p-5 sm:p-6 sm:backdrop-blur-md shadow-xl transition-all duration-300`}
-      >
-        {/* Background glow decoration */}
-        <div
-          className={`absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gradient-to-br ${isGirly ? 'from-pink-500/15' : colorStyle.gradient
-            } opacity-15 blur-3xl pointer-events-none`}
-        />
-
+      <section className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 transition-colors">
         {/* Top Header Row */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4">
-          {/* Left: Emoji, Title, Category */}
+          {/* Left: Icon, Title, Category */}
           <div className="flex items-center gap-3">
-            <div
-              className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl text-2xl shadow-md border ${isGirly
-                ? 'border-pink-500/40 bg-pink-900/40 ring-2 ring-pink-500/20'
-                : `${colorStyle.border} bg-slate-800/80 ring-2 ring-blue-500/20`
-                }`}
-            >
-              {activeEvent.emoji}
+            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-text)]">
+              <UiIcon value={activeEvent.emoji} fallback="target" size={19} />
             </div>
 
             <div className="min-w-0">
@@ -944,12 +927,9 @@ export default function CountdownWidget() {
                 setEditingEvent(null);
                 setIsModalOpen(true);
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white transition active:scale-95 shadow-md ${isGirly
-                ? 'bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 shadow-pink-500/20'
-                : 'bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 shadow-blue-500/20'
-                }`}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] transition-colors"
             >
-              <Plus size={14} />
+              <Plus size={14} strokeWidth={1.75} />
               <span>New</span>
             </button>
           </div>
@@ -977,53 +957,41 @@ export default function CountdownWidget() {
         {/* ── DIGITAL COUNTDOWN FLIPPER CARDS ───────────────────────────── */}
         <div className="grid grid-cols-4 gap-2 sm:gap-4 my-2">
           {/* Days */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-700/60 bg-slate-900/80 p-2.5 sm:p-4 shadow-inner">
-            <span
-              className={`font-mono text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight ${isGirly ? 'text-pink-400' : colorStyle.text
-                }`}
-            >
+          <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2.5 sm:p-4">
+            <span className="font-mono text-2xl sm:text-4xl font-semibold tracking-tight tabular-nums text-zinc-100">
               {String(time.days).padStart(2, '0')}
             </span>
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 mt-1">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider text-zinc-400 mt-1">
               Days
             </span>
           </div>
 
           {/* Hours */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-700/60 bg-slate-900/80 p-2.5 sm:p-4 shadow-inner">
-            <span
-              className={`font-mono text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight ${isGirly ? 'text-pink-400' : colorStyle.text
-                }`}
-            >
+          <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2.5 sm:p-4">
+            <span className="font-mono text-2xl sm:text-4xl font-semibold tracking-tight tabular-nums text-zinc-100">
               {String(time.hours).padStart(2, '0')}
             </span>
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 mt-1">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider text-zinc-400 mt-1">
               Hours
             </span>
           </div>
 
           {/* Minutes */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-700/60 bg-slate-900/80 p-2.5 sm:p-4 shadow-inner">
-            <span
-              className={`font-mono text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight ${isGirly ? 'text-pink-400' : colorStyle.text
-                }`}
-            >
+          <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2.5 sm:p-4">
+            <span className="font-mono text-2xl sm:text-4xl font-semibold tracking-tight tabular-nums text-zinc-100">
               {String(time.minutes).padStart(2, '0')}
             </span>
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 mt-1">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider text-zinc-400 mt-1">
               Minutes
             </span>
           </div>
 
           {/* Seconds */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-700/60 bg-slate-900/80 p-2.5 sm:p-4 shadow-inner">
-            <span
-              className={`font-mono text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight ${isGirly ? 'text-pink-400' : colorStyle.text
-                } animate-pulse`}
-            >
+          <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2.5 sm:p-4">
+            <span className="font-mono text-2xl sm:text-4xl font-semibold tracking-tight tabular-nums text-[var(--accent-text)]">
               {String(time.seconds).padStart(2, '0')}
             </span>
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 mt-1">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider text-zinc-400 mt-1">
               Seconds
             </span>
           </div>
@@ -1031,17 +999,16 @@ export default function CountdownWidget() {
 
         {/* ── PROGRESS BAR TOWARDS TARGET ───────────────────────────────── */}
         <div className="mt-3.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <div className="flex items-center justify-between text-[11px] text-zinc-400">
             <span className="flex items-center gap-1 font-medium">
-              <Flame size={12} className={isGirly ? 'text-pink-400' : 'text-blue-400'} />
+              <Flame size={12} strokeWidth={1.75} className="text-[var(--accent-text)]" />
               <span>Time Elapsed to Target</span>
             </span>
-            <span className="font-semibold text-slate-300">{Math.round(time.progress)}%</span>
+            <span className="font-medium tabular-nums text-zinc-300">{Math.round(time.progress)}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800 border border-slate-700/50">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
             <div
-              className={`h-full bg-gradient-to-r transition-all duration-500 ease-out ${isGirly ? 'from-pink-500 via-rose-400 to-pink-400' : colorStyle.bar
-                }`}
+              className="h-full bg-[var(--accent)] transition-all duration-500 ease-out"
               style={{ width: `${time.progress}%` }}
             />
           </div>
@@ -1049,7 +1016,7 @@ export default function CountdownWidget() {
 
         {/* Description or Notes (if available) */}
         {activeEvent.description && (
-          <p className="mt-3 text-xs text-slate-400 bg-slate-900/50 border border-slate-800/60 rounded-xl px-3 py-2 leading-relaxed">
+          <p className="mt-3 text-xs text-zinc-400 bg-[var(--bg-canvas)]/60 border border-[var(--border-subtle)] rounded-lg px-3 py-2 leading-relaxed">
             {activeEvent.description}
           </p>
         )}
@@ -1058,11 +1025,11 @@ export default function CountdownWidget() {
       {/* ── COUNTDOWNS LIST MODAL / BOTTOM SHEET ── */}
       {showEventList && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setShowEventList(false)}
         >
           <div
-            className="w-full sm:max-w-md bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 overflow-hidden animate-in slide-in-from-bottom-4 duration-200 max-h-[85dvh] flex flex-col"
+            className="w-full sm:max-w-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-2xl shadow-lg p-5 overflow-hidden max-h-[85dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -1123,7 +1090,9 @@ export default function CountdownWidget() {
                       }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-2xl flex-shrink-0">{ev.emoji}</span>
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--accent-text)] flex-shrink-0">
+                        <UiIcon value={ev.emoji} fallback="target" size={17} />
+                      </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span
@@ -1152,13 +1121,8 @@ export default function CountdownWidget() {
 
                     <div className="flex flex-col items-end flex-shrink-0 ml-2">
                       {isActive && (
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full mb-1 ${isGirly
-                            ? 'bg-pink-500/20 text-pink-300'
-                            : 'bg-blue-500/20 text-blue-300'
-                            }`}
-                        >
-                          Active ✓
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-md mb-1 bg-[var(--accent-soft)] text-[var(--accent-text)]">
+                          Active
                         </span>
                       )}
                       <span className="text-[11px] font-semibold text-slate-400">
@@ -1179,10 +1143,7 @@ export default function CountdownWidget() {
                   setEditingEvent(null);
                   setIsModalOpen(true);
                 }}
-                className={`w-full py-2.5 rounded-xl text-xs font-semibold text-white transition flex items-center justify-center gap-1.5 shadow-md ${isGirly
-                  ? 'bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400'
-                  : 'bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400'
-                  }`}
+                className="w-full py-2.5 rounded-lg text-xs font-medium text-white transition-colors flex items-center justify-center gap-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)]"
               >
                 <Plus size={14} />
                 <span>Create New Countdown</span>

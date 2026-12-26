@@ -308,10 +308,10 @@ export default function AiTrainerStudio({
           type="button"
           onClick={handleSaveConfig}
           disabled={saving}
-          className={`inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-2xl px-5 py-2.5 text-sm font-black text-white shadow-lg transition-all active:scale-95 disabled:opacity-60 ${
+          className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors disabled:opacity-60 ${
             dirty
-              ? 'bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 shadow-blue-500/25 ring-2 ring-cyan-400/40'
-              : 'bg-slate-800 hover:bg-slate-700 border border-slate-700'
+              ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]'
+              : 'bg-[var(--bg-elevated)] hover:bg-zinc-700/70 border border-[var(--border-subtle)] text-zinc-200'
           }`}
         >
           <Save size={16} aria-hidden="true" />
@@ -347,10 +347,10 @@ export default function AiTrainerStudio({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex min-h-[40px] flex-1 basis-[140px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-all sm:text-sm ${
+              className={`flex min-h-[38px] flex-1 basis-[140px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:text-sm ${
                 active
-                  ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-md'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-zinc-400 hover:bg-[var(--bg-elevated)] hover:text-zinc-100'
               }`}
             >
               {tab.icon}

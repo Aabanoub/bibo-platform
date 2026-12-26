@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { generateStructuredJson } from '@/lib/ai-providers';
 import { searchUserNotesRag } from '@/lib/notes-rag';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -47,6 +48,14 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'curriculum_builder',
+      quotaBucket: 'ai_tools',
+      routeLabel: '/api/ai/recall',
+    });
+    if (guardBlock) return guardBlock;
 
     const body = await req.json().catch(() => ({}));
     const mode = body?.mode === 'grade' ? 'grade' : 'generate';
@@ -108,7 +117,7 @@ Return JSON:
 
     return NextResponse.json(grading);
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Recall quiz failed.';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error('[/api/ai/recall] Error:', err);
+    return NextResponse.json({ error: 'Recall quiz failed. Please try again.' }, { status: 500 });
   }
 }

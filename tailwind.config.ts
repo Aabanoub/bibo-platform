@@ -10,8 +10,23 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        background: "var(--bg-canvas)",
+        foreground: "var(--text-primary)",
+        canvas: "var(--bg-canvas)",
+        surface: "var(--bg-surface)",
+        elevated: "var(--bg-elevated)",
+        subtle: "var(--bg-subtle)",
+        accent: "var(--accent)",
+        "accent-hover": "var(--accent-hover)",
+        "accent-soft": "var(--accent-soft)",
+        "accent-text": "var(--accent-text)",
+        ink: "var(--text-primary)",
+        "ink-secondary": "var(--text-secondary)",
+        "ink-muted": "var(--text-muted)",
+      },
+      borderColor: {
+        subtle: "var(--border-subtle)",
+        strong: "var(--border-strong)",
       },
     },
   },

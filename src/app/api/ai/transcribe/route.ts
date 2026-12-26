@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { transcribeAudioSmart } from '@/lib/ai-media-server';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -20,6 +21,14 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'voice_notes',
+      quotaBucket: 'media',
+      routeLabel: '/api/ai/transcribe',
+    });
+    if (guardBlock) return guardBlock;
 
     const formData = await req.formData();
     const file = formData.get('file') as Blob | null;
@@ -47,7 +56,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ text });
   } catch (err: unknown) {
     console.error('[/api/ai/transcribe] Fatal Error:', err);
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Voice transcription failed right now. Please try again.' },
+      { status: 500 }
+    );
   }
 }

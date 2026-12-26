@@ -35,7 +35,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     id: 'midnight-pulse',
     name: 'Midnight Pulse',
     category: 'male',
-    categoryLabel: '⚡ Male',
+    categoryLabel: 'Slate',
     subtitle: 'Futuristic, bold & technological',
     style: 'Electric Blue & Cyan',
     colors: {
@@ -55,7 +55,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     id: 'forest-gravity',
     name: 'Forest Gravity',
     category: 'male',
-    categoryLabel: '⚡ Male',
+    categoryLabel: 'Slate',
     subtitle: 'Natural, sophisticated & confident',
     style: 'Emerald Green & Cyber Lime',
     colors: {
@@ -75,7 +75,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     id: 'violet-dream',
     name: 'Violet Dream',
     category: 'female',
-    categoryLabel: '🌸 Female',
+    categoryLabel: 'Rose & Violet',
     subtitle: 'Creative, vibrant & elegant',
     style: 'Deep Violet & Neon Magenta',
     colors: {
@@ -95,7 +95,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     id: 'rose-aura',
     name: 'Rose Aura',
     category: 'female',
-    categoryLabel: '🌸 Female',
+    categoryLabel: 'Rose & Violet',
     subtitle: 'Warm, elegant & soft luxury',
     style: 'Rose Crimson & Soft Peach',
     colors: {
@@ -115,7 +115,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     id: 'ios-glass',
     name: 'Glass UI',
     category: 'male',
-    categoryLabel: '💎 Glass UI',
+    categoryLabel: 'Translucent',
     subtitle: 'Apple frosted glass, specular highlights & dynamic glow',
     style: 'iOS Translucent Glass & Liquid Blue',
     colors: {
@@ -237,7 +237,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
           const userTheme = (profile?.theme || user.user_metadata?.theme) as ThemeId;
           const userGender = (profile?.gender || user.user_metadata?.gender || 'default') as GenderTheme;
 
-          let resolvedTheme = theme;
+          let resolvedTheme: ThemeId = 'ios-glass';
           let resolvedGender = userGender;
 
           if (userTheme && THEMES[userTheme]) {

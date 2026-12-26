@@ -610,7 +610,7 @@ export default function BroadcastStudio({
               type="button"
               disabled={saving}
               onClick={() => handleSaveCampaign(true)}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 px-4 py-2 text-xs font-black text-white shadow-lg hover:brightness-110 active:scale-95"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 py-2 text-xs font-medium text-white transition-colors"
             >
               <Send size={15} />
               <span>

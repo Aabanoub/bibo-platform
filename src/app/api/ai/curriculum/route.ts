@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { generateStructuredJson } from '@/lib/ai-providers';
 import { autoDistributeTasksToCalendar } from '@/lib/daily-planner';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 import type { FolderAffinity, Task, TaskDifficulty, TaskFolder, TaskPriority } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +52,16 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}));
     const mode = String(body?.mode || 'generate');
+
+    if (mode === 'generate') {
+      const guardBlock = await enforcePlatformAccessAndQuota({
+        user,
+        featureKey: 'curriculum_builder',
+        quotaBucket: 'ai_tools',
+        routeLabel: '/api/ai/curriculum',
+      });
+      if (guardBlock) return guardBlock;
+    }
 
     if (mode === 'generate') {
       const topic = typeof body?.topic === 'string' ? body.topic.trim().slice(0, 600) : '';
@@ -263,7 +274,7 @@ Existing habits: ${existingHabits.join(', ') || 'None'}`;
   } catch (err: unknown) {
     console.error('[/api/ai/curriculum] Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Curriculum generation failed.' },
+      { error: 'Curriculum generation failed. Please try again.' },
       { status: 500 }
     );
   }

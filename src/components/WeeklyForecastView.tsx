@@ -222,7 +222,7 @@ export default function WeeklyForecastView({
                       setRebalancing(false);
                     }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                 >
                   {rebalancing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                   <span>{rebalancing ? 'Rebalancing Week...' : 'Auto-Rebalance Overloaded Week'}</span>

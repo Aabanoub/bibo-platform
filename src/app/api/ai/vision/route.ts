@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { analyzeImageWithGeminiVision, type VisionAnalysisMode } from '@/lib/ai-media-server';
+import { enforcePlatformAccessAndQuota } from '@/lib/platform-controls';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -21,6 +22,14 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+
+    const guardBlock = await enforcePlatformAccessAndQuota({
+      user,
+      featureKey: 'vision_scanner',
+      quotaBucket: 'media',
+      routeLabel: '/api/ai/vision',
+    });
+    if (guardBlock) return guardBlock;
 
     let base64Data = '';
     let mimeType = 'image/jpeg';
@@ -86,7 +95,9 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: unknown) {
     console.error('[/api/ai/vision] Fatal Error:', err);
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Image analysis failed right now. Please try another photo.' },
+      { status: 500 }
+    );
   }
 }

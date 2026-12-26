@@ -431,8 +431,11 @@ export default function WifiSpeedTestPage() {
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
+      setErrorMsg(null);
       setTimeout(() => setCopied(false), 2000);
-    } catch {}
+    } catch {
+      setErrorMsg('Clipboard access was blocked. Select the report text manually or allow clipboard permissions.');
+    }
   };
 
   // -------------------------------------------------------------------------
@@ -498,10 +501,8 @@ export default function WifiSpeedTestPage() {
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
-          <div
-            className={`flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br ${accentGradient} text-white shadow-lg shadow-blue-500/20`}
-          >
-            <Wifi size={22} />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--accent)] text-white">
+            <Wifi size={20} strokeWidth={1.75} />
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
@@ -552,7 +553,7 @@ export default function WifiSpeedTestPage() {
             <button
               type="button"
               onClick={startSpeedTest}
-              className={`flex items-center gap-2 rounded-xl bg-gradient-to-r ${accentGradient} px-5 py-2.5 text-xs sm:text-sm font-bold text-slate-950 shadow-lg shadow-blue-500/20 hover:brightness-110 transition active:scale-95`}
+              className="flex items-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 py-2 text-xs sm:text-sm font-medium text-white transition-colors"
             >
               {phase === 'complete' ? <RotateCcw size={16} /> : <Play size={16} fill="currentColor" />}
               <span>{phase === 'complete' ? 'Test Again' : 'Start Speed Test'}</span>
@@ -575,10 +576,7 @@ export default function WifiSpeedTestPage() {
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Speedometer Gauge & Primary Controls */}
-        <div className="lg:col-span-7 rounded-3xl border border-slate-800 bg-slate-900/75 p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden shadow-xl">
-          <div
-            className={`pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-80 rounded-full blur-3xl opacity-20 bg-gradient-to-r ${accentGradient}`}
-          />
+        <div className="lg:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden">
 
           {/* Phase Pills & Auto Edge Node */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
