@@ -22,8 +22,11 @@ import {
   adaptWhenSessionOverruns,
 } from '@/lib/adaptive-scheduler';
 import {
-  sampleAmbientNoise,
+  evaluateNoiseLevel,
   playNoiseAlertSound,
+  startContinuousNoiseMonitor,
+  type ContinuousNoiseHandle,
+  type NoiseLevelEvaluation,
 } from '@/lib/noise-detector';
 import {
   playStudyFinishedAlarm,
@@ -156,10 +159,14 @@ export default function DailyPlannerView({
   const [customDuration, setCustomDuration] = useState<number>(30);
   const [isSavingTimeSlot, setIsSavingTimeSlot] = useState(false);
 
-  // Ambient Noise Detection State (10-minute check during active study timer)
+  // Live Continuous Noise Guard State (Green -> Red meter during active study timer)
   const [isCheckingNoise, setIsCheckingNoise] = useState(false);
   const [isNoisyAlertOpen, setIsNoisyAlertOpen] = useState(false);
   const [detectedNoiseScore, setDetectedNoiseScore] = useState<number>(0);
+  const [liveNoiseEval, setLiveNoiseEval] = useState<NoiseLevelEvaluation>(() =>
+    evaluateNoiseLevel(0, 32)
+  );
+  const [pausedByNoise, setPausedByNoise] = useState(false);
   const [lastNoiseCheckStatus, setLastNoiseCheckStatus] = useState<string | null>(null);
   const [micPermissionState, setMicPermissionState] = useState<'prompt' | 'granted' | 'denied'>('prompt');
 
@@ -177,6 +184,15 @@ export default function DailyPlannerView({
   const activeTimerElapsedSecondsRef = useRef<number>(0);
   const lastNoiseCheckedSecondRef = useRef<number>(0);
   const isCheckingNoiseRef = useRef<boolean>(false);
+  const pausedByNoiseRef = useRef<boolean>(false);
+  const noiseMonitorRef = useRef<ContinuousNoiseHandle | null>(null);
+  const timerSnapshotRef = useRef({
+    userId: null as string | null,
+    activeTimerSessionId: null as string | null,
+    timerTotalDuration: 0,
+    timerSecondsLeft: 0,
+    currentDaySessions: [] as DailyScheduleItem[],
+  });
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -195,9 +211,11 @@ export default function DailyPlannerView({
     };
   }, []);
 
-  // ── STUDY LOCKDOWN: FREEZE ENTIRE WEBSITE SCROLLING WHILE TIMER IS WORKING ──
+  // ── STUDY LOCKDOWN: FREEZE ENTIRE WEBSITE SCROLLING WHILE STUDY TIMER IS ACTIVE (NEVER DURING BREAKS) ──
   useEffect(() => {
-    if (activeTimerSessionId && timerRunning && !isFreezeMinimized) {
+    const activeSession = scheduleItems.find((s) => s.id === activeTimerSessionId);
+    const isBreak = activeSession?.session_type === 'break';
+    if (activeTimerSessionId && timerRunning && !isFreezeMinimized && !isBreak) {
       const originalOverflow = document.body.style.overflow;
       const originalHtmlOverflow = document.documentElement.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -207,17 +225,19 @@ export default function DailyPlannerView({
         document.documentElement.style.overflow = originalHtmlOverflow;
       };
     }
-  }, [activeTimerSessionId, timerRunning, isFreezeMinimized]);
+  }, [activeTimerSessionId, timerRunning, isFreezeMinimized, scheduleItems]);
 
-  // ── STUDY LOCKDOWN: BROADCAST FREEZE TO SIDEBAR & MOBILE BOTTOM NAV ──
+  // ── STUDY LOCKDOWN: BROADCAST FREEZE TO SIDEBAR & MOBILE BOTTOM NAV (STUDY ONLY, FREE DURING BREAKS) ──
   useEffect(() => {
-    const isLockdown = Boolean(activeTimerSessionId && timerRunning);
+    const activeSession = scheduleItems.find((s) => s.id === activeTimerSessionId);
+    const isBreak = activeSession?.session_type === 'break';
+    const isLockdown = Boolean(activeTimerSessionId && timerRunning && !isBreak);
     window.dispatchEvent(
       new CustomEvent('study_lockdown_change', {
         detail: { active: isLockdown },
       })
     );
-  }, [activeTimerSessionId, timerRunning]);
+  }, [activeTimerSessionId, timerRunning, scheduleItems]);
 
   // Clean lockdown broadcast on unmount
   useEffect(() => {
@@ -355,66 +375,6 @@ export default function DailyPlannerView({
     },
     []
   );
-
-  /**
-   * Samples room microphone volume for 3.5 seconds and pauses the active study
-   * timer with an alert modal if ambient noise exceeds the sensitivity limit.
-   */
-  const performNoiseCheck = useCallback(async () => {
-    if (isCheckingNoiseRef.current) return;
-    isCheckingNoiseRef.current = true;
-    setIsCheckingNoise(true);
-
-    const threshold = getThresholdForSensitivity(preferences.noiseSensitivity);
-
-    try {
-      const result = await sampleAmbientNoise({
-        sampleDurationMs: 3500,
-        thresholdScore: threshold,
-        noisySamplesRatio: 0.25,
-      });
-
-      if (result.error === 'permission_denied') {
-        setMicPermissionState('denied');
-        setLastNoiseCheckStatus('Mic blocked');
-        return;
-      }
-
-      setMicPermissionState('granted');
-      setDetectedNoiseScore(result.score);
-
-      if (result.isNoisy) {
-        // Automatically pause the study timer!
-        setTimerRunning(false);
-        setIsNoisyAlertOpen(true);
-        setLastNoiseCheckStatus(`Noisy (${result.score}%)`);
-        playNoiseAlertSound();
-
-        // Sync pause state across devices
-        if (userId && activeTimerSessionId) {
-          const s = currentDaySessions.find((item) => item.id === activeTimerSessionId);
-          if (s) {
-            saveActiveTimerToDb(supabase, userId, {
-              sessionId: s.id,
-              sessionType: s.session_type,
-              title: s.title,
-              durationMinutes: s.duration_minutes,
-              totalSeconds: timerTotalDuration,
-              secondsLeft: timerSecondsLeft,
-              isRunning: false,
-            });
-          }
-        }
-      } else {
-        setLastNoiseCheckStatus(`Quiet (${result.score}%)`);
-      }
-    } catch (err) {
-      console.error('Ambient noise check error:', err);
-    } finally {
-      isCheckingNoiseRef.current = false;
-      setIsCheckingNoise(false);
-    }
-  }, [preferences.noiseSensitivity, getThresholdForSensitivity]);
 
   // Folders lookup map
   const foldersMap = new Map(folders.map((f) => [f.id, f]));
@@ -633,6 +593,8 @@ export default function DailyPlannerView({
    */
   const handleStartTimer = (session: DailyScheduleItem) => {
     if (activeTimerSessionId === session.id && timerRunning) {
+      pausedByNoiseRef.current = false;
+      setPausedByNoise(false);
       setTimerRunning(false);
       if (userId) {
         saveActiveTimerToDb(supabase, userId, {
@@ -648,7 +610,11 @@ export default function DailyPlannerView({
       return;
     }
 
-    setIsFreezeMinimized(false);
+    const isBreak = session.session_type === 'break';
+    pausedByNoiseRef.current = false;
+    setPausedByNoise(false);
+    // Keep breaks un-locked & non-blocking so user moves freely in and out of the app
+    setIsFreezeMinimized(isBreak);
     setActiveTimerSessionId(session.id);
     const initialSeconds = session.duration_minutes * 60;
     setTimerTotalDuration(initialSeconds);
@@ -801,33 +767,137 @@ export default function DailyPlannerView({
     [currentDaySessions, handleFinishTimer]
   );
 
-  // Timer Tick handler + 10-Minute Noise Check
+  // Sync snapshot refs for continuous noise monitor callbacks
+  useEffect(() => {
+    timerSnapshotRef.current = {
+      userId,
+      activeTimerSessionId,
+      timerTotalDuration,
+      timerSecondsLeft,
+      currentDaySessions,
+    };
+  }, [userId, activeTimerSessionId, timerTotalDuration, timerSecondsLeft, currentDaySessions]);
+
+  // Dynamically update live noise sensitivity threshold without restarting mic
+  useEffect(() => {
+    const nextThreshold = getThresholdForSensitivity(preferences.noiseSensitivity);
+    noiseMonitorRef.current?.updateThreshold(nextThreshold);
+  }, [preferences.noiseSensitivity, getThresholdForSensitivity]);
+
+  // ── CONTINUOUS LIVE NOISE GUARD (GREEN -> RED METER WITH AUTO-PAUSE & AUTO-RESUME) ──
+  const activeNoiseSession = currentDaySessions.find((s) => s.id === activeTimerSessionId);
+  const shouldMonitorNoise = Boolean(
+    activeTimerSessionId &&
+      activeNoiseSession?.session_type !== 'break' &&
+      preferences.noiseGuardEnabled !== false &&
+      (timerRunning || pausedByNoise)
+  );
+
+  useEffect(() => {
+    if (!shouldMonitorNoise) {
+      noiseMonitorRef.current?.stop();
+      noiseMonitorRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    const threshold = getThresholdForSensitivity(preferences.noiseSensitivity);
+    setIsCheckingNoise(true);
+
+    startContinuousNoiseMonitor({
+      thresholdScore: threshold,
+      sampleIntervalMs: 180,
+      redSustainTicks: 5,
+      quietSustainTicks: 6,
+      initialPausedByNoise: pausedByNoiseRef.current,
+      onReading: (evalResult) => {
+        if (cancelled) return;
+        setMicPermissionState('granted');
+        setDetectedNoiseScore(evalResult.score);
+        setLiveNoiseEval(evalResult);
+        setLastNoiseCheckStatus(`${evalResult.label} (${evalResult.score}%)`);
+      },
+      onEnterRed: (evalResult) => {
+        if (cancelled) return;
+        pausedByNoiseRef.current = true;
+        setPausedByNoise(true);
+        setTimerRunning(false);
+        setLiveNoiseEval(evalResult);
+        playNoiseAlertSound();
+
+        const snap = timerSnapshotRef.current;
+        lockScreenTimerWidget.update(snap.timerSecondsLeft, false);
+        if (snap.userId && snap.activeTimerSessionId) {
+          const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
+          if (s) {
+            saveActiveTimerToDb(supabase, snap.userId, {
+              sessionId: s.id,
+              sessionType: s.session_type,
+              title: s.title,
+              durationMinutes: s.duration_minutes,
+              totalSeconds: snap.timerTotalDuration,
+              secondsLeft: snap.timerSecondsLeft,
+              isRunning: false,
+            });
+          }
+        }
+      },
+      onExitRed: (evalResult) => {
+        if (cancelled || !pausedByNoiseRef.current) return;
+        pausedByNoiseRef.current = false;
+        setPausedByNoise(false);
+        setIsNoisyAlertOpen(false);
+        setLiveNoiseEval(evalResult);
+        setTimerRunning(true);
+        setIsFreezeMinimized(false);
+
+        const snap = timerSnapshotRef.current;
+        lockScreenTimerWidget.update(snap.timerSecondsLeft, true);
+        if (snap.userId && snap.activeTimerSessionId) {
+          const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
+          if (s) {
+            saveActiveTimerToDb(supabase, snap.userId, {
+              sessionId: s.id,
+              sessionType: s.session_type,
+              title: s.title,
+              durationMinutes: s.duration_minutes,
+              totalSeconds: snap.timerTotalDuration,
+              secondsLeft: snap.timerSecondsLeft,
+              isRunning: true,
+            });
+          }
+        }
+      },
+    }).then((result) => {
+      setIsCheckingNoise(false);
+      if (cancelled) {
+        if ('stop' in result) result.stop();
+        return;
+      }
+      if ('error' in result) {
+        if (result.error === 'permission_denied') {
+          setMicPermissionState('denied');
+          setLastNoiseCheckStatus('Mic blocked');
+        }
+        return;
+      }
+      setMicPermissionState('granted');
+      noiseMonitorRef.current = result;
+    });
+
+    return () => {
+      cancelled = true;
+      noiseMonitorRef.current?.stop();
+      noiseMonitorRef.current = null;
+      setIsCheckingNoise(false);
+    };
+  }, [shouldMonitorNoise, preferences.noiseSensitivity, getThresholdForSensitivity, supabase]);
+
+  // Timer Tick handler (1s interval)
   useEffect(() => {
     if (timerRunning) {
       timerRef.current = setInterval(() => {
         activeTimerElapsedSecondsRef.current += 1;
-
-        // Check if 10 minutes (600 seconds) have elapsed since last noise check
-        // Only run noise check during study sessions, not break sessions
-        const activeSession = currentDaySessions.find(
-          (s) => s.id === activeTimerSessionId
-        );
-        const isStudySession = activeSession?.session_type === 'task';
-
-        const elapsedSinceLastCheck =
-          activeTimerElapsedSecondsRef.current - lastNoiseCheckedSecondRef.current;
-        const NOISE_CHECK_INTERVAL_SECONDS = 600; // 10 minutes
-
-        if (
-          isStudySession &&
-          preferences.noiseGuardEnabled !== false &&
-          elapsedSinceLastCheck >= NOISE_CHECK_INTERVAL_SECONDS &&
-          !isCheckingNoiseRef.current
-        ) {
-          lastNoiseCheckedSecondRef.current = activeTimerElapsedSecondsRef.current;
-          performNoiseCheck();
-        }
-
         setTimerSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
       }, 1000);
     } else if (timerRef.current) {
@@ -837,13 +907,7 @@ export default function DailyPlannerView({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [
-    timerRunning,
-    preferences.noiseGuardEnabled,
-    performNoiseCheck,
-    currentDaySessions,
-    activeTimerSessionId,
-  ]);
+  }, [timerRunning]);
 
   // Synchronize lock-screen timer widget & handle natural completion outside setState updater
   useEffect(() => {
@@ -1246,10 +1310,13 @@ export default function DailyPlannerView({
         </div>
       )}
 
-      {/* ── FULLSCREEN WEBSITE FREEZE LOCKDOWN (When Active Study/Break Timer is Working or Active) ── */}
-      {activeTimerSessionId && (!isFreezeMinimized || timerRunning) && (() => {
+      {/* ── FULLSCREEN WEBSITE FREEZE LOCKDOWN (STUDY SESSIONS ONLY — BREAKS NEVER LOCK NAVIGATION) ── */}
+      {activeTimerSessionId && (() => {
         const activeSession = currentDaySessions.find((s) => s.id === activeTimerSessionId);
         const isBreakSession = activeSession?.session_type === 'break';
+        if (isBreakSession) return null;
+        if (isFreezeMinimized && !timerRunning) return null;
+
         const progressPercent = timerTotalDuration > 0
           ? Math.min(100, Math.max(0, ((timerTotalDuration - timerSecondsLeft) / timerTotalDuration) * 100))
           : 0;
@@ -1348,27 +1415,75 @@ export default function DailyPlannerView({
                   <span>{Math.ceil(timerSecondsLeft / 60)} min remaining</span>
                 </div>
 
-                {/* Ambient Noise Guard Status (During Study Sessions) */}
+                {/* Live Continuous Green-to-Red Noise Guard (During Study Sessions) */}
                 {!isBreakSession && preferences.noiseGuardEnabled !== false && (
-                  <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2">
-                    {isCheckingNoise ? (
-                      <span className="text-xs font-semibold px-3 py-1 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1.5 animate-pulse">
-                        <Radio className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-                        <span>Checking room noise level...</span>
-                      </span>
-                    ) : micPermissionState === 'denied' ? (
-                      <span className="text-xs font-medium px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1.5">
-                        <MicOff className="w-3.5 h-3.5 text-rose-400" />
-                        <span>Mic Blocked • Noise check unavailable</span>
-                      </span>
+                  <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2.5">
+                    {micPermissionState === 'denied' ? (
+                      <div className="flex items-center justify-center">
+                        <span className="text-xs font-medium px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1.5">
+                          <MicOff className="w-3.5 h-3.5 text-rose-400" />
+                          <span>Mic Blocked • Noise Guard unavailable</span>
+                        </span>
+                      </div>
                     ) : (
-                      <span className="text-xs font-medium px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5">
-                        <Mic className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Noise Guard Active (checks room silence every 10 min)</span>
-                        {lastNoiseCheckStatus && (
-                          <span className="text-slate-400 text-[11px]">• {lastNoiseCheckStatus}</span>
-                        )}
-                      </span>
+                      <div
+                        className={`rounded-2xl border p-3 text-left transition-colors ${
+                          pausedByNoise || liveNoiseEval.isRed
+                            ? 'bg-red-950/35 border-red-500/45'
+                            : 'bg-slate-950/60 border-slate-800/80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs mb-2">
+                          <span className="font-semibold flex items-center gap-2 text-slate-200">
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                pausedByNoise || liveNoiseEval.isRed ? 'animate-ping' : ''
+                              }`}
+                              style={{ backgroundColor: `hsl(${liveNoiseEval.hue}, 85%, 52%)` }}
+                            />
+                            <Mic
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: `hsl(${liveNoiseEval.hue}, 85%, 60%)` }}
+                            />
+                            <span>
+                              {pausedByNoise
+                                ? 'Red Noise — Timer Paused Automatically'
+                                : isCheckingNoise
+                                ? 'Starting Live Noise Guard...'
+                                : `Live Noise Guard • ${liveNoiseEval.label}`}
+                            </span>
+                          </span>
+                          <span
+                            className="font-mono text-[11px] font-bold tabular-nums"
+                            style={{ color: `hsl(${liveNoiseEval.hue}, 85%, 62%)` }}
+                          >
+                            {liveNoiseEval.score}% / {liveNoiseEval.threshold}%
+                          </span>
+                        </div>
+
+                        {/* Gradual Green -> Yellow -> Orange -> Red Track */}
+                        <div className="w-full h-2.5 rounded-full bg-gradient-to-r from-emerald-500/20 via-amber-400/20 to-red-500/25 border border-slate-800 overflow-hidden p-0.5">
+                          <div
+                            className="h-full rounded-full transition-all duration-150"
+                            style={{
+                              width: `${Math.max(5, liveNoiseEval.meterPercent)}%`,
+                              backgroundColor: `hsl(${liveNoiseEval.hue}, 85%, 50%)`,
+                              boxShadow: `0 0 10px hsl(${liveNoiseEval.hue}, 85%, 45%)`,
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1.5">
+                          <span className="text-emerald-400 font-medium">Green (Quiet)</span>
+                          {pausedByNoise ? (
+                            <span className="text-red-300 font-semibold">
+                              Resumes automatically when room exits red
+                            </span>
+                          ) : (
+                            <span className="text-red-400 font-medium">Red (Auto-Pause)</span>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
@@ -1383,6 +1498,9 @@ export default function DailyPlannerView({
                   onClick={() => {
                     if (isCompletingSession) return;
                     const nextRunning = !timerRunning;
+                    // Manual click clears automatic noise-pause state cleanly
+                    pausedByNoiseRef.current = false;
+                    setPausedByNoise(false);
                     setTimerRunning(nextRunning);
                     lockScreenTimerWidget.update(timerSecondsLeft, nextRunning);
                     if (nextRunning) {
@@ -1473,10 +1591,11 @@ export default function DailyPlannerView({
         );
       })()}
 
-      {/* ── INLINE ACTIVE TIMER BANNER (Shown ONLY when user minimized while paused) ── */}
-      {activeTimerSessionId && isFreezeMinimized && !timerRunning && (() => {
+      {/* ── INLINE ACTIVE TIMER BANNER (Shown for ALL Break sessions + Minimized/Paused Study) ── */}
+      {activeTimerSessionId && (() => {
         const activeSession = currentDaySessions.find((s) => s.id === activeTimerSessionId);
         const isBreakSession = activeSession?.session_type === 'break';
+        if (!isBreakSession && (!isFreezeMinimized || timerRunning)) return null;
 
         return (
           <div
@@ -1506,9 +1625,13 @@ export default function DailyPlannerView({
                         : 'bg-blue-500/20 text-blue-300'
                     }`}
                   >
-                    {isBreakSession ? 'Active Break Timer (Paused)' : 'Active Study Timer (Paused)'}
+                    {isBreakSession
+                      ? timerRunning
+                        ? 'Break Running • Free Movement'
+                        : 'Break Timer (Paused)'
+                      : 'Active Study Timer (Paused)'}
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-300 font-medium">
                     {activeSession?.title}
                   </span>
                   <span
@@ -1518,44 +1641,81 @@ export default function DailyPlannerView({
                     <span>Cloud Synced</span>
                   </span>
                 </div>
-                <div className="text-2xl font-black text-white font-mono tracking-tight mt-0.5">
-                  {String(Math.floor(timerSecondsLeft / 60)).padStart(2, '0')}:
-                  {String(timerSecondsLeft % 60).padStart(2, '0')}
+                <div className="flex items-center gap-3 mt-0.5">
+                  <span className="text-2xl font-black text-white font-mono tracking-tight tabular-nums">
+                    {String(Math.floor(timerSecondsLeft / 60)).padStart(2, '0')}:
+                    {String(timerSecondsLeft % 60).padStart(2, '0')}
+                  </span>
+                  {isBreakSession && (
+                    <span className="text-[11px] text-amber-200/80">
+                      Unlocked — move freely inside or outside Evolve
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isCompletingSession}
-                onClick={() => {
-                  if (isCompletingSession) return;
-                  setTimerRunning(true);
-                  setIsFreezeMinimized(false);
-                  lockScreenTimerWidget.update(timerSecondsLeft, true);
-                  if (userId && activeSession) {
-                    saveActiveTimerToDb(supabase, userId, {
-                      sessionId: activeSession.id,
-                      sessionType: activeSession.session_type,
-                      title: activeSession.title,
-                      durationMinutes: activeSession.duration_minutes,
-                      totalSeconds: timerTotalDuration,
-                      secondsLeft: timerSecondsLeft,
-                      isRunning: true,
-                    });
-                  }
-                }}
-                className={`px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 transition-all ${
-                  isCompletingSession
-                    ? 'opacity-50 cursor-not-allowed pointer-events-none'
-                    : 'ring-2 ring-blue-400/50 animate-pulse'
-                }`}
-                title="Resume Study Focus Lockdown"
-              >
-                <Play className="w-4 h-4 fill-white" />
-                <span>Resume (Lockdown Focus)</span>
-              </button>
+              {isBreakSession ? (
+                <button
+                  type="button"
+                  disabled={isCompletingSession}
+                  onClick={() => {
+                    if (isCompletingSession) return;
+                    const nextRunning = !timerRunning;
+                    setTimerRunning(nextRunning);
+                    lockScreenTimerWidget.update(timerSecondsLeft, nextRunning);
+                    if (userId && activeSession) {
+                      saveActiveTimerToDb(supabase, userId, {
+                        sessionId: activeSession.id,
+                        sessionType: activeSession.session_type,
+                        title: activeSession.title,
+                        durationMinutes: activeSession.duration_minutes,
+                        totalSeconds: timerTotalDuration,
+                        secondsLeft: timerSecondsLeft,
+                        isRunning: nextRunning,
+                      });
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition-all"
+                >
+                  {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                  <span>{timerRunning ? 'Pause Break' : 'Resume Break'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isCompletingSession}
+                  onClick={() => {
+                    if (isCompletingSession) return;
+                    pausedByNoiseRef.current = false;
+                    setPausedByNoise(false);
+                    setTimerRunning(true);
+                    setIsFreezeMinimized(false);
+                    lockScreenTimerWidget.update(timerSecondsLeft, true);
+                    if (userId && activeSession) {
+                      saveActiveTimerToDb(supabase, userId, {
+                        sessionId: activeSession.id,
+                        sessionType: activeSession.session_type,
+                        title: activeSession.title,
+                        durationMinutes: activeSession.duration_minutes,
+                        totalSeconds: timerTotalDuration,
+                        secondsLeft: timerSecondsLeft,
+                        isRunning: true,
+                      });
+                    }
+                  }}
+                  className={`px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 transition-all ${
+                    isCompletingSession
+                      ? 'opacity-50 cursor-not-allowed pointer-events-none'
+                      : 'ring-2 ring-blue-400/50 animate-pulse'
+                  }`}
+                  title="Resume Study Focus Lockdown"
+                >
+                  <Play className="w-4 h-4 fill-white" />
+                  <span>Resume (Lockdown Focus)</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1974,12 +2134,12 @@ export default function DailyPlannerView({
                 />
               </div>
 
-              {/* 10-Minute Study Noise Guard Setting */}
+              {/* Live Continuous Study Noise Guard Setting */}
               <div className="pt-2 border-t border-slate-800 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-slate-200 font-semibold text-xs flex items-center gap-1.5">
                     <Mic className="w-3.5 h-3.5 text-blue-400" />
-                    <span>10-Minute Study Noise Guard</span>
+                    <span>Live Continuous Noise Guard</span>
                   </label>
                   <input
                     type="checkbox"
@@ -1991,7 +2151,7 @@ export default function DailyPlannerView({
                   />
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Checks your microphone every 10 minutes. If in a noisy area, it pauses the study timer until you move to a quiet spot.
+                  Continuously measures room volume with a gradual green-to-red bar. Automatically pauses when noise reaches red and resumes when quiet returns.
                 </p>
 
                 {preferences.noiseGuardEnabled !== false && (

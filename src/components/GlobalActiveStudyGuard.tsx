@@ -1,20 +1,21 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase';
 import { loadActiveTimerFromDb } from '@/lib/active-timer-sync';
 import { useNavigation } from '@/context/NavigationContext';
-import { Lock, Loader2 } from 'lucide-react';
+import { Lock, Loader2, Coffee } from 'lucide-react';
 
 /**
  * GlobalActiveStudyGuard
- * Enforces website freeze lockdown across all pages:
- * 1. If an active study timer is running in Supabase and the user opens or visits
- *    any other route (e.g. /notes, /finance, /habits, /), this guard immediately
- *    freezes the screen and redirects them straight to /tasks.
- * 2. Intercepts all clicks on navigation links, sidebar, and bottom bar while
- *    lockdown is active, permitting only timer controls (pause, complete).
+ * Enforces website freeze lockdown strictly for active STUDY sessions:
+ * 1. During active study timers, visiting any route other than `/tasks` redirects
+ *    immediately and blocks non-timer clicks.
+ * 2. During BREAK timers (`sessionType === 'break'`), the user is completely free
+ *    to move around inside Evolve or leave the app, with a subtle floating corner
+ *    countdown chip when browsing other tabs.
  */
 export default function GlobalActiveStudyGuard() {
   const pathname = usePathname();
@@ -22,28 +23,24 @@ export default function GlobalActiveStudyGuard() {
   const supabase = useRef(createClient()).current;
   const { isStudyLockdownActive, currentUser } = useNavigation();
   const [activeStudyTitle, setActiveStudyTitle] = useState<string | null>(null);
+  const [activeBreakEndsAtMs, setActiveBreakEndsAtMs] = useState<number | null>(null);
+  const [breakSecondsLeft, setBreakSecondsLeft] = useState<number>(0);
   const [isLockedOnOtherRoute, setIsLockedOnOtherRoute] = useState(false);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
 
-  // Intercept any click across the website during active lockdown
+  // Intercept any click across the website ONLY during active study lockdown (never during breaks)
   useEffect(() => {
     if (!isStudyLockdownActive) return;
 
-    /**
-     * Capture-phase click interceptor that blocks navigation and non-timer buttons
-     * while study lockdown is active, allowing only elements marked as timer controls.
-     */
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
-      // Allow clicks on study timer controls (pause, complete, resume, dialogs)
       if (target.closest('[data-timer-control="true"]')) {
         return;
       }
 
-      // Block all links, navigation items, and external buttons
       const link = target.closest('a');
       const nav = target.closest('nav, aside, header');
       const button = target.closest('button');
@@ -65,25 +62,29 @@ export default function GlobalActiveStudyGuard() {
     const userId = currentUser?.id;
     if (!userId) {
       setActiveStudyTitle(null);
+      setActiveBreakEndsAtMs(null);
       return;
     }
 
     let isMounted = true;
-    let realtimeChannel: any = null;
+    let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
 
-    /**
-     * Checks Supabase once per signed-in user for a running study timer and
-     * subscribes to realtime timer updates without tearing down on route changes.
-     */
     async function initGuardForUser(uid: string) {
       try {
         const adjusted = await loadActiveTimerFromDb(supabase, uid);
         if (isMounted) {
-          setActiveStudyTitle(
-            adjusted && adjusted.isRunning && !adjusted.isFinished
-              ? adjusted.title || 'Study Session'
-              : null
-          );
+          if (adjusted && adjusted.isRunning && !adjusted.isFinished) {
+            if (adjusted.sessionType === 'break') {
+              setActiveStudyTitle(null);
+              setActiveBreakEndsAtMs(Date.now() + adjusted.secondsLeft * 1000);
+            } else {
+              setActiveBreakEndsAtMs(null);
+              setActiveStudyTitle(adjusted.title || 'Study Session');
+            }
+          } else {
+            setActiveStudyTitle(null);
+            setActiveBreakEndsAtMs(null);
+          }
         }
 
         if (!isMounted) return;
@@ -101,11 +102,25 @@ export default function GlobalActiveStudyGuard() {
               if (!isMounted) return;
               if (payload.eventType === 'DELETE') {
                 setActiveStudyTitle(null);
-              } else if (payload.new && (payload.new as any).is_running) {
-                const row = payload.new as any;
-                setActiveStudyTitle(row.title || 'Study Session');
+                setActiveBreakEndsAtMs(null);
+              } else if (payload.new && (payload.new as { is_running?: boolean }).is_running) {
+                const row = payload.new as {
+                  session_type?: string;
+                  title?: string;
+                  seconds_left?: number;
+                };
+                if (row.session_type === 'break') {
+                  // Breaks keep navigation unlocked across the entire app
+                  setActiveStudyTitle(null);
+                  const sec = Math.max(0, Number(row.seconds_left) || 0);
+                  setActiveBreakEndsAtMs(Date.now() + sec * 1000);
+                } else {
+                  setActiveBreakEndsAtMs(null);
+                  setActiveStudyTitle(row.title || 'Study Session');
+                }
               } else {
                 setActiveStudyTitle(null);
+                setActiveBreakEndsAtMs(null);
               }
             }
           )
@@ -125,7 +140,25 @@ export default function GlobalActiveStudyGuard() {
     };
   }, [currentUser?.id, supabase]);
 
-  // Effect 2: Pure in-memory route guard (zero DB queries on navigation)
+  // Live lightweight countdown tick for floating Break chip when browsing other tabs
+  useEffect(() => {
+    if (!activeBreakEndsAtMs) {
+      setBreakSecondsLeft(0);
+      return;
+    }
+    const update = () => {
+      const left = Math.max(0, Math.ceil((activeBreakEndsAtMs - Date.now()) / 1000));
+      setBreakSecondsLeft(left);
+      if (left <= 0) {
+        setActiveBreakEndsAtMs(null);
+      }
+    };
+    update();
+    const t = setInterval(update, 1000);
+    return () => clearInterval(t);
+  }, [activeBreakEndsAtMs]);
+
+  // Effect 2: Route guard ONLY for active study sessions (breaks browse freely)
   useEffect(() => {
     if (activeStudyTitle !== null && pathname !== '/tasks') {
       setIsLockedOnOtherRoute(true);
@@ -135,7 +168,24 @@ export default function GlobalActiveStudyGuard() {
     }
   }, [activeStudyTitle, pathname, router]);
 
-  // Guard: only block non-task routes when an active remote study timer is locked
+  // Subtle floating Break indicator while freely browsing non-task pages
+  if (!isLockedOnOtherRoute && activeBreakEndsAtMs && breakSecondsLeft > 0 && pathname !== '/tasks') {
+    const m = Math.floor(breakSecondsLeft / 60);
+    const s = breakSecondsLeft % 60;
+    return (
+      <Link
+        href="/tasks"
+        className="fixed bottom-20 right-4 lg:bottom-5 lg:right-5 z-40 inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-slate-900/95 backdrop-blur-md px-3.5 py-2 text-xs font-bold text-amber-200 shadow-lg hover:border-amber-400 transition"
+      >
+        <Coffee className="w-3.5 h-3.5 text-amber-400" />
+        <span>Break</span>
+        <span className="font-mono tabular-nums text-white">
+          {String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}
+        </span>
+      </Link>
+    );
+  }
+
   if (!isLockedOnOtherRoute || pathname === '/tasks') {
     return null;
   }
