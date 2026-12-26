@@ -67,7 +67,9 @@ export function formatTelegramNotificationMessage(params: {
 /**
  * Resolves a user's Telegram chat ID strictly from their profile (`telegram_chat_id`),
  * falling back to `TELEGRAM_DEFAULT_CHAT_ID` only when the authenticated user is the
- * configured app owner (preventing cross-user notification leaks on public deployments).
+ * configured app owner — AND actively blocking any non-owner account from routing
+ * schedules or alerts to the owner's `TELEGRAM_DEFAULT_CHAT_ID` (even if legacy
+ * profile rows stored that ID before verification was enforced).
  */
 export async function resolveUserTelegramChatId(params: {
   supabase: SupabaseClient;
@@ -75,33 +77,49 @@ export async function resolveUserTelegramChatId(params: {
   userEmail?: string | null;
   prefetchedChatId?: string | null;
 }): Promise<string | null> {
-  if (params.prefetchedChatId && String(params.prefetchedChatId).trim()) {
-    return String(params.prefetchedChatId).trim();
+  let candidate =
+    params.prefetchedChatId && String(params.prefetchedChatId).trim()
+      ? String(params.prefetchedChatId).trim()
+      : '';
+
+  if (!candidate) {
+    const { data: profile } = await params.supabase
+      .from('profiles')
+      .select('telegram_chat_id')
+      .eq('id', params.userId)
+      .maybeSingle();
+
+    candidate = profile?.telegram_chat_id ? String(profile.telegram_chat_id).trim() : '';
   }
 
-  const { data: profile } = await params.supabase
-    .from('profiles')
-    .select('telegram_chat_id')
-    .eq('id', params.userId)
-    .maybeSingle();
+  const configuredChatId = getConfiguredTelegramChatId();
+  const ownerOnlyChatId = configuredChatId || '';
 
-  const linked = profile?.telegram_chat_id ? String(profile.telegram_chat_id).trim() : '';
-  if (linked) return linked;
-
-  // Resolve owner fallback cleanly if userEmail is known or check auth.admin
-  let email = params.userEmail;
-  if (!email) {
+  // Helper to resolve email only when owner verification is needed
+  const resolveEmail = async (): Promise<string | null> => {
+    if (params.userEmail) return params.userEmail;
     try {
       const { data } = await params.supabase.auth.admin.getUserById(params.userId);
-      email = data?.user?.email;
+      return data?.user?.email || null;
     } catch {
-      email = null;
+      return null;
     }
+  };
+
+  if (candidate) {
+    // Hard isolation guard: never route a non-owner user's notifications/schedules to owner's TELEGRAM_DEFAULT_CHAT_ID
+    if (ownerOnlyChatId && candidate === ownerOnlyChatId) {
+      const email = await resolveEmail();
+      if (!isOwnerEmail(email)) {
+        return null;
+      }
+    }
+    return candidate;
   }
 
+  const email = await resolveEmail();
   if (isOwnerEmail(email)) {
-    const defaultId = getConfiguredTelegramChatId();
-    return defaultId || null;
+    return configuredChatId || null;
   }
 
   return null;

@@ -7,6 +7,7 @@ import {
   buildLiveChiefOfStaffBriefing,
   dispatchDueTelegramSchedules,
   getConfiguredTelegramChatId,
+  resolveTelegramOwnerUserId,
   sendTelegramMarkdown,
 } from '@/lib/telegram-actions';
 import { releaseDueNewYearPlans } from '@/lib/new-year-release';
@@ -337,15 +338,17 @@ Keep it warm, structured, and concise.
             : cairoHour >= 16
             ? 'evening'
             : 'morning';
-        const ownerId = process.env.TELEGRAM_OWNER_USER_ID?.trim() || profiles[0].id;
-        const ownerProfile = profiles.find((p: any) => p.id === ownerId) || profiles[0];
-        const digest = await buildLiveChiefOfStaffBriefing(
-          supabase,
-          ownerId,
-          mode,
-          ownerProfile?.full_name || 'Boss'
-        );
-        telegramDispatched = await sendTelegramMarkdown(tgToken, tgChatId, digest);
+        const ownerId = await resolveTelegramOwnerUserId(supabase);
+        if (ownerId) {
+          const ownerProfile = profiles.find((p: any) => p.id === ownerId);
+          const digest = await buildLiveChiefOfStaffBriefing(
+            supabase,
+            ownerId,
+            mode,
+            ownerProfile?.full_name || 'Boss'
+          );
+          telegramDispatched = await sendTelegramMarkdown(tgToken, tgChatId, digest);
+        }
       } catch (tgErr) {
         console.warn('[daily-summary] Telegram broadcast warning:', tgErr);
       }

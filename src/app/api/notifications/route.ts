@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { isOwnerUser } from '@/lib/admin-auth';
 import {
   sendUserTelegramNotification,
   type TelegramAlertCategory,
@@ -45,7 +46,10 @@ export async function GET() {
         .select('telegram_chat_id')
         .eq('id', user.id)
         .maybeSingle();
-      linked = Boolean(profile?.telegram_chat_id || process.env.TELEGRAM_DEFAULT_CHAT_ID);
+      linked = Boolean(
+        profile?.telegram_chat_id ||
+          (isOwnerUser(user) && process.env.TELEGRAM_DEFAULT_CHAT_ID)
+      );
     }
   } catch {
     // Non-fatal

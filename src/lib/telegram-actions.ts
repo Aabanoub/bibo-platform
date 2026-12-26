@@ -25,6 +25,7 @@ import {
 } from '@/lib/new-year';
 import { normalizeExamTableResult } from '@/lib/exam-table';
 import { resolveUserTelegramChatId } from '@/lib/telegram-notify';
+import { isOwnerEmail } from '@/lib/admin-auth';
 import {
   answerTelegramCallbackQuery,
   getConfiguredTelegramChatId,
@@ -97,8 +98,9 @@ async function downloadTelegramFile(
 }
 
 /**
- * Resolves the platform owner's Supabase `user_id` for personal single-user
- * Telegram webhook automations.
+ * Resolves the platform owner's verified Supabase `user_id` strictly via
+ * `TELEGRAM_OWNER_USER_ID` or verified owner email match (never guessing an
+ * arbitrary first row from `profiles`).
  */
 export async function resolveTelegramOwnerUserId(
   supabase: SupabaseClient
@@ -106,20 +108,32 @@ export async function resolveTelegramOwnerUserId(
   const configured = process.env.TELEGRAM_OWNER_USER_ID?.trim();
   if (configured) return configured;
 
-  const { data } = await supabase
-    .from('profiles')
-    .select('id')
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
+  try {
+    for (let page = 1; page <= 5; page += 1) {
+      const { data, error } = await supabase.auth.admin.listUsers({
+        page,
+        perPage: 200,
+      });
+      if (error || !data?.users?.length) break;
+      const match = data.users.find((u) => {
+        if (!isOwnerEmail(u.email)) return false;
+        const provider = String(u.app_metadata?.provider || '').toLowerCase();
+        return Boolean(u.email_confirmed_at || u.confirmed_at || provider === 'google');
+      });
+      if (match?.id) return match.id;
+      if (data.users.length < 200) break;
+    }
+  } catch {
+    // Admin user listing unavailable under anon client
+  }
 
-  return data?.id || null;
+  return null;
 }
 
 /**
  * Resolves the Evolve user linked to an incoming Telegram `chatId`:
- * checks `profiles.telegram_chat_id` first so every public user can connect
- * their own Telegram chat, falling back to single-owner mode only when allowed.
+ * - Owner's private `TELEGRAM_DEFAULT_CHAT_ID` strictly maps to the verified owner user.
+ * - Otherwise checks `profiles.telegram_chat_id` so each user controls only their own account.
  */
 export async function resolveTelegramUserIdForChat(
   supabase: SupabaseClient,
@@ -127,6 +141,11 @@ export async function resolveTelegramUserIdForChat(
 ): Promise<string | null> {
   const strChat = String(chatId).trim();
   if (!strChat) return null;
+
+  const ownerDefaultChat = getConfiguredTelegramChatId() || '';
+  if (ownerDefaultChat && strChat === ownerDefaultChat) {
+    return resolveTelegramOwnerUserId(supabase);
+  }
 
   const { data: linked } = await supabase
     .from('profiles')
