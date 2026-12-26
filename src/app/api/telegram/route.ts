@@ -3,6 +3,8 @@ import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { fetchUserPlatformData } from '@/lib/user-context';
 import {
+  buildTelegramWelcomeGuide,
+  DEFAULT_HOME_KEYBOARD,
   handleFastTelegramCommand,
   handleTelegramCallbackQuery,
   handleTelegramDocumentMessage,
@@ -218,7 +220,8 @@ export async function POST(req: NextRequest) {
       await sendTelegramMarkdown(
         token,
         chatId,
-        `✅ *Telegram Connected, ${cleanMdForStart(senderName)}!*\n\nYour Evolve tasks, habits, reminders, and briefings are now linked securely to this chat (\`${chatId}\`). Try \`/status\` or return to Settings!`
+        `✅ *Telegram Connected Securely!*\n\n${buildTelegramWelcomeGuide(senderName, chatId)}`,
+        DEFAULT_HOME_KEYBOARD
       );
       return NextResponse.json({ status: 'ok', mode: 'link-success' });
     }

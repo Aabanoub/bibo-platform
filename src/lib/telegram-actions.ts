@@ -52,7 +52,7 @@ export interface TelegramRichResponse {
   replyMarkup?: TelegramReplyMarkup;
 }
 
-const DEFAULT_HOME_KEYBOARD: TelegramReplyMarkup = {
+export const DEFAULT_HOME_KEYBOARD: TelegramReplyMarkup = {
   inline_keyboard: [
     [
       { text: '🎯 Tasks', callback_data: 'cmd:/tasks' },
@@ -66,6 +66,36 @@ const DEFAULT_HOME_KEYBOARD: TelegramReplyMarkup = {
     ],
   ],
 };
+
+/** Builds the rich Evolve Telegram feature & quick-start guide message. */
+export function buildTelegramWelcomeGuide(senderName: string, chatId?: string | number): string {
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://bibo-platform.vercel.app').replace(
+    /\/+$/,
+    ''
+  );
+  return [
+    `👋 *Welcome to Evolve Life OS, ${cleanMd(senderName)}!*`,
+    ...(chatId !== undefined ? [`🆔 *Your Chat ID:* \`${chatId}\``] : []),
+    '',
+    '*All Modules Connected:*',
+    '• `/status` or `/briefing` — Executive dashboard overview',
+    '• `/tasks` · `add <title>` · `done 1` — Tasks & tap buttons',
+    '• `/habits` · `habit <name>` — Track & tap daily habits',
+    '• `/balance` · `spent 45 food` · `earned 500` — Finance',
+    '• `/exams` — Exam Survival countdowns & critical lessons',
+    '• `/dopamine` — 7-day XP, tier & guilt-free treat budget',
+    '• `/plan` — Today AI study blocks',
+    '• `/notes [search]` · `note <text>` — Second Brain notes',
+    '• `/newyear` — 2027 Countdown & Midnight Vault',
+    '• `/dump <text>` — Route Task + Expense + Note at once',
+    '• `remind 30m <text>` — Schedule a Telegram alert',
+    '',
+    '🎤 *Voice Notes (English & العربية mixed):*',
+    '_"Add Arabic video مراجعة نحو 70 min and spent 45 food"_',
+    '📸 *Photos & PDFs:* Snap receipts, exam tables, syllabi, or 2027 Year Plan PDFs!',
+    `📖 Full Web Feature Tour: ${siteUrl}/guide`,
+  ].join('\n');
+}
 
 /** Strips Telegram Markdown special characters so dynamic user strings never break formatting. */
 function cleanMd(raw: string): string {
@@ -643,24 +673,7 @@ export async function handleFastTelegramCommand(
 
   if (cmd.kind === 'start' || cmd.kind === 'help') {
     return {
-      text: [
-        `👋 *Evolve Life OS — ${cleanMd(senderName)}*`,
-        ...(chatId !== undefined ? [`🆔 *Your Chat ID:* \`${chatId}\``] : []),
-        '',
-        '*All Modules Connected:*',
-        '• `/status` or `/briefing` — Executive dashboard overview',
-        '• `/newyear` — 2027 Countdown & 2026 Wrapped summary',
-        '• `/tasks` · `add <title>` · `done 1` — Tasks + tap buttons',
-        '• `/habits` · `habit <name>` — Track & tap daily habits',
-        '• `/balance` · `spent 45 food` · `earned 500` — Finance',
-        '• `/exams` — Exam Survival countdowns & critical lessons',
-        '• `/dopamine` — 7-day XP, tier & guilt-free treat budget',
-        '• `/plan` — Today AI study blocks',
-        '• `/notes [search]` · `note <text>` — Second Brain notes',
-        '• `/dump <text>` — Route Task + Expense + Note at once',
-        '• `remind 30m <text>` — Schedule WebPush & in-app alert',
-        '• 🎤 *Voice Note*, 📸 *Receipt/Exam/Syllabus Photo*, or 📄 *2027 Plan PDF*!',
-      ].join('\n'),
+      text: buildTelegramWelcomeGuide(senderName, chatId),
       replyMarkup: DEFAULT_HOME_KEYBOARD,
     };
   }

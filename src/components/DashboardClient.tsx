@@ -18,6 +18,7 @@ import {
   Settings as SettingsIcon,
   Wand2,
   Upload,
+  Compass,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { useNavigation } from '@/context/NavigationContext';
@@ -25,6 +26,7 @@ import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import CountdownWidget from '@/components/CountdownWidget';
 import ExamSurvivalBanner from '@/components/ExamSurvivalBanner';
 import CollapsibleSection from '@/components/ui/CollapsibleSection';
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal';
 import { getNewYearCountdown, type NewYearCountdownState } from '@/lib/new-year';
 import {
   type DashboardData,
@@ -61,6 +63,48 @@ export default function DashboardClient({
   const [userName, setUserName] = useState(initialUserName);
   const [loading, setLoading] = useState(!initialData);
   const [nyCountdown, setNyCountdown] = useState<NewYearCountdownState | null>(null);
+  const [welcomeTourOpen, setWelcomeTourOpen] = useState(false);
+
+  // Automatically open the 5-slide Mission Briefing once for genuinely fresh accounts
+  useEffect(() => {
+    if (loading || !currentUser?.id) return;
+    const isFreshWorkspace =
+      data.openTasks === 0 &&
+      data.completedToday === 0 &&
+      data.totalHabits === 0 &&
+      data.totalNotes === 0 &&
+      data.totalIncome === 0 &&
+      data.totalExpenses === 0;
+    if (!isFreshWorkspace) return;
+
+    try {
+      const storageKey = `evolve_onboarding_seen_${currentUser.id}`;
+      if (!localStorage.getItem(storageKey)) {
+        setWelcomeTourOpen(true);
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, [
+    loading,
+    currentUser?.id,
+    data.openTasks,
+    data.completedToday,
+    data.totalHabits,
+    data.totalNotes,
+    data.totalIncome,
+    data.totalExpenses,
+  ]);
+
+  const handleCloseWelcomeTour = () => {
+    setWelcomeTourOpen(false);
+    if (!currentUser?.id) return;
+    try {
+      localStorage.setItem(`evolve_onboarding_seen_${currentUser.id}`, '1');
+    } catch {
+      // Ignore storage write errors
+    }
+  };
 
   useEffect(() => {
     setNyCountdown(getNewYearCountdown(new Date(), 2027));
@@ -420,14 +464,34 @@ export default function DashboardClient({
   return (
     <div className="space-y-8 animate-fade-in">
       {/* Header / Greeting */}
-      <header className="pt-2">
-        <h1 className="text-2xl font-bold text-white sm:text-3xl">
-          {getGreeting()},{' '}
-          <span className="gradient-text">
-            {userName}
-          </span>
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">{formatDate()}</p>
+      <header className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white sm:text-3xl">
+            {getGreeting()},{' '}
+            <span className="gradient-text">
+              {userName}
+            </span>
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">{formatDate()}</p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setWelcomeTourOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 px-3 py-1.5 text-xs font-semibold text-blue-200 transition"
+          >
+            <Sparkles size={13} className="text-cyan-300" />
+            <span>App Tour</span>
+          </button>
+          <Link
+            href="/guide"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white transition"
+          >
+            <Compass size={13} className="text-slate-400" />
+            <span>Features</span>
+          </Link>
+        </div>
       </header>
 
       {/* Anchored Countdown Timer & Push Reminders */}
@@ -575,6 +639,12 @@ export default function DashboardClient({
           </div>
         </div>
       </CollapsibleSection>
+
+      <WelcomeOnboardingModal
+        isOpen={welcomeTourOpen}
+        userName={userName || 'Friend'}
+        onComplete={handleCloseWelcomeTour}
+      />
     </div>
   );
 }

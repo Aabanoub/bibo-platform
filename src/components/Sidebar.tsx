@@ -26,6 +26,7 @@ import {
   Bot,
   Megaphone,
   ShieldCheck,
+  Compass,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import GlobalAiCommandModal from '@/components/GlobalAiCommandModal';
@@ -55,6 +56,7 @@ const navItems: NavItem[] = [
   { label: 'Owner Insights', href: '/owner', icon: <ShieldCheck size={20} />, ownerOnly: true },
   { label: 'AI Trainer', href: '/ai-trainer', icon: <Bot size={20} />, ownerOnly: true },
   { label: 'Popup Studio', href: '/broadcast', icon: <Megaphone size={20} />, ownerOnly: true },
+  { label: 'App Guide', href: '/guide', icon: <Compass size={20} /> },
   { label: 'Settings', href: '/settings', icon: <Settings size={20} /> },
 ];
 
