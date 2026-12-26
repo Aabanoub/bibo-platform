@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
 import {
   ALL_FEATURE_KEYS,
+  broadcastPlatformControlsUpdate,
   getPlatformSettings,
   recordAuditLog,
   updatePlatformSettings,
@@ -135,6 +136,8 @@ export async function PATCH(req: NextRequest) {
         seasonal_override: updated.seasonal_override,
       },
     });
+
+    await broadcastPlatformControlsUpdate();
 
     return NextResponse.json({ ok: true, settings: updated });
   } catch (err: any) {

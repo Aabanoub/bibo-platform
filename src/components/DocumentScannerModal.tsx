@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { FileText, Upload, X, Check, Loader2, Sparkles } from 'lucide-react';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface ExtractedDoc {
   title: string;
@@ -31,6 +32,8 @@ export default function DocumentScannerModal({
   onClose,
   onSaveNote,
 }: DocumentScannerModalProps) {
+  const { isFeatureEnabled } = useNavigation();
+  const featureEnabled = isFeatureEnabled('vision_scanner');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -40,8 +43,16 @@ export default function DocumentScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (isOpen && !featureEnabled) {
+      setImagePreview(null);
+      setImageFile(null);
+      onClose();
+    }
+  }, [isOpen, featureEnabled, onClose]);
+
   // Guard: do not render modal when closed
-  if (!isOpen) return null;
+  if (!isOpen || !featureEnabled) return null;
 
   /**
    * Reads the selected image file into a data URL preview and clears any prior

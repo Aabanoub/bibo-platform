@@ -1,13 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { isOwnerUser } from '@/lib/admin-auth';
 
 export const runtime = 'edge';
 
-/** Verifies the caller has an authenticated Supabase session on Edge runtime. */
-async function requireEdgeUser(request: NextRequest): Promise<boolean> {
+type EdgeAccessResult =
+  | { ok: true }
+  | { ok: false; status: 401 | 403 | 503; error: string };
+
+/**
+ * Verifies the caller has an authenticated session on Edge runtime AND checks
+ * account lock, maintenance mode, and `speed_test` feature rollout flags immediately.
+ */
+async function requireEdgeSpeedAccess(request: NextRequest): Promise<EdgeAccessResult> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anonKey || url.includes('placeholder')) return false;
+  if (!url || !anonKey || url.includes('placeholder')) {
+    return { ok: false, status: 401, error: 'Unauthorized' };
+  }
 
   const supabase = createServerClient(url, anonKey, {
     cookies: {
@@ -22,9 +32,75 @@ async function requireEdgeUser(request: NextRequest): Promise<boolean> {
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    return Boolean(user);
+    if (!user) {
+      return { ok: false, status: 401, error: 'Unauthorized' };
+    }
+
+    if (isOwnerUser(user)) {
+      return { ok: true };
+    }
+
+    if (user.app_metadata?.is_locked === true) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'This account is temporarily locked by the administrator.',
+      };
+    }
+
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (serviceKey && serviceKey.startsWith('eyJ')) {
+      const settingsRes = await fetch(
+        `${url}/rest/v1/platform_settings?id=eq.global&select=maintenance_mode,maintenance_message,feature_flags&limit=1`,
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          cache: 'no-store',
+        }
+      );
+
+      if (settingsRes.ok) {
+        const rows = (await settingsRes.json()) as Array<{
+          maintenance_mode?: boolean;
+          maintenance_message?: string;
+          feature_flags?: Record<string, { enabled?: boolean; audience?: string }>;
+        }>;
+        const row = rows?.[0];
+        if (row?.maintenance_mode) {
+          return {
+            ok: false,
+            status: 503,
+            error: row.maintenance_message || 'Evolve is undergoing scheduled maintenance.',
+          };
+        }
+        const flag = row?.feature_flags?.speed_test;
+        if (flag) {
+          if (flag.enabled === false || flag.audience === 'owner_only') {
+            return {
+              ok: false,
+              status: 403,
+              error: 'WiFi Speed Tester is currently paused or restricted by the administrator.',
+            };
+          }
+          if (flag.audience === 'beta') {
+            const tier = String(user.app_metadata?.tier || '').toLowerCase().trim();
+            if (tier !== 'beta' && tier !== 'vip') {
+              return {
+                ok: false,
+                status: 403,
+                error: 'WiFi Speed Tester is restricted to Beta & VIP users.',
+              };
+            }
+          }
+        }
+      }
+    }
+
+    return { ok: true };
   } catch {
-    return false;
+    return { ok: false, status: 401, error: 'Unauthorized' };
   }
 }
 
@@ -68,10 +144,11 @@ function getRandomBlocks(): [Uint8Array, Uint8Array] {
  * @returns JSON ping response or binary `application/octet-stream` response with `NO_CACHE_HEADERS`.
  */
 export async function GET(request: NextRequest) {
-  if (!(await requireEdgeUser(request))) {
+  const access = await requireEdgeSpeedAccess(request);
+  if (!access.ok) {
     return NextResponse.json(
-      { ok: false, error: 'Unauthorized' },
-      { status: 401, headers: NO_CACHE_HEADERS }
+      { ok: false, error: access.error },
+      { status: access.status, headers: NO_CACHE_HEADERS }
     );
   }
 
@@ -144,10 +221,11 @@ export async function GET(request: NextRequest) {
  * @returns JSON `{ ok: true, receivedBytes, ts }`, or `400` `{ ok: false, error }` if the stream aborts.
  */
 export async function POST(request: NextRequest) {
-  if (!(await requireEdgeUser(request))) {
+  const access = await requireEdgeSpeedAccess(request);
+  if (!access.ok) {
     return NextResponse.json(
-      { ok: false, error: 'Unauthorized' },
-      { status: 401, headers: NO_CACHE_HEADERS }
+      { ok: false, error: access.error },
+      { status: access.status, headers: NO_CACHE_HEADERS }
     );
   }
 

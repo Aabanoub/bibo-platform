@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
+import { enforcePlatformFeatureAccess } from '@/lib/platform-controls';
 import { buildLiveChiefOfStaffBriefing } from '@/lib/telegram-actions';
 import { resolveUserTelegramChatId, sendUserTelegramNotification } from '@/lib/telegram-notify';
 import { sendTelegramMarkdown } from '@/lib/telegram-client';
@@ -23,6 +24,12 @@ export async function GET(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+    const gate = await enforcePlatformFeatureAccess({
+      user,
+      featureKey: 'telegram_bot',
+      bypassCache: true,
+    });
+    if (gate) return gate;
 
     const { data: profile } = await supabase
       .from('profiles')
@@ -90,6 +97,12 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+    const gate = await enforcePlatformFeatureAccess({
+      user,
+      featureKey: 'telegram_bot',
+      bypassCache: true,
+    });
+    if (gate) return gate;
 
     const body = await req.json().catch(() => ({}));
     const mode: 'morning' | 'evening' =

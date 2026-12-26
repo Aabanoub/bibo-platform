@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
+import { useNavigation } from '@/context/NavigationContext';
 import {
   Sparkles,
   X,
@@ -40,6 +41,8 @@ export default function SyllabusImportModal({
   onImported,
 }: SyllabusImportModalProps) {
   const supabase = createClient();
+  const { isFeatureEnabled } = useNavigation();
+  const featureEnabled = isFeatureEnabled('syllabus_import');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [mode, setMode] = useState<'text' | 'image'>('text');
@@ -51,8 +54,14 @@ export default function SyllabusImportModal({
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<SmartDistributionPlan<LessonDraft> | null>(null);
 
+  useEffect(() => {
+    if (isOpen && !featureEnabled) {
+      onClose();
+    }
+  }, [isOpen, featureEnabled, onClose]);
+
   // Guard: do not render modal when closed
-  if (!isOpen) return null;
+  if (!isOpen || !featureEnabled) return null;
 
   /**
    * Sends pasted syllabus outline text and target deadline to `/api/ai/syllabus`

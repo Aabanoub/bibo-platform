@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeSecretEqual } from '@/lib/security-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import {
+  getPlatformSettings,
+  isFeatureEnabledForUser,
+  isUserAccountLocked,
+} from '@/lib/platform-controls';
+import { isOwnerUser } from '@/lib/admin-auth';
 import { fetchUserPlatformData } from '@/lib/user-context';
 import {
   buildTelegramWelcomeGuide,
@@ -106,6 +112,40 @@ async function forwardToInternalAi(
 }
 
 /**
+ * Verifies whether a resolved Evolve user currently has permission to use the
+ * Telegram Bot (checks user lock, global maintenance mode, and `telegram_bot` flag).
+ */
+async function getTelegramBlockedMessage(
+  supabaseAdmin: any,
+  userId: string
+): Promise<string | null> {
+  try {
+    const [settings, userRes] = await Promise.all([
+      getPlatformSettings({ bypassCache: true }),
+      supabaseAdmin?.auth?.admin?.getUserById
+        ? supabaseAdmin.auth.admin.getUserById(userId)
+        : Promise.resolve({ data: { user: null } }),
+    ]);
+    const authUser = userRes?.data?.user || { id: userId };
+    if (isOwnerUser(authUser)) return null;
+
+    const lockInfo = isUserAccountLocked(authUser);
+    if (lockInfo.locked) {
+      return `⛔ ${lockInfo.reason}`;
+    }
+    if (settings.maintenance_mode) {
+      return `🛠️ ${settings.maintenance_message || 'Evolve is undergoing scheduled maintenance.'}`;
+    }
+    if (!isFeatureEnabledForUser(settings, 'telegram_bot', authUser)) {
+      return '⏸️ Telegram Bot access is temporarily disabled or restricted by the administrator.';
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Handles `POST /api/telegram`, the upgraded 2-way Telegram Chief of Staff webhook.
  * Supports:
  * - Interactive inline button taps (`callback_query`)
@@ -162,6 +202,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
       }
       if (supabaseAdmin && targetUserId) {
+        const blockedMsg = await getTelegramBlockedMessage(supabaseAdmin, targetUserId);
+        if (blockedMsg) {
+          if (cbChatId) await sendTelegramMarkdown(token, cbChatId, blockedMsg);
+          return NextResponse.json({ status: 'blocked', mode: 'callback_query' });
+        }
         const senderName = String(cb.from?.first_name || 'User').slice(0, 80);
         await handleTelegramCallbackQuery(token, supabaseAdmin, targetUserId, cb, senderName);
       }
@@ -247,6 +292,14 @@ export async function POST(req: NextRequest) {
       }
       if (!isTelegramChatAllowed(chatId)) {
         return NextResponse.json({ error: 'Forbidden Telegram chat.' }, { status: 403 });
+      }
+    }
+
+    if (supabaseAdmin && ownerUserId) {
+      const blockedMsg = await getTelegramBlockedMessage(supabaseAdmin, ownerUserId);
+      if (blockedMsg) {
+        await sendTelegramMarkdown(token, chatId, blockedMsg);
+        return NextResponse.json({ status: 'blocked', mode: 'message' });
       }
     }
 

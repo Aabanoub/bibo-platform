@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase-server';
 import { isOwnerEmail, isOwnerUser } from '@/lib/admin-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { getDateStrInTimeZone } from '@/lib/date-utils';
-import { recordAuditLog } from '@/lib/platform-controls';
+import { broadcastPlatformControlsUpdate, recordAuditLog } from '@/lib/platform-controls';
 import { validatePlainTextField } from '@/lib/input-validation';
 
 export const dynamic = 'force-dynamic';
@@ -82,6 +82,7 @@ export async function POST(req: NextRequest) {
         });
         if (error) throw error;
         await admin.rpc('revoke_user_sessions', { p_user_id: targetUserId });
+        await broadcastPlatformControlsUpdate({ userId: targetUserId });
         await recordAuditLog({
           actorEmail,
           action: 'user_lock',
@@ -101,6 +102,7 @@ export async function POST(req: NextRequest) {
           },
         });
         if (error) throw error;
+        await broadcastPlatformControlsUpdate({ userId: targetUserId });
         await recordAuditLog({
           actorEmail,
           action: 'user_unlock',
@@ -116,6 +118,7 @@ export async function POST(req: NextRequest) {
           p_user_id: targetUserId,
         });
         if (error) throw error;
+        await broadcastPlatformControlsUpdate({ userId: targetUserId });
         await recordAuditLog({
           actorEmail,
           action: 'user_force_signout',
@@ -155,6 +158,7 @@ export async function POST(req: NextRequest) {
           },
         });
         if (error) throw error;
+        await broadcastPlatformControlsUpdate({ userId: targetUserId });
         await recordAuditLog({
           actorEmail,
           action: 'user_set_tier',
@@ -174,6 +178,7 @@ export async function POST(req: NextRequest) {
           },
         });
         if (error) throw error;
+        await broadcastPlatformControlsUpdate({ userId: targetUserId });
         await recordAuditLog({
           actorEmail,
           action: 'user_reset_tour',

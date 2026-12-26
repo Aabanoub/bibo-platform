@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, X, Loader2, CheckCircle2, Brain, Plus, AlertCircle } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface RecallQuestion {
   question: string;
@@ -35,6 +36,8 @@ export default function RecallQuizModal({
   onClose,
   onCreateFollowUpTask,
 }: RecallQuizModalProps) {
+  const { isFeatureEnabled } = useNavigation();
+  const featureEnabled = isFeatureEnabled('curriculum_builder');
   const [loading, setLoading] = useState(false);
   const [grading, setGrading] = useState(false);
   const [questions, setQuestions] = useState<RecallQuestion[]>([]);
@@ -45,7 +48,13 @@ export default function RecallQuizModal({
   const [addedFollowUp, setAddedFollowUp] = useState(false);
 
   useEffect(() => {
-    if (!isOpen || !taskTitle) return;
+    if (isOpen && !featureEnabled) {
+      onClose();
+    }
+  }, [isOpen, featureEnabled, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || !taskTitle || !featureEnabled) return;
 
     let active = true;
     setLoading(true);
@@ -79,10 +88,10 @@ export default function RecallQuizModal({
     return () => {
       active = false;
     };
-  }, [isOpen, taskTitle]);
+  }, [isOpen, taskTitle, featureEnabled]);
 
-  // Guard: do not render modal when closed
-  if (!isOpen) return null;
+  // Guard: do not render modal when closed or disabled
+  if (!isOpen || !featureEnabled) return null;
 
   /**
    * Submits the user's recall answers to the AI grading endpoint and stores

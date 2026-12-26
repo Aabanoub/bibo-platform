@@ -6,6 +6,7 @@ import {
   isUserAccountLocked,
   isFeatureEnabledForUser,
   buildResolvedFeatureMap,
+  enforcePlatformFeatureAccess,
 } from '../platform-controls';
 import { isWinterHolidaySeason } from '../seasonal-event';
 
@@ -85,6 +86,28 @@ describe('platform-controls', () => {
     expect(ownerMap.ai_chat).toBe(true);
     expect(ownerMap.voice_notes).toBe(true);
     expect(ownerMap.speed_test).toBe(true);
+  });
+
+  it('blocks locked accounts immediately via enforcePlatformFeatureAccess without owner status', async () => {
+    const lockedStd = {
+      id: 'u-locked',
+      email: 'locked@example.com',
+      app_metadata: { is_locked: true, locked_reason: 'Paused by admin' },
+    };
+    const res = await enforcePlatformFeatureAccess({
+      user: lockedStd,
+      featureKey: 'focus_mode',
+    });
+    expect(res?.status).toBe(403);
+    const body = await res?.json();
+    expect(body?.error).toBe('Paused by admin');
+
+    const allowedStd = { id: 'u-ok', email: 'ok@example.com', app_metadata: {} };
+    const okRes = await enforcePlatformFeatureAccess({
+      user: allowedStd,
+      featureKey: 'focus_mode',
+    });
+    expect(okRes).toBeNull();
   });
 
   it('supports seasonal overrides in isWinterHolidaySeason', () => {

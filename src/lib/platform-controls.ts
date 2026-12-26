@@ -438,17 +438,15 @@ export function buildResolvedFeatureMap(
 // ---------------------------------------------------------------------------
 
 /**
- * Checks maintenance mode, user account lock, feature flag access, and daily AI quota
- * for an authenticated user hitting an AI or studio endpoint. Returns `null` when
- * permitted, or a ready-to-return `NextResponse` (403/429/503) when blocked.
+ * Checks maintenance mode, user account lock, and feature flag rollout access
+ * without consuming AI quota (ideal for non-AI feature toggles & schedules).
  */
-export async function enforcePlatformAccessAndQuota(params: {
+export async function enforcePlatformFeatureAccess(params: {
   user: AuthUserLike;
   featureKey: FeatureKey;
-  quotaBucket: QuotaBucket;
-  routeLabel: string;
+  bypassCache?: boolean;
 }): Promise<NextResponse | null> {
-  const { user, featureKey, quotaBucket, routeLabel } = params;
+  const { user, featureKey, bypassCache = false } = params;
   const owner = isOwnerUser(user);
 
   const lockStatus = isUserAccountLocked(user);
@@ -456,7 +454,7 @@ export async function enforcePlatformAccessAndQuota(params: {
     return NextResponse.json({ error: lockStatus.reason }, { status: 403 });
   }
 
-  const settings = await getPlatformSettings();
+  const settings = await getPlatformSettings({ bypassCache });
   if (settings.maintenance_mode && !owner) {
     return NextResponse.json(
       { error: settings.maintenance_message || 'Evolve is undergoing scheduled maintenance.' },
@@ -470,6 +468,27 @@ export async function enforcePlatformAccessAndQuota(params: {
       { status: 403 }
     );
   }
+
+  return null;
+}
+
+/**
+ * Checks maintenance mode, user account lock, feature flag access, and daily AI quota
+ * for an authenticated user hitting an AI or studio endpoint. Returns `null` when
+ * permitted, or a ready-to-return `NextResponse` (403/429/503) when blocked.
+ */
+export async function enforcePlatformAccessAndQuota(params: {
+  user: AuthUserLike;
+  featureKey: FeatureKey;
+  quotaBucket: QuotaBucket;
+  routeLabel: string;
+}): Promise<NextResponse | null> {
+  const { user, featureKey, quotaBucket, routeLabel } = params;
+  const blocked = await enforcePlatformFeatureAccess({ user, featureKey, bypassCache: false });
+  if (blocked) return blocked;
+
+  const owner = isOwnerUser(user);
+  const settings = await getPlatformSettings();
 
   if (owner || !hasValidServiceRoleKey()) {
     return null;
@@ -626,4 +645,27 @@ export async function recordCronStatus(
     // Non-fatal telemetry write
   }
 }
+
+/**
+ * Broadcasts an instant live-control invalidation event over Supabase Realtime
+ * (`platform_controls_live` -> `controls_updated`) so connected browser sessions
+ * immediately re-fetch `/api/platform/config` and close any forbidden feature.
+ */
+export async function broadcastPlatformControlsUpdate(scope?: {
+  userId?: string | null;
+}): Promise<void> {
+  if (!hasValidServiceRoleKey()) return;
+  try {
+    const admin = getSupabaseAdmin({ requireServiceRole: true });
+    const channel = admin.channel('platform_controls_live');
+    await channel.httpSend('controls_updated', {
+      userId: scope?.userId || null,
+      at: Date.now(),
+    });
+    await admin.removeChannel(channel).catch(() => {});
+  } catch {
+    // Non-fatal if Realtime broadcast is unavailable; polling fallback catches within seconds
+  }
+}
+
 

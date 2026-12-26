@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useNavigation } from '@/context/NavigationContext';
 import {
   Sparkles,
   X,
@@ -36,6 +37,8 @@ export default function CurriculumBuilderModal({
   onClose,
   onCommitted,
 }: CurriculumBuilderModalProps) {
+  const { isFeatureEnabled } = useNavigation();
+  const featureEnabled = isFeatureEnabled('curriculum_builder');
   const [topic, setTopic] = useState('');
   const [currentLevel, setCurrentLevel] = useState('Beginner');
   const [dailyMinutes, setDailyMinutes] = useState<number>(45);
@@ -46,7 +49,13 @@ export default function CurriculumBuilderModal({
   const [curriculum, setCurriculum] = useState<GeneratedCurriculum | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen && !featureEnabled) {
+      onClose();
+    }
+  }, [isOpen, featureEnabled, onClose]);
+
+  if (!isOpen || !featureEnabled) return null;
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();

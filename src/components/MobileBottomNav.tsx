@@ -12,22 +12,27 @@ import { useNavigation, NAV_OPTIONS_MAP } from '@/context/NavigationContext';
  */
 export default function MobileBottomNav() {
   const pathname = usePathname();
-  const { slots, isStudyLockdownActive } = useNavigation();
+  const { slots, isStudyLockdownActive, isNavOptionEnabled } = useNavigation();
 
   // Guard: hide navigation bar on authentication and maintenance routes
   if (pathname === '/login' || pathname === '/maintenance') return null;
 
-  const opt1 = NAV_OPTIONS_MAP[slots[0]] || NAV_OPTIONS_MAP.notes;
-  const opt2 = NAV_OPTIONS_MAP[slots[1]] || NAV_OPTIONS_MAP.tasks;
-  const opt3 = NAV_OPTIONS_MAP[slots[2]] || NAV_OPTIONS_MAP.finance;
-  const opt4 = NAV_OPTIONS_MAP[slots[3]] || NAV_OPTIONS_MAP.chat;
+  const pickAllowedOption = (slotId: string, fallback: typeof NAV_OPTIONS_MAP.notes) => {
+    const candidate = NAV_OPTIONS_MAP[slotId] || fallback;
+    return isNavOptionEnabled(candidate.id) ? candidate : null;
+  };
+
+  const opt1 = pickAllowedOption(slots[0], NAV_OPTIONS_MAP.notes);
+  const opt2 = pickAllowedOption(slots[1], NAV_OPTIONS_MAP.tasks);
+  const opt3 = pickAllowedOption(slots[2], NAV_OPTIONS_MAP.finance);
+  const opt4 = pickAllowedOption(slots[3], NAV_OPTIONS_MAP.chat);
 
   const items = [
-    { label: opt1.label, href: opt1.href, icon: opt1.icon, isHome: false },
-    { label: opt2.label, href: opt2.href, icon: opt2.icon, isHome: false },
+    ...(opt1 ? [{ label: opt1.label, href: opt1.href, icon: opt1.icon, isHome: false }] : []),
+    ...(opt2 ? [{ label: opt2.label, href: opt2.href, icon: opt2.icon, isHome: false }] : []),
     { label: 'Home', href: '/', icon: Home, isHome: true },
-    { label: opt3.label, href: opt3.href, icon: opt3.icon, isHome: false },
-    { label: opt4.label, href: opt4.href, icon: opt4.icon, isHome: false },
+    ...(opt3 ? [{ label: opt3.label, href: opt3.href, icon: opt3.icon, isHome: false }] : []),
+    ...(opt4 ? [{ label: opt4.label, href: opt4.href, icon: opt4.icon, isHome: false }] : []),
   ];
 
   return (

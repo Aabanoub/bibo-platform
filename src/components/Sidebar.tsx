@@ -74,6 +74,7 @@ export default function Sidebar() {
   const supabase = createClient();
   const { isGirly, theme } = useTheme();
   const { isStudyLockdownActive, currentUser: user, isOwner, isFeatureEnabled } = useNavigation();
+  const aiChatEnabled = isFeatureEnabled('ai_chat');
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -85,13 +86,19 @@ export default function Sidebar() {
     setAvatarError(false);
   }, [user?.avatar]);
 
+  useEffect(() => {
+    if (!aiChatEnabled && aiCommandOpen) {
+      setAiCommandOpen(false);
+    }
+  }, [aiChatEnabled, aiCommandOpen]);
+
   // Global Cmd/Ctrl + K shortcut & custom trigger for Quick AI Omni-Bar
   useEffect(() => {
     /**
-     * Toggles the global AI command palette on Cmd/Ctrl+K unless study lockdown is active.
+     * Toggles the global AI command palette on Cmd/Ctrl+K unless study lockdown or AI restriction is active.
      */
     const handleKey = (e: KeyboardEvent) => {
-      if (isStudyLockdownActive) return;
+      if (isStudyLockdownActive || !aiChatEnabled) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setAiCommandOpen((prev) => !prev);
@@ -101,7 +108,7 @@ export default function Sidebar() {
      * Opens the global AI command palette when triggered via custom window event.
      */
     const handleOpenEvent = () => {
-      if (!isStudyLockdownActive) setAiCommandOpen(true);
+      if (!isStudyLockdownActive && aiChatEnabled) setAiCommandOpen(true);
     };
     window.addEventListener('keydown', handleKey);
     window.addEventListener('open-global-ai-command', handleOpenEvent);
@@ -109,7 +116,7 @@ export default function Sidebar() {
       window.removeEventListener('keydown', handleKey);
       window.removeEventListener('open-global-ai-command', handleOpenEvent);
     };
-  }, [isStudyLockdownActive]);
+  }, [isStudyLockdownActive, aiChatEnabled]);
 
   // Close mobile drawer when study lockdown becomes active
   useEffect(() => {
@@ -188,6 +195,7 @@ export default function Sidebar() {
       )}
 
       {/* Quick AI Omni-Command Trigger */}
+      {aiChatEnabled && (
       <div
         className={`shrink-0 px-3 pt-3 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 cursor-not-allowed select-none' : ''
@@ -213,6 +221,7 @@ export default function Sidebar() {
           )}
         </button>
       </div>
+      )}
 
       {/* Navigation */}
       <nav
@@ -347,15 +356,17 @@ export default function Sidebar() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setAiCommandOpen(true)}
-            aria-label="Quick AI Command"
-            title="Quick AI Command"
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--accent-text)] hover:bg-white/[0.08] transition-colors"
-          >
-            <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          {aiChatEnabled && (
+            <button
+              type="button"
+              onClick={() => setAiCommandOpen(true)}
+              aria-label="Quick AI Command"
+              title="Quick AI Command"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--accent-text)] hover:bg-white/[0.08] transition-colors"
+            >
+              <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
           <Link
             href="/settings"
             className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-subtle)] text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors border border-[var(--border-subtle)]"

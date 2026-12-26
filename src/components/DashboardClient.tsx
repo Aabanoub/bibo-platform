@@ -58,7 +58,7 @@ export default function DashboardClient({
   initialUserName = '',
 }: DashboardClientProps) {
   const supabase = createClient();
-  const { slots, currentUser, platformConfig } = useNavigation();
+  const { slots, currentUser, platformConfig, isFeatureEnabled, isNavOptionEnabled } = useNavigation();
   const [data, setData] = useState<DashboardData>(initialData ?? defaultDashboardData);
   const [userName, setUserName] = useState(initialUserName);
   const [loading, setLoading] = useState(!initialData);
@@ -355,8 +355,10 @@ export default function DashboardClient({
     { navId: 'settings', label: 'Settings', icon: <SettingsIcon size={16} strokeWidth={1.75} />, href: '/settings' },
   ];
 
-  // Dynamic filter: if an action is already accessible in the user's Mobile Bottom Navigation Bar, remove it from dashboard Quick Actions
-  const quickActions = allQuickActions.filter((action) => !slots.includes(action.navId));
+  // Dynamic filter: remove items in Mobile Bottom Nav OR disabled via platform feature flags
+  const quickActions = allQuickActions.filter(
+    (action) => !slots.includes(action.navId) && isNavOptionEnabled(action.navId)
+  );
 
   // Platform Apps & Tools definitions with navId to dynamically filter out items present in Mobile Bottom Nav
   const allPlatformTools = [
@@ -404,8 +406,10 @@ export default function DashboardClient({
     },
   ];
 
-  // Dynamic filter: if an app/tool is active in the Mobile Bottom Nav slots, remove it from dashboard Platform Apps & Tools
-  const platformTools = allPlatformTools.filter((tool) => !slots.includes(tool.navId));
+  // Dynamic filter: remove apps active in Mobile Bottom Nav OR disabled via platform feature flags
+  const platformTools = allPlatformTools.filter(
+    (tool) => !slots.includes(tool.navId) && isNavOptionEnabled(tool.navId)
+  );
 
   if (loading) {
     return (
@@ -571,6 +575,7 @@ export default function DashboardClient({
       )}
 
       {/* Secondary: New Year 2027 Studio Banner (Collapsed by Default) */}
+      {isFeatureEnabled('new_year_vault') && (
       <CollapsibleSection
         storageKey="dash_ny_2027"
         title="New Year 2027 Transformation Studio"
@@ -607,6 +612,7 @@ export default function DashboardClient({
           </div>
         </div>
       </CollapsibleSection>
+      )}
 
       <WelcomeOnboardingModal
         isOpen={welcomeTourOpen}

@@ -27,27 +27,35 @@ export async function GET() {
       user = null;
     }
 
-    const settings = await getPlatformSettings();
+    const settings = await getPlatformSettings({ bypassCache: true });
     const owner = isOwnerUser(user);
     const lockInfo = isUserAccountLocked(user);
     const tier = resolveUserTier(user);
 
-    return NextResponse.json({
-      maintenanceMode: owner ? false : settings.maintenance_mode,
-      rawMaintenanceMode: settings.maintenance_mode,
-      maintenanceMessage: settings.maintenance_message,
-      maintenanceEta: settings.maintenance_eta,
-      signupMode: settings.signup_mode,
-      seasonalOverride: settings.seasonal_override,
-      userLocked: owner ? false : lockInfo.locked,
-      lockedReason: lockInfo.reason,
-      isOwner: owner,
-      tier,
-      tourResetAt: typeof user?.app_metadata?.tour_reset_at === 'string'
-        ? user.app_metadata.tour_reset_at
-        : '',
-      features: buildResolvedFeatureMap(settings, user),
-    });
+    return NextResponse.json(
+      {
+        maintenanceMode: owner ? false : settings.maintenance_mode,
+        rawMaintenanceMode: settings.maintenance_mode,
+        maintenanceMessage: settings.maintenance_message,
+        maintenanceEta: settings.maintenance_eta,
+        signupMode: settings.signup_mode,
+        seasonalOverride: settings.seasonal_override,
+        userLocked: owner ? false : lockInfo.locked,
+        lockedReason: lockInfo.reason,
+        isOwner: owner,
+        tier,
+        tourResetAt:
+          typeof user?.app_metadata?.tour_reset_at === 'string'
+            ? user.app_metadata.tour_reset_at
+            : '',
+        features: buildResolvedFeatureMap(settings, user),
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        },
+      }
+    );
   } catch (err) {
     console.error('[api/platform/config GET] Error:', err);
     return NextResponse.json(

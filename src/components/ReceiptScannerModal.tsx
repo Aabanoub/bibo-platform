@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { toLocalDateStr } from '@/lib/date-utils';
 import { Camera, Upload, X, Check, Loader2, Sparkles, DollarSign } from 'lucide-react';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface ReceiptData {
   vendor: string;
@@ -93,6 +94,8 @@ export default function ReceiptScannerModal({
   onClose,
   onSaveTransaction,
 }: ReceiptScannerModalProps) {
+  const { isFeatureEnabled } = useNavigation();
+  const featureEnabled = isFeatureEnabled('vision_scanner');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -102,8 +105,16 @@ export default function ReceiptScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (isOpen && !featureEnabled) {
+      setImagePreview(null);
+      setImageFile(null);
+      onClose();
+    }
+  }, [isOpen, featureEnabled, onClose]);
+
   // Guard: do not render modal when closed
-  if (!isOpen) return null;
+  if (!isOpen || !featureEnabled) return null;
 
   /**
    * Reads the uploaded receipt image into a base64 preview URL and resets prior

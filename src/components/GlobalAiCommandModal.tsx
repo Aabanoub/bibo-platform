@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
+import { useNavigation } from '@/context/NavigationContext';
 import { streamAiChat, type StreamActionItem } from '@/lib/ai-stream-client';
 import type { CreatedBrainDumpRecord } from '@/app/api/ai/brain-dump/route';
 
@@ -41,6 +42,8 @@ const BRAIN_DUMP_SAMPLE =
  * or multi-target Voice Brain-Dumps across `/tasks`, `/finance`, and `/notes`.
  */
 export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiCommandModalProps) {
+  const { isFeatureEnabled } = useNavigation();
+  const aiChatEnabled = isFeatureEnabled('ai_chat');
   const [mode, setMode] = useState<'assistant' | 'brain_dump'>('assistant');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -53,6 +56,12 @@ export default function GlobalAiCommandModal({ isOpen, onClose }: GlobalAiComman
   const [metaInfo, setMetaInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isOpen && !aiChatEnabled) {
+      onClose();
+    }
+  }, [isOpen, aiChatEnabled, onClose]);
 
   useEffect(() => {
     if (isOpen) {

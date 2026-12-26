@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Mic, Square, Loader2 } from 'lucide-react';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface VoiceRecorderButtonProps {
   onTranscribed: (text: string) => void;
@@ -19,6 +20,8 @@ export default function VoiceRecorderButton({
   disabled = false,
   className = '',
 }: VoiceRecorderButtonProps) {
+  const { isFeatureEnabled } = useNavigation();
+  const voiceEnabled = isFeatureEnabled('voice_notes');
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -27,6 +30,14 @@ export default function VoiceRecorderButton({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    if (!voiceEnabled && mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      audioChunksRef.current = [];
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+    }
+  }, [voiceEnabled]);
 
   useEffect(() => {
     return () => {
@@ -143,6 +154,8 @@ export default function VoiceRecorderButton({
     const s = sec % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
+
+  if (!voiceEnabled) return null;
 
   if (isTranscribing) {
     return (

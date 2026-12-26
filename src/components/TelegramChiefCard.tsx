@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { TelegramSchedule, TelegramScheduleSections } from '@/types';
+import { useNavigation } from '@/context/NavigationContext';
 
 const DEFAULT_SECTIONS: TelegramScheduleSections = {
   tasks: true,
@@ -40,6 +41,8 @@ const SECTION_OPTIONS: Array<{ key: keyof TelegramScheduleSections; label: strin
  * preview & edit the exact message content before sending.
  */
 export default function TelegramChiefCard() {
+  const { isFeatureEnabled } = useNavigation();
+  const telegramEnabled = isFeatureEnabled('telegram_bot');
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [chatId, setChatId] = useState('');
@@ -249,6 +252,12 @@ export default function TelegramChiefCard() {
     }
   };
 
+  useEffect(() => {
+    if (!telegramEnabled && isOpen) {
+      setIsOpen(false);
+    }
+  }, [telegramEnabled, isOpen]);
+
   const toggleSection = (key: keyof TelegramScheduleSections) => {
     const next = { ...sections, [key]: !sections[key] };
     setSections(next);
@@ -256,6 +265,14 @@ export default function TelegramChiefCard() {
       refreshDraftPreview(next);
     }
   };
+
+  if (!telegramEnabled) {
+    return (
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-sm text-zinc-400">
+        Telegram Assistant &amp; Message Scheduler is currently restricted by the administrator.
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 overflow-hidden transition-all duration-200">

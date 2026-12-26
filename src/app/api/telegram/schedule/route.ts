@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createServerClient } from '@/lib/supabase-server';
 import { isOwnerUser } from '@/lib/admin-auth';
+import { enforcePlatformFeatureAccess } from '@/lib/platform-controls';
 import { getSupabaseAdmin, hasValidServiceRoleKey } from '@/lib/supabase-admin';
 import { buildCustomTelegramMessage, sendTelegramMarkdown } from '@/lib/telegram-actions';
 import { resolveUserTelegramChatId } from '@/lib/telegram-notify';
@@ -31,6 +32,12 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+    const gate = await enforcePlatformFeatureAccess({
+      user,
+      featureKey: 'telegram_bot',
+      bypassCache: true,
+    });
+    if (gate) return gate;
 
     const [{ data: profile }, { data: schedules, error: schedErr }] = await Promise.all([
       supabase
@@ -99,6 +106,12 @@ export async function PATCH(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+    const gate = await enforcePlatformFeatureAccess({
+      user,
+      featureKey: 'telegram_bot',
+      bypassCache: true,
+    });
+    if (gate) return gate;
 
     const body = await req.json().catch(() => ({}));
     const chatId = typeof body?.chatId === 'string' ? body.chatId.trim().slice(0, 64) : '';
@@ -250,6 +263,12 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+    const gate = await enforcePlatformFeatureAccess({
+      user,
+      featureKey: 'telegram_bot',
+      bypassCache: true,
+    });
+    if (gate) return gate;
 
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || 'upsert');
@@ -372,6 +391,12 @@ export async function DELETE(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
     }
+    const gate = await enforcePlatformFeatureAccess({
+      user,
+      featureKey: 'telegram_bot',
+      bypassCache: true,
+    });
+    if (gate) return gate;
     const id = req.nextUrl.searchParams.get('id');
     if (!id) {
       return NextResponse.json({ error: 'Schedule id is required.' }, { status: 400 });

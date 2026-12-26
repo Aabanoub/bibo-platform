@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase';
 import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 import {
@@ -45,6 +45,26 @@ export const AVAILABLE_NAV_OPTIONS: NavOption[] = [
 export const NAV_OPTIONS_MAP: Record<string, NavOption> = Object.fromEntries(
   AVAILABLE_NAV_OPTIONS.map((opt) => [opt.id, opt])
 );
+
+export const ROUTE_FEATURE_MAP: Record<string, string> = {
+  '/chat': 'ai_chat',
+  '/focus': 'focus_mode',
+  '/enhance': 'enhance_studio',
+  '/qr': 'qr_studio',
+  '/speed': 'speed_test',
+  '/review': 'weekly_review',
+  '/new-year': 'new_year_vault',
+};
+
+export const NAV_ID_TO_FEATURE_KEY: Record<string, string> = {
+  focus: 'focus_mode',
+  qr: 'qr_studio',
+  enhance: 'enhance_studio',
+  speed: 'speed_test',
+  review: 'weekly_review',
+  'new-year': 'new_year_vault',
+  chat: 'ai_chat',
+};
 
 export const DEFAULT_NAV_SLOTS: [string, string, string, string] = [
   'notes',
@@ -97,6 +117,8 @@ interface NavigationContextType {
   currentUser: AuthUserSummary | null;
   platformConfig: PlatformPublicConfig;
   isFeatureEnabled: (featureKey: string) => boolean;
+  isNavOptionEnabled: (navId: string) => boolean;
+  refreshPlatformConfig: () => Promise<void>;
 }
 
 const NavigationContext = createContext<NavigationContextType>({
@@ -110,6 +132,8 @@ const NavigationContext = createContext<NavigationContextType>({
   currentUser: null,
   platformConfig: DEFAULT_PUBLIC_CONFIG,
   isFeatureEnabled: () => true,
+  isNavOptionEnabled: () => true,
+  refreshPlatformConfig: async () => {},
 });
 
 /** Maps a raw Supabase `User` object into the lightweight `AuthUserSummary` kept in shared context. */
@@ -135,6 +159,30 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   const [platformConfig, setPlatformConfig] = useState<PlatformPublicConfig>(DEFAULT_PUBLIC_CONFIG);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [supabase] = useState(() => createClient());
+  const lastConfigFetchAtRef = useRef<number>(0);
+
+  const refreshPlatformConfig = useCallback(async () => {
+    try {
+      const now = Date.now();
+      if (now - lastConfigFetchAtRef.current < 400) return;
+      lastConfigFetchAtRef.current = now;
+      const res = await fetch('/api/platform/config', { cache: 'no-store' });
+      if (!res.ok) return;
+      const configRes = await res.json();
+      if (configRes && typeof configRes === 'object') {
+        if (typeof configRes.isOwner === 'boolean') {
+          setIsOwner(configRes.isOwner);
+        }
+        setPlatformConfig({
+          ...DEFAULT_PUBLIC_CONFIG,
+          ...configRes,
+          features: configRes.features || {},
+        });
+      }
+    } catch {
+      // Non-blocking background sync failure
+    }
+  }, []);
 
   useEffect(() => {
     /** Syncs `isStudyLockdownActive` whenever the active study guard broadcasts custom events. */
@@ -176,6 +224,50 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     const timer = setInterval(dispatchIfVisible, 60_000);
     return () => clearInterval(timer);
   }, [authReady, currentUser?.id]);
+
+  // Real-time platform controls sync (broadcast channel + focus/visibility + fallback polling)
+  useEffect(() => {
+    if (!authReady || !currentUser?.id) return;
+
+    const channel = supabase
+      .channel('platform_controls_live')
+      .on('broadcast', { event: 'controls_updated' }, (msg: { payload?: { userId?: string | null } }) => {
+        const targetUserId = msg?.payload?.userId;
+        if (!targetUserId || targetUserId === currentUser.id) {
+          lastConfigFetchAtRef.current = 0;
+          void refreshPlatformConfig();
+        }
+      })
+      .subscribe();
+
+    const handleWakeSync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void refreshPlatformConfig();
+    };
+
+    const handleForcedRefresh = () => {
+      lastConfigFetchAtRef.current = 0;
+      void refreshPlatformConfig();
+    };
+
+    window.addEventListener('focus', handleWakeSync);
+    document.addEventListener('visibilitychange', handleWakeSync);
+    window.addEventListener('evolve:refresh-controls', handleForcedRefresh);
+
+    const pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refreshPlatformConfig();
+      }
+    }, 10_000);
+
+    return () => {
+      clearInterval(pollTimer);
+      window.removeEventListener('focus', handleWakeSync);
+      document.removeEventListener('visibilitychange', handleWakeSync);
+      window.removeEventListener('evolve:refresh-controls', handleForcedRefresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [authReady, currentUser?.id, supabase, refreshPlatformConfig]);
 
   // Single auth check + nav slots + single shared notifications subscription
   useEffect(() => {
@@ -345,6 +437,12 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     return true;
   };
 
+  const isNavOptionEnabled = (navId: string): boolean => {
+    const featureKey = NAV_ID_TO_FEATURE_KEY[navId];
+    if (!featureKey) return true;
+    return isFeatureEnabled(featureKey);
+  };
+
   return (
     <NavigationContext.Provider
       value={{
@@ -358,6 +456,8 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         currentUser,
         platformConfig,
         isFeatureEnabled,
+        isNavOptionEnabled,
+        refreshPlatformConfig,
       }}
     >
       {children}
