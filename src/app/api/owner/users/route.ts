@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
           },
         });
         if (error) throw error;
-        await admin.auth.admin.signOut(targetUserId).catch(() => {});
+        await admin.rpc('revoke_user_sessions', { p_user_id: targetUserId });
         await recordAuditLog({
           actorEmail,
           action: 'user_lock',
@@ -112,7 +112,9 @@ export async function POST(req: NextRequest) {
       }
 
       case 'force_signout': {
-        const { error } = await admin.auth.admin.signOut(targetUserId);
+        const { error } = await admin.rpc('revoke_user_sessions', {
+          p_user_id: targetUserId,
+        });
         if (error) throw error;
         await recordAuditLog({
           actorEmail,
