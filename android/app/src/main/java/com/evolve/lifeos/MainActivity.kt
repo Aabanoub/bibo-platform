@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         incomingUriState.value = intent?.data
         EvolveNotificationHelper.ensureChannels(this)
-        EvolveSyncWorker.schedulePeriodicSync(this)
+        EvolveSyncWorker.enqueuePeriodicSync(this)
 
         setContent {
             EvolveTheme {
