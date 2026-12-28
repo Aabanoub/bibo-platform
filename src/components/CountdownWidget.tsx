@@ -28,6 +28,10 @@ import {
 } from '@/lib/notifications';
 import { createClient } from '@/lib/supabase';
 import { useTheme } from '@/context/ThemeContext';
+import {
+  pickNextActiveCountdownId,
+  splitExpiredAndUpcomingCountdowns,
+} from '@/lib/countdown-utils';
 import type { CountdownEvent, ReminderIntervalId } from '@/types';
 
 /**
@@ -130,6 +134,7 @@ export default function CountdownWidget() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
 
   // Live countdown state for active event
   const [time, setTime] = useState<TimeRemaining>({
@@ -141,10 +146,61 @@ export default function CountdownWidget() {
     progress: 0,
   });
 
+  const purgeExpiredEvents = useCallback(
+    async (expiredList: CountdownEvent[], userId?: string | null) => {
+      if (expiredList.length === 0) return;
+
+      const toRemove = expiredList.filter((ev) => !deletingIdsRef.current.has(ev.id));
+      if (toRemove.length === 0) return;
+
+      for (const ev of toRemove) {
+        deletingIdsRef.current.add(ev.id);
+      }
+
+      const now = Date.now();
+      if (userId) {
+        // Deliver final "at time of event" alert only if reached within the last 5 minutes
+        for (const ev of toRemove) {
+          const targetMs = new Date(ev.target_date).getTime();
+          const alreadyTriggered = new Set(ev.triggered_reminders || []);
+          const wantsAtTime = (ev.reminder_intervals || []).includes('at_time');
+          if (
+            wantsAtTime &&
+            !alreadyTriggered.has('at_time') &&
+            now - targetMs <= 5 * 60 * 1000
+          ) {
+            sendTelegramNotification({
+              userId,
+              title: `${ev.emoji} ${ev.title}`,
+              message: `Reminder: "${ev.title}" is happening NOW! Target: ${new Date(
+                ev.target_date
+              ).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`,
+              category: 'countdown',
+              actionUrl: '/',
+            }).catch(() => {});
+          }
+        }
+
+        try {
+          const idsToDelete = toRemove.map((ev) => ev.id);
+          await supabase
+            .from('countdown_events')
+            .delete()
+            .in('id', idsToDelete)
+            .eq('user_id', userId);
+        } catch (err) {
+          console.warn('[CountdownWidget] Failed to remove expired countdowns:', err);
+        }
+      }
+    },
+    [supabase]
+  );
+
   // 1. Initial Load & User-Scoped Sync with Supabase
   /**
    * Loads cached countdown events from localStorage for instant render and syncs
-   * authoritative user-scoped records from Supabase when authenticated.
+   * authoritative user-scoped records from Supabase when authenticated, pruning
+   * any countdowns whose target time has already passed.
    */
   const loadData = useCallback(async () => {
     setIsSyncing(true);
@@ -165,12 +221,21 @@ export default function CountdownWidget() {
       localStorage.removeItem('bibo_active_countdown_id');
     } catch { }
 
-    // Read this specific user's cached countdowns for instant rendering
+    // Read this specific user's cached countdowns for instant rendering (excluding expired)
     let cachedEvents: CountdownEvent[] = [];
     try {
       const stored = localStorage.getItem(storageKey);
       if (stored) {
-        cachedEvents = JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          const { expired, upcoming } = splitExpiredAndUpcomingCountdowns(parsed);
+          cachedEvents = upcoming;
+          if (expired.length > 0) {
+            try {
+              localStorage.setItem(storageKey, JSON.stringify(upcoming));
+            } catch { }
+          }
+        }
       }
     } catch (e) {
       console.warn('[CountdownWidget] Could not read user local countdowns:', e);
@@ -193,26 +258,26 @@ export default function CountdownWidget() {
           console.warn('[CountdownWidget] Supabase countdown_events error:', error.message);
           setDbError(error.message);
         } else if (dbEvents) {
-          const freshEvents = dbEvents as CountdownEvent[];
-          setEvents(freshEvents);
+          const { expired, upcoming } = splitExpiredAndUpcomingCountdowns(
+            dbEvents as CountdownEvent[]
+          );
+          setEvents(upcoming);
           try {
-            localStorage.setItem(storageKey, JSON.stringify(freshEvents));
+            localStorage.setItem(storageKey, JSON.stringify(upcoming));
           } catch { }
 
-          // Determine active event for this user
-          const storedActiveId = localStorage.getItem(activeKey);
-          if (storedActiveId && freshEvents.some((e) => e.id === storedActiveId)) {
-            setActiveEventId(storedActiveId);
-          } else {
-            const pinned = freshEvents.find((e) => e.is_pinned);
-            const chosenId = pinned ? pinned.id : freshEvents[0]?.id || null;
-            setActiveEventId(chosenId);
-            if (chosenId) {
-              try {
-                localStorage.setItem(activeKey, chosenId);
-              } catch { }
-            }
+          if (expired.length > 0) {
+            void purgeExpiredEvents(expired, user.id);
           }
+
+          const storedActiveId = localStorage.getItem(activeKey);
+          const chosenId = pickNextActiveCountdownId(upcoming, storedActiveId);
+          setActiveEventId(chosenId);
+          try {
+            if (chosenId) localStorage.setItem(activeKey, chosenId);
+            else localStorage.removeItem(activeKey);
+          } catch { }
+
           setDbError(null);
           setIsSyncing(false);
           return;
@@ -224,16 +289,16 @@ export default function CountdownWidget() {
       // Guest / unauthenticated fallback
       setEvents(cachedEvents);
       const storedActiveId = localStorage.getItem(activeKey);
-      if (storedActiveId && cachedEvents.some((e) => e.id === storedActiveId)) {
-        setActiveEventId(storedActiveId);
-      } else {
-        const pinned = cachedEvents.find((e) => e.is_pinned);
-        setActiveEventId(pinned ? pinned.id : cachedEvents[0]?.id || null);
-      }
+      const chosenId = pickNextActiveCountdownId(cachedEvents, storedActiveId);
+      setActiveEventId(chosenId);
+      try {
+        if (chosenId) localStorage.setItem(activeKey, chosenId);
+        else localStorage.removeItem(activeKey);
+      } catch { }
     }
 
     setIsSyncing(false);
-  }, [supabase]);
+  }, [supabase, purgeExpiredEvents]);
 
   useEffect(() => {
     loadData();
@@ -280,30 +345,48 @@ export default function CountdownWidget() {
 
   const activeEvent = events.find((e) => e.id === activeEventId) || events[0] || null;
 
-  // 2. High-precision 1-second countdown ticker
+  // 2. High-precision 1-second countdown ticker + instant auto-removal when target is reached
   useEffect(() => {
-    if (!activeEvent) return;
+    if (!activeEvent && events.length === 0) return;
 
     /**
-     * Computes remaining (or elapsed) days, hours, minutes, seconds, and
-     * completion progress percentage for the currently active countdown event.
+     * Computes remaining days, hours, minutes, seconds, and completion progress
+     * for the active countdown event, and immediately removes any reached event so
+     * the next upcoming countdown takes over automatically.
      */
     function calculate() {
-      if (!activeEvent) return;
       const now = Date.now();
+      const { expired, upcoming } = splitExpiredAndUpcomingCountdowns(events, now);
+
+      if (expired.length > 0) {
+        const nextActiveId = pickNextActiveCountdownId(upcoming, activeEventId);
+        setEvents(upcoming);
+        setActiveEventId(nextActiveId);
+
+        const storageKey = getStorageKey(currentUser?.id);
+        const activeKey = getActiveIdKey(currentUser?.id);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(upcoming));
+          if (nextActiveId) localStorage.setItem(activeKey, nextActiveId);
+          else localStorage.removeItem(activeKey);
+        } catch { }
+
+        void purgeExpiredEvents(expired, currentUser?.id);
+        return;
+      }
+
+      if (!activeEvent) return;
       const target = new Date(activeEvent.target_date).getTime();
       const created = new Date(activeEvent.created_at).getTime();
 
       const diff = target - now;
 
       if (diff <= 0) {
-        // Event arrived or passed
-        const passedMs = Math.abs(diff);
         setTime({
-          days: Math.floor(passedMs / (1000 * 60 * 60 * 24)),
-          hours: Math.floor((passedMs / (1000 * 60 * 60)) % 24),
-          minutes: Math.floor((passedMs / (1000 * 60)) % 60),
-          seconds: Math.floor((passedMs / 1000) % 60),
+          days: 0,
+          hours: 0,
+          minutes: 0,
+          seconds: 0,
           isPassed: true,
           progress: 100,
         });
@@ -332,7 +415,7 @@ export default function CountdownWidget() {
     calculate();
     const interval = setInterval(calculate, 1000);
     return () => clearInterval(interval);
-  }, [activeEvent]);
+  }, [activeEvent, activeEventId, currentUser?.id, events, purgeExpiredEvents]);
 
   // 3. Automated Reminder Trigger & Push Notification Dispatcher
   // Runs every 15 seconds to evaluate all events for configured reminder intervals
