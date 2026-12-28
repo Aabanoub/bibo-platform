@@ -172,6 +172,13 @@ export default function DashboardClient({
 
   useEffect(() => {
     fetchDashboard();
+    const handleTasksUpdated = () => {
+      void fetchDashboard();
+    };
+    window.addEventListener('evolve:tasks-updated', handleTasksUpdated);
+    return () => {
+      window.removeEventListener('evolve:tasks-updated', handleTasksUpdated);
+    };
   }, [fetchDashboard]);
 
   // ---------------------------------------------------------------------------

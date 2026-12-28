@@ -1476,9 +1476,9 @@ export default function ChatPage() {
                 disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
                 title="Attach photo (JPG, PNG, WebP)"
                 aria-label="Attach photo"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
               >
-                <ImagePlus size={18} strokeWidth={1.75} />
+                <ImagePlus size={17} strokeWidth={1.75} />
               </button>
               <button
                 type="button"
@@ -1486,9 +1486,9 @@ export default function ChatPage() {
                 disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
                 title="Attach PDF document (up to 4 MB)"
                 aria-label="Attach PDF"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
               >
-                <FileText size={18} strokeWidth={1.75} />
+                <FileText size={17} strokeWidth={1.75} />
               </button>
             </>
           )}
@@ -1498,6 +1498,7 @@ export default function ChatPage() {
               setInput((prev) => (prev ? `${prev} ${text}` : text));
             }}
             disabled={loading}
+            className="!h-9 !w-9 sm:!h-11 sm:!w-11"
           />
           <textarea
             ref={inputRef}
@@ -1519,12 +1520,12 @@ export default function ChatPage() {
             }}
             placeholder={
               stagedFiles.length > 0
-                ? 'Add instructions for your file (or send directly)...'
-                : 'Type, speak, or attach a PDF / photo...'
+                ? 'Instructions for file (optional)...'
+                : 'Message or attach...'
             }
             aria-label="Chat message"
             rows={1}
-            className="max-h-32 min-h-[44px] min-w-0 flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:px-3.5"
+            className="max-h-32 min-h-[40px] sm:min-h-[44px] min-w-0 flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 sm:py-2.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:px-3.5"
             disabled={loading}
           />
           <button
@@ -1532,7 +1533,7 @@ export default function ChatPage() {
             aria-label="Send message"
             title="Send message"
             disabled={loading || (!input.trim() && stagedFiles.length === 0)}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 active:scale-95 sm:h-11 sm:w-11"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 active:scale-95 sm:h-11 sm:w-11"
           >
             <Send size={18} aria-hidden="true" />
           </button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   ArrowRight,
@@ -93,7 +94,7 @@ export default function CountdownTransitionModal({
       })
     : '';
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
@@ -102,7 +103,7 @@ export default function CountdownTransitionModal({
       onClick={onDismiss}
     >
       <div
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl sm:rounded-2xl sm:p-6 space-y-5"
+        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 pb-6 shadow-xl sm:rounded-2xl sm:p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
@@ -310,4 +311,7 @@ export default function CountdownTransitionModal({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(modalContent, document.body);
 }
