@@ -1,5 +1,6 @@
-import type { Task, TaskFolder } from '@/types';
+import type { CountdownEvent, Task, TaskFolder } from '@/types';
 import { parseLocalDate } from '@/lib/date-utils';
+import { isExamFolderExpired } from '@/lib/exam-cleanup';
 import { sortTasksByLessonSequence } from '@/lib/lesson-sequencing';
 
 /** Number of days before an exam folder's due date that triggers Exam Survival Mode. */
@@ -72,12 +73,14 @@ export function getExamDaysLeft(dueDate: string, now: Date = new Date()): number
 export function computeExamSurvivalState(input: {
   folders: TaskFolder[];
   tasks: Task[];
+  countdowns?: Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[];
   now?: Date;
   dismissed?: boolean;
 }): ExamSurvivalState {
   const now = input.now ?? new Date();
   const folders = input.folders || [];
   const tasks = input.tasks || [];
+  const countdowns = input.countdowns || [];
 
   const folderMap = new Map<string, { name: string }>();
   for (const f of folders) {
@@ -92,11 +95,13 @@ export function computeExamSurvivalState(input: {
     if (daysLeft < 0 || daysLeft > EXAM_SURVIVAL_THRESHOLD_DAYS) continue;
 
     const folderTasks = tasks.filter((t) => t.folder_id === folder.id);
+    if (isExamFolderExpired(folder, countdowns, folderTasks, now)) continue;
+
     const remaining = folderTasks.filter((t) => t.status !== 'done');
     const completedCount = folderTasks.length - remaining.length;
 
-    // Only treat the exam folder as demanding survival focus when work remains (or if exam is within 48h)
-    if (remaining.length > 0 || daysLeft <= 2) {
+    // Only treat the exam folder as demanding survival focus when uncompleted lessons remain
+    if (remaining.length > 0) {
       urgentExams.push({
         folder,
         daysLeft,

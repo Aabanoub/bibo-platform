@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
-import type { Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
+import type { CountdownEvent, Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import { FOLDER_COLORS, FOLDER_ICONS } from '@/lib/folder-styles';
 const TaskFolderModal = dynamic(() => import('@/components/TaskFolderModal'), {
   ssr: false,
@@ -43,6 +43,7 @@ const RecallQuizModal = dynamic(() => import('@/components/RecallQuizModal'), {
   ssr: false,
 });
 import { computeExamSurvivalState } from '@/lib/exam-survival';
+import { cleanupCompletedFoldersAndPastExams } from '@/lib/exam-cleanup';
 import { recoverUnfinishedTasks } from '@/lib/adaptive-scheduler';
 import { toLocalDateStr } from '@/lib/weekly-forecast';
 import { parseLocalDate } from '@/lib/date-utils';
@@ -124,6 +125,10 @@ export default function TasksClient({
   // -------------------------------------------------------------------------
   const [tasks, setTasks] = useState<Task[]>(initialTasks ?? []);
   const [folders, setFolders] = useState<TaskFolder[]>(initialFolders ?? []);
+  const [countdowns, setCountdowns] = useState<
+    Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]
+  >([]);
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [showFoldersSection, setShowFoldersSection] = useState(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
@@ -382,7 +387,7 @@ export default function TasksClient({
         setLoading(false);
       }
 
-      const [tasksRes, foldersRes] = await Promise.all([
+      const [tasksRes, foldersRes, countdownsRes] = await Promise.all([
         supabase
           .from('tasks')
           .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
@@ -394,13 +399,41 @@ export default function TasksClient({
           .select('id, user_id, name, description, due_date, color, icon, affinity, is_archived, created_at, updated_at')
           .eq('user_id', uid)
           .order('created_at', { ascending: false }),
+        supabase
+          .from('countdown_events')
+          .select('title, target_date, category')
+          .eq('user_id', uid),
       ]);
 
       if (tasksRes.error) throw tasksRes.error;
       if (foldersRes.error) throw foldersRes.error;
 
-      const nextTasks = (tasksRes.data as Task[]) || [];
-      const nextFolders = (foldersRes.data as TaskFolder[]) || [];
+      let nextTasks = (tasksRes.data as Task[]) || [];
+      let nextFolders = (foldersRes.data as TaskFolder[]) || [];
+      const nextCountdowns =
+        (countdownsRes.data as Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]) || [];
+      setCountdowns(nextCountdowns);
+
+      const cleaned = await cleanupCompletedFoldersAndPastExams(supabase, uid, {
+        folders: nextFolders,
+        tasks: nextTasks,
+        countdowns: nextCountdowns,
+        silent: true,
+      });
+
+      if (cleaned.removedFolderIds.length > 0 || cleaned.removedTaskIds.length > 0) {
+        const removedFolderSet = new Set(cleaned.removedFolderIds);
+        const removedTaskSet = new Set(cleaned.removedTaskIds);
+        nextFolders = nextFolders.filter((f) => !removedFolderSet.has(f.id));
+        nextTasks = nextTasks.filter((t) => !removedTaskSet.has(t.id));
+        if (cleaned.removedFolderNames.length > 0) {
+          setCleanupNotice(
+            `Cleared finished folder${cleaned.removedFolderNames.length === 1 ? '' : 's'}: ${cleaned.removedFolderNames.join(', ')}`
+          );
+        }
+        setSelectedFolderId((prev) => (prev && removedFolderSet.has(prev) ? null : prev));
+      }
+
       setTasks(nextTasks);
       setFolders(nextFolders);
       setSwrCache(`tasks_state_${uid}`, { tasks: nextTasks, folders: nextFolders });
@@ -698,12 +731,17 @@ export default function TasksClient({
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
+    const handleExternalUpdate = () => {
+      fetchTasks();
+    };
+    window.addEventListener('evolve:tasks-updated', handleExternalUpdate);
     const interval = setInterval(checkDateRollover, 60000);
 
     return () => {
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
+      window.removeEventListener('evolve:tasks-updated', handleExternalUpdate);
       clearInterval(interval);
     };
   }, [fetchTasks, fetchScheduleAndProfile, plannerDate]);
@@ -1127,6 +1165,33 @@ export default function TasksClient({
       ]);
 
       if (taskRes.error) throw taskRes.error;
+
+      if (isCompleted && task.folder_id && uid) {
+        const targetFolder = folders.find((f) => f.id === task.folder_id);
+        const updatedFolderTasks = tasks
+          .map((t) => (t.id === task.id ? { ...t, status: 'done' as const } : t))
+          .filter((t) => t.folder_id === task.folder_id);
+        if (
+          targetFolder &&
+          updatedFolderTasks.length > 0 &&
+          updatedFolderTasks.every((t) => t.status === 'done')
+        ) {
+          const cleaned = await cleanupCompletedFoldersAndPastExams(supabase, uid, {
+            folders: [targetFolder],
+            tasks: updatedFolderTasks,
+            countdowns,
+            silent: true,
+          });
+          if (cleaned.removedFolderIds.length > 0) {
+            const rFolderSet = new Set(cleaned.removedFolderIds);
+            const rTaskSet = new Set(cleaned.removedTaskIds);
+            setFolders((prev) => prev.filter((f) => !rFolderSet.has(f.id)));
+            setTasks((prev) => prev.filter((t) => !rTaskSet.has(t.id)));
+            setSelectedFolderId((prev) => (prev && rFolderSet.has(prev) ? null : prev));
+            setCleanupNotice(`Completed & cleared folder "${targetFolder.name}" — all tasks done.`);
+          }
+        }
+      }
     } catch (e: unknown) {
       console.error('toggleTaskDone error:', e);
       // Rollback on error
@@ -1775,6 +1840,37 @@ export default function TasksClient({
               : s
           )
         );
+
+        if (isCompleted && targetFolderId) {
+          const targetFolder = folders.find((f) => f.id === targetFolderId);
+          const updatedFolderTasks = tasks
+            .map((t) =>
+              t.id === editingTaskId
+                ? { ...t, folder_id: targetFolderId, status: 'done' as const }
+                : t
+            )
+            .filter((t) => t.folder_id === targetFolderId);
+          if (
+            targetFolder &&
+            updatedFolderTasks.length > 0 &&
+            updatedFolderTasks.every((t) => t.status === 'done')
+          ) {
+            const cleaned = await cleanupCompletedFoldersAndPastExams(supabase, user.id, {
+              folders: [targetFolder],
+              tasks: updatedFolderTasks,
+              countdowns,
+              silent: true,
+            });
+            if (cleaned.removedFolderIds.length > 0) {
+              const rFolderSet = new Set(cleaned.removedFolderIds);
+              const rTaskSet = new Set(cleaned.removedTaskIds);
+              setFolders((prev) => prev.filter((f) => !rFolderSet.has(f.id)));
+              setTasks((prev) => prev.filter((t) => !rTaskSet.has(t.id)));
+              setSelectedFolderId((prev) => (prev && rFolderSet.has(prev) ? null : prev));
+              setCleanupNotice(`Completed & cleared folder "${targetFolder.name}" — all tasks done.`);
+            }
+          }
+        }
       }
 
       setIsTaskModalOpen(false);
@@ -2020,8 +2116,8 @@ export default function TasksClient({
   );
 
   const examSurvival = useMemo(
-    () => computeExamSurvivalState({ folders, tasks }),
-    [folders, tasks]
+    () => computeExamSurvivalState({ folders, tasks, countdowns }),
+    [folders, tasks, countdowns]
   );
 
   // High-priority Focus Spotlight items (overdue, due today, or actively in progress)
@@ -2321,6 +2417,27 @@ export default function TasksClient({
               <span>Recall</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* ── AUTO-CLEANUP NOTICE ── */}
+      {cleanupNotice && (
+        <div
+          role="status"
+          className="mb-4 p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-emerald-200 text-xs flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{cleanupNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCleanupNotice(null)}
+            aria-label="Dismiss cleanup notice"
+            className="p-1 rounded-lg text-emerald-300/80 hover:text-white"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
 

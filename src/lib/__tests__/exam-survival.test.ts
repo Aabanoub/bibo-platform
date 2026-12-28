@@ -5,6 +5,11 @@ import {
   getExamDaysLeft,
   isEssentialExamHabit,
 } from '@/lib/exam-survival';
+import {
+  collectExpiredExamSubjectAssetIds,
+  collectFoldersToAutoRemove,
+  isStandaloneExamTaskExpired,
+} from '@/lib/exam-cleanup';
 
 /** Creates a minimal TaskFolder fixture for Exam Survival unit tests. */
 function makeFolder(overrides: Partial<TaskFolder> = {}): TaskFolder {
@@ -95,6 +100,100 @@ describe('exam-survival', () => {
         tasks: [makeTask({ folder_id: 'f-near' })],
         dismissed: true,
       }).isActive
+    ).toBe(false);
+  });
+
+  it('ignores exams whose time already passed or have 0 remaining lessons, advancing to tomorrow exam', () => {
+    // 12:45 local time on Dec 28 — French exam was at 08:30 AM today; English exam is tomorrow
+    const now = new Date(2026, 11, 28, 12, 45, 0);
+    const frenchFolder = makeFolder({ id: 'f-fr', name: 'French AL', due_date: '2026-12-28' });
+    const englishFolder = makeFolder({ id: 'f-en', name: 'English', due_date: '2026-12-29' });
+    const donePhysics = makeFolder({ id: 'f-ph', name: 'Physics', due_date: '2026-12-29' });
+
+    const state = computeExamSurvivalState({
+      now,
+      folders: [frenchFolder, englishFolder, donePhysics],
+      countdowns: [
+        {
+          title: 'French AL Exam',
+          category: 'exam',
+          target_date: new Date(2026, 11, 28, 8, 30, 0).toISOString(),
+        },
+        {
+          title: 'English Exam',
+          category: 'exam',
+          target_date: new Date(2026, 11, 29, 9, 0, 0).toISOString(),
+        },
+      ],
+      tasks: [
+        makeTask({ id: 't-fr', folder_id: 'f-fr', title: 'Exam: French AL (08:30)', status: 'todo' }),
+        makeTask({ id: 't-en', folder_id: 'f-en', title: 'Essay Writing Revision', status: 'todo' }),
+        makeTask({ id: 't-ph', folder_id: 'f-ph', title: 'Wave Optics', status: 'done' }),
+      ],
+    });
+
+    expect(state.isActive).toBe(true);
+    expect(state.primaryExam?.folder.id).toBe('f-en');
+    expect(state.urgentExams.map((e) => e.folder.id)).toEqual(['f-en']);
+  });
+
+  it('collects finished exam folders, standalone exam tasks, and 100%-done folders for auto-removal', () => {
+    const now = new Date(2026, 11, 28, 12, 45, 0);
+    const frenchFolder = makeFolder({ id: 'f-fr', name: 'French AL', due_date: '2026-12-28' });
+    const doneBioFolder = makeFolder({ id: 'f-bio', name: 'Biology', due_date: null });
+    const activeEnglish = makeFolder({ id: 'f-en', name: 'English', due_date: '2026-12-29' });
+    const emptyNewFolder = makeFolder({ id: 'f-new', name: 'Chemistry', due_date: null });
+
+    const tasks = [
+      makeTask({ id: 't-fr-1', folder_id: 'f-fr', title: 'Exam: French AL (08:30)', status: 'todo' }),
+      makeTask({ id: 't-bio-1', folder_id: 'f-bio', title: 'Cell Division', status: 'done' }),
+      makeTask({ id: 't-en-1', folder_id: 'f-en', title: 'Reading Practice', status: 'todo' }),
+      makeTask({
+        id: 't-unfiled-exam',
+        folder_id: null,
+        title: 'French AL Exam',
+        due_date: '2026-12-28',
+        status: 'todo',
+      }),
+    ];
+
+    const countdowns = [
+      {
+        title: 'French AL Exam',
+        category: 'exam' as const,
+        target_date: new Date(2026, 11, 28, 8, 30, 0).toISOString(),
+      },
+    ];
+
+    const plan = collectFoldersToAutoRemove({
+      folders: [frenchFolder, doneBioFolder, activeEnglish, emptyNewFolder],
+      tasks,
+      countdowns,
+      now,
+    });
+
+    expect(plan.expiredExamFolderIds).toEqual(['f-fr']);
+    expect(plan.completedFolderIds).toEqual(['f-bio']);
+    expect(plan.standaloneExpiredExamTaskIds).toEqual(['t-unfiled-exam']);
+    expect(plan.allFolderIds).toEqual(['f-fr', 'f-bio']);
+    expect(plan.allTaskIds).toEqual(['t-fr-1', 't-bio-1', 't-unfiled-exam']);
+
+    const assetMatch = collectExpiredExamSubjectAssetIds({
+      expiredExams: [{ title: 'French AL Exam', category: 'exam' }],
+      folders: [frenchFolder, activeEnglish],
+      tasks,
+    });
+    expect(assetMatch.folderIds).toEqual(['f-fr']);
+    expect(assetMatch.taskIds).toEqual(['t-fr-1', 't-unfiled-exam']);
+
+    const map = new Map([[activeEnglish.id, activeEnglish]]);
+    expect(
+      isStandaloneExamTaskExpired(
+        makeTask({ title: 'English Exam', folder_id: 'f-en' }),
+        map,
+        [],
+        now
+      )
     ).toBe(false);
   });
 

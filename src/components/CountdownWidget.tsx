@@ -31,6 +31,9 @@ import {
 import { createClient } from '@/lib/supabase';
 import { useTheme } from '@/context/ThemeContext';
 import {
+  cleanupFinishedExamSubjectAssets,
+} from '@/lib/exam-cleanup';
+import {
   computeWakingHoursRemaining,
   getCountdownUrgencyGuidance,
   matchCountdownFolderWorkload,
@@ -223,11 +226,14 @@ export default function CountdownWidget() {
 
         try {
           const idsToDelete = toRemove.map((ev) => ev.id);
-          await supabase
-            .from('countdown_events')
-            .delete()
-            .in('id', idsToDelete)
-            .eq('user_id', userId);
+          await Promise.all([
+            supabase
+              .from('countdown_events')
+              .delete()
+              .in('id', idsToDelete)
+              .eq('user_id', userId),
+            cleanupFinishedExamSubjectAssets(supabase, userId, toRemove),
+          ]);
         } catch (err) {
           console.warn('[CountdownWidget] Failed to remove expired countdowns:', err);
         }

@@ -43,9 +43,8 @@ export function getFolderCountdown(dueDateStr: string | null) {
   let badgeColor = '';
 
   if (isOverdue) {
-    const overdueDays = Math.max(1, Math.abs(diffDays));
-    label = `Exam Passed (${overdueDays}d ago)`;
-    badgeColor = 'bg-red-500/20 text-red-300 border-red-500/40';
+    label = 'Exam Finished';
+    badgeColor = 'bg-slate-800/80 text-slate-300 border-slate-700';
   } else if (isToday) {
     label = diffHours > 0 ? `Exam in ${diffHours}h today!` : `Exam Today!`;
     badgeColor = 'bg-amber-500/25 text-amber-300 border-amber-500/40 animate-pulse';

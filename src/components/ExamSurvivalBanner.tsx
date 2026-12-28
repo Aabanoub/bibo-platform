@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
-import type { Task, TaskFolder } from '@/types';
+import type { CountdownEvent, Task, TaskFolder } from '@/types';
 import { computeExamSurvivalState, type ExamSurvivalState } from '@/lib/exam-survival';
 
 const RecallQuizModal = dynamic(() => import('@/components/RecallQuizModal'), {
@@ -61,7 +61,7 @@ export default function ExamSurvivalBanner() {
       } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [foldersRes, tasksRes] = await Promise.all([
+      const [foldersRes, tasksRes, countdownsRes] = await Promise.all([
         supabase
           .from('task_folders')
           .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
@@ -71,13 +71,17 @@ export default function ExamSurvivalBanner() {
         supabase
           .from('tasks')
           .select('id, user_id, folder_id, title, description, priority, status, due_date, reminder_at, reminder_sent, difficulty, estimated_duration, completed_at, created_at, updated_at')
-          .eq('user_id', user.id)
-          .neq('status', 'done'),
+          .eq('user_id', user.id),
+        supabase
+          .from('countdown_events')
+          .select('title, target_date, category')
+          .eq('user_id', user.id),
       ]);
 
       const state = computeExamSurvivalState({
         folders: (foldersRes.data as TaskFolder[]) || [],
         tasks: (tasksRes.data as Task[]) || [],
+        countdowns: (countdownsRes.data as Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]) || [],
         dismissed: false,
       });
       setSurvival(state);
@@ -88,6 +92,13 @@ export default function ExamSurvivalBanner() {
 
   useEffect(() => {
     loadExamStatus();
+    const handleRefresh = () => {
+      void loadExamStatus();
+    };
+    window.addEventListener('evolve:tasks-updated', handleRefresh);
+    return () => {
+      window.removeEventListener('evolve:tasks-updated', handleRefresh);
+    };
   }, [loadExamStatus]);
 
   /** Pauses Exam Survival Mode for the rest of the current browser session. */

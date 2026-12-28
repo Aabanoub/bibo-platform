@@ -192,12 +192,16 @@ export async function resolveTelegramUserIdForChat(
   return null;
 }
 
-/** Loads open tasks ordered identically to the Smart Priority list. */
+/** Loads open tasks ordered identically to the Smart Priority list along with countdowns. */
 async function loadPrioritizedOpenTasks(
   supabase: SupabaseClient,
   userId: string
-): Promise<{ openTasks: Task[]; folders: TaskFolder[] }> {
-  const [{ data: tasks }, { data: folders }] = await Promise.all([
+): Promise<{
+  openTasks: Task[];
+  folders: TaskFolder[];
+  countdowns: Array<{ title: string; target_date: string; category: 'exam' | 'event' | 'goal' | 'deadline' | 'launch' | 'travel' | 'birthday' | 'other' }>;
+}> {
+  const [{ data: tasks }, { data: folders }, { data: countdowns }] = await Promise.all([
     supabase
       .from('tasks')
       .select(
@@ -212,6 +216,10 @@ async function loadPrioritizedOpenTasks(
       )
       .eq('user_id', userId)
       .eq('is_archived', false),
+    supabase
+      .from('countdown_events')
+      .select('title, target_date, category')
+      .eq('user_id', userId),
   ]);
 
   const folderList = (folders as TaskFolder[]) || [];
@@ -223,7 +231,7 @@ async function loadPrioritizedOpenTasks(
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
 
-  return { openTasks: sorted, folders: folderList };
+  return { openTasks: sorted, folders: folderList, countdowns: (countdowns as any[]) || [] };
 }
 
 /**
@@ -236,7 +244,7 @@ export async function buildLiveChiefOfStaffBriefing(
   userName?: string
 ): Promise<string> {
   const todayLabel = getDateStrInTimeZone('Africa/Cairo');
-  const [summary, { openTasks, folders }, profileRes] = await Promise.all([
+  const [summary, { openTasks, folders, countdowns }, profileRes] = await Promise.all([
     fetchDashboardSummary(supabase, userId),
     loadPrioritizedOpenTasks(supabase, userId),
     userName
@@ -244,7 +252,7 @@ export async function buildLiveChiefOfStaffBriefing(
       : supabase.from('profiles').select('full_name').eq('id', userId).maybeSingle(),
   ]);
 
-  const survival = computeExamSurvivalState({ folders, tasks: openTasks });
+  const survival = computeExamSurvivalState({ folders, tasks: openTasks, countdowns });
   const resolvedName = userName || (profileRes as any)?.data?.full_name || 'Boss';
 
   return formatChiefOfStaffBriefing({
@@ -332,7 +340,8 @@ export async function buildCustomTelegramMessage(
   }
 
   if (sections.exams) {
-    const survival = computeExamSurvivalState({ folders, tasks: openTasks });
+    const { countdowns } = await loadPrioritizedOpenTasks(supabase, userId);
+    const survival = computeExamSurvivalState({ folders, tasks: openTasks, countdowns });
     if (survival.primaryExam) {
       lines.push(
         '',
@@ -772,8 +781,8 @@ export async function handleFastTelegramCommand(
   }
 
   if (cmd.kind === 'exams') {
-    const { openTasks, folders } = await loadPrioritizedOpenTasks(supabase, userId);
-    const survival = computeExamSurvivalState({ folders, tasks: openTasks });
+    const { openTasks, folders, countdowns } = await loadPrioritizedOpenTasks(supabase, userId);
+    const survival = computeExamSurvivalState({ folders, tasks: openTasks, countdowns });
     if (survival.urgentExams.length === 0) {
       return {
         text: '😌 No exams within the next 5 days! All clear on the Exam Survival radar.',

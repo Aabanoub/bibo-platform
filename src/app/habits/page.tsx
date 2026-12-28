@@ -4,8 +4,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import { sendTelegramNotification } from '@/lib/notifications';
 import { toLocalDateStr, parseLocalDate } from '@/lib/date-utils';
-import type { Habit, HabitLog, HabitFrequency, TaskFolder } from '@/types';
-import { getExamDaysLeft, isEssentialExamHabit, EXAM_SURVIVAL_THRESHOLD_DAYS } from '@/lib/exam-survival';
+import type { CountdownEvent, Habit, HabitLog, HabitFrequency, Task, TaskFolder } from '@/types';
+import { computeExamSurvivalState, isEssentialExamHabit } from '@/lib/exam-survival';
 import CollapsibleSection from '@/components/ui/CollapsibleSection';
 import UiIcon, { HABIT_ICON_OPTIONS } from '@/components/UiIcon';
 import {
@@ -184,7 +184,7 @@ export default function HabitsPage() {
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [habitsRes, logsRes, foldersRes] = await Promise.all([
+      const [habitsRes, logsRes, foldersRes, tasksRes, countdownsRes] = await Promise.all([
         supabase
           .from('habits')
           .select('id, user_id, name, description, frequency, icon, color, created_at')
@@ -196,23 +196,32 @@ export default function HabitsPage() {
           .order('completed_at', { ascending: false }),
         supabase
           .from('task_folders')
-          .select('id, name, due_date, is_archived')
+          .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
           .eq('is_archived', false)
           .not('due_date', 'is', null),
+        supabase
+          .from('tasks')
+          .select('id, user_id, folder_id, title, status, due_date, priority, created_at, updated_at'),
+        supabase
+          .from('countdown_events')
+          .select('title, target_date, category'),
       ]);
       if (habitsRes.error) throw habitsRes.error;
       if (logsRes.error) throw logsRes.error;
       setHabits((habitsRes.data as Habit[]) ?? []);
       setLogs((logsRes.data as HabitLog[]) ?? []);
 
-      const upcoming = ((foldersRes.data as Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived'>[]) ?? [])
-        .map((f) => ({ folder: f, days: f.due_date ? getExamDaysLeft(f.due_date) : 999 }))
-        .filter((item) => item.days >= 0 && item.days <= EXAM_SURVIVAL_THRESHOLD_DAYS)
-        .sort((a, b) => a.days - b.days);
+      const survival = computeExamSurvivalState({
+        folders: (foldersRes.data as TaskFolder[]) ?? [],
+        tasks: (tasksRes.data as Task[]) ?? [],
+        countdowns:
+          (countdownsRes.data as Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]) ??
+          [],
+      });
 
-      if (upcoming.length > 0) {
-        setUrgentExamName(upcoming[0].folder.name);
-        setUrgentExamDays(upcoming[0].days);
+      if (survival.isActive && survival.primaryExam) {
+        setUrgentExamName(survival.primaryExam.folder.name);
+        setUrgentExamDays(survival.primaryExam.daysLeft);
       } else {
         setUrgentExamName(null);
         setUrgentExamDays(null);
@@ -227,6 +236,13 @@ export default function HabitsPage() {
 
   useEffect(() => {
     fetchData();
+    const handleRefresh = () => {
+      void fetchData();
+    };
+    window.addEventListener('evolve:tasks-updated', handleRefresh);
+    return () => {
+      window.removeEventListener('evolve:tasks-updated', handleRefresh);
+    };
   }, [fetchData]);
 
   // ---------------------------------------------------------------------------
