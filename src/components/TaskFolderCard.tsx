@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { TaskFolder } from '@/types';
+import { parseLocalDate } from '@/lib/date-utils';
 import {
   FOLDER_COLORS,
   FOLDER_ICONS,
@@ -25,19 +26,27 @@ import {
 export function getFolderCountdown(dueDateStr: string | null) {
   if (!dueDateStr) return null;
   const now = new Date();
-  const due = new Date(dueDateStr);
+  const hasTime =
+    dueDateStr.includes('T') &&
+    !/T00:00:00(?:\.000)?(?:Z|[+-]00:00)?$/i.test(dueDateStr.trim());
+  const localDay = parseLocalDate(dueDateStr);
+  const due = hasTime
+    ? new Date(dueDateStr)
+    : new Date(localDay.getFullYear(), localDay.getMonth(), localDay.getDate(), 23, 59, 59, 999);
 
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dueMidnight = new Date(
+    localDay.getFullYear(),
+    localDay.getMonth(),
+    localDay.getDate()
+  ).getTime();
   const diffMs = due.getTime() - now.getTime();
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  const diffDays = Math.round((dueMidnight - todayMidnight) / 86_400_000);
   const diffHours = Math.round(diffMs / (1000 * 60 * 60));
 
-  const isOverdue = diffMs < 0 && Math.abs(diffHours) >= 1;
-  const isToday =
-    !isOverdue &&
-    now.getFullYear() === due.getFullYear() &&
-    now.getMonth() === due.getMonth() &&
-    now.getDate() === due.getDate();
-  const isTomorrow = !isOverdue && !isToday && diffDays === 1;
+  const isOverdue = hasTime ? diffMs < 0 && Math.abs(diffHours) >= 1 : diffDays < 0;
+  const isToday = !isOverdue && diffDays === 0;
+  const isTomorrow = !isOverdue && diffDays === 1;
 
   let label = '';
   let badgeColor = '';
@@ -65,10 +74,6 @@ export function getFolderCountdown(dueDateStr: string | null) {
     year: due.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
   });
 
-  const hasTime =
-    dueDateStr.includes('T') &&
-    !dueDateStr.endsWith('T00:00:00') &&
-    !dueDateStr.endsWith('T00:00:00.000Z');
   const formattedTime = hasTime
     ? due.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     : null;

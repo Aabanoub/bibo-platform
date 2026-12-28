@@ -27,12 +27,26 @@ describe('date-utils', () => {
     expect(fallback).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('parses YYYY-MM-DD strings at local midnight without UTC drift', () => {
+  it('parses YYYY-MM-DD and midnight-UTC strings at local midnight without UTC drift', () => {
     const parsed = parseLocalDate('2026-11-05');
     expect(parsed.getFullYear()).toBe(2026);
     expect(parsed.getMonth()).toBe(10);
     expect(parsed.getDate()).toBe(5);
     expect(parsed.getHours()).toBe(0);
     expect(parsed.getMinutes()).toBe(0);
+
+    const parsedMidnightIso = parseLocalDate('2026-11-05T00:00:00+00:00');
+    expect(parsedMidnightIso.getFullYear()).toBe(2026);
+    expect(parsedMidnightIso.getMonth()).toBe(10);
+    expect(parsedMidnightIso.getDate()).toBe(5);
+  });
+
+  it('converts non-midnight UTC timestamps into the local timezone day instead of slicing YYYY-MM-DD', () => {
+    const ts = '2026-12-27T22:00:00+00:00';
+    const expected = new Date(ts);
+    const parsed = parseLocalDate(ts);
+    expect(parsed.getFullYear()).toBe(expected.getFullYear());
+    expect(parsed.getMonth()).toBe(expected.getMonth());
+    expect(parsed.getDate()).toBe(expected.getDate());
   });
 });

@@ -1,5 +1,5 @@
 import type { Task, TaskFolder, TaskPriority } from '@/types';
-import { toLocalDateStr } from '@/lib/weekly-forecast';
+import { parseLocalDate, toLocalDateStr } from '@/lib/date-utils';
 
 export type SortOption = 'smart' | 'due_date' | 'priority' | 'newest';
 export type TabOption = 'all' | 'today' | 'upcoming' | 'done';
@@ -49,8 +49,8 @@ export const PRIORITY_CONFIG: Record<
  * @returns Date string in `YYYY-MM-DD` format, or `null` if unscheduled.
  */
 export function getEffectiveDueDate(task: Task, folder?: TaskFolder): string | null {
-  if (task.due_date) return task.due_date.slice(0, 10);
-  if (folder?.due_date) return folder.due_date.slice(0, 10);
+  if (task.due_date) return toLocalDateStr(parseLocalDate(task.due_date));
+  if (folder?.due_date) return toLocalDateStr(parseLocalDate(folder.due_date));
   return null;
 }
 
