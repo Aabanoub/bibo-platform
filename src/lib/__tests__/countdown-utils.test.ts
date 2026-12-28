@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   splitExpiredAndUpcomingCountdowns,
   pickNextActiveCountdownId,
+  computeWakingHoursRemaining,
+  formatShortDurationSummary,
+  getCountdownUrgencyGuidance,
+  getReflectionEncouragement,
+  matchCountdownFolderWorkload,
 } from '../countdown-utils';
 import type { CountdownEvent } from '@/types';
 
@@ -54,5 +59,47 @@ describe('countdown-utils', () => {
     expect(pickNextActiveCountdownId(upcoming, 'french-al')).toBe('math');
     expect(pickNextActiveCountdownId(upcoming, 'physics')).toBe('physics');
     expect(pickNextActiveCountdownId([], 'french-al')).toBeNull();
+  });
+
+  it('computes waking hours, urgency guidance, and formatted durations accurately', () => {
+    expect(computeWakingHoursRemaining(0)).toBe(0);
+    expect(computeWakingHoursRemaining(10 * 3_600_000)).toBe(10);
+    expect(computeWakingHoursRemaining(72 * 3_600_000)).toBe(48);
+
+    const now = new Date('2026-12-28T10:00:00.000Z').getTime();
+    expect(formatShortDurationSummary('2026-12-30T16:00:00.000Z', now)).toBe('2d 6h left');
+    expect(formatShortDurationSummary('2026-12-28T15:30:00.000Z', now)).toBe('5h 30m left');
+
+    expect(getCountdownUrgencyGuidance(12 * 3_600_000, 'exam').label).toBe('Final Sprint');
+    expect(getCountdownUrgencyGuidance(48 * 3_600_000, 'exam').label).toBe('High-Yield Window');
+    expect(getCountdownUrgencyGuidance(120 * 3_600_000, 'exam').label).toBe('Steady Pace');
+
+    const toughMsg = getReflectionEncouragement('tough', 'French AL Exam', 'Physics Exam', '2d 6h left');
+    expect(toughMsg).toContain('French AL Exam');
+    expect(toughMsg).toContain('Physics Exam');
+  });
+
+  it('matches countdown titles to pending subject folder tasks cleanly', () => {
+    const folders = [
+      { id: 'f-fr', name: 'French AL', is_archived: false },
+      { id: 'f-ph', name: 'Physics Revision', is_archived: false },
+      { id: 'f-arch', name: 'French Old', is_archived: true },
+    ];
+    const tasks = [
+      { folder_id: 'f-fr', status: 'todo' as const, estimated_duration: 45 },
+      { folder_id: 'f-fr', status: 'in_progress' as const, estimated_duration: 30 },
+      { folder_id: 'f-fr', status: 'done' as const, estimated_duration: 60 },
+      { folder_id: 'f-ph', status: 'done' as const, estimated_duration: 40 },
+    ];
+
+    const match = matchCountdownFolderWorkload('French AL Exam', folders, tasks);
+    expect(match).toEqual({
+      folderId: 'f-fr',
+      folderName: 'French AL',
+      pendingCount: 2,
+      totalMinutes: 75,
+    });
+
+    expect(matchCountdownFolderWorkload('Physics Midterm', folders, tasks)).toBeNull();
   });
 });

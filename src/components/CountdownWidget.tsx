@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Clock,
   Plus,
@@ -21,6 +22,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import CountdownModal, { REMINDER_OPTIONS } from '@/components/CountdownModal';
+import CountdownTransitionModal from '@/components/CountdownTransitionModal';
 import UiIcon from '@/components/UiIcon';
 import {
   sendTelegramNotification,
@@ -29,10 +31,14 @@ import {
 import { createClient } from '@/lib/supabase';
 import { useTheme } from '@/context/ThemeContext';
 import {
+  computeWakingHoursRemaining,
+  getCountdownUrgencyGuidance,
+  matchCountdownFolderWorkload,
   pickNextActiveCountdownId,
   splitExpiredAndUpcomingCountdowns,
+  type PendingCountdownTransition,
 } from '@/lib/countdown-utils';
-import type { CountdownEvent, ReminderIntervalId } from '@/types';
+import type { CountdownEvent, ReminderIntervalId, Task, TaskFolder } from '@/types';
 
 /**
  * Builds the user-scoped localStorage key for cached countdown events.
@@ -45,6 +51,35 @@ const getStorageKey = (userId?: string | null) =>
  */
 const getActiveIdKey = (userId?: string | null) =>
   userId ? `bibo_active_countdown_id_${userId}` : 'bibo_active_countdown_id_guest';
+
+const getSeenTransitionKey = (userId?: string | null) =>
+  userId ? `bibo_countdown_seen_handoff_${userId}` : 'bibo_countdown_seen_handoff_guest';
+
+const getCountedKey = (userId?: string | null) =>
+  userId ? `bibo_countdown_counted_${userId}` : 'bibo_countdown_counted_guest';
+
+const getPendingHandoffKey = (userId?: string | null) =>
+  userId ? `bibo_countdown_pending_handoff_${userId}` : 'bibo_countdown_pending_handoff_guest';
+
+const getClearedCountKey = (userId?: string | null) =>
+  userId ? `bibo_countdown_cleared_${userId}` : 'bibo_countdown_cleared_guest';
+
+function readStoredIdSet(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStoredIdSet(key: string, set: Set<string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(set).slice(-100)));
+  } catch {}
+}
 
 const COLOR_CLASSES: Record<
   CountdownEvent['color'],
@@ -124,6 +159,7 @@ interface TimeRemaining {
  */
 export default function CountdownWidget() {
   const supabase = createClient();
+  const router = useRouter();
   const { isGirly } = useTheme();
 
   const [events, setEvents] = useState<CountdownEvent[]>([]);
@@ -134,6 +170,10 @@ export default function CountdownWidget() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [pendingTransition, setPendingTransition] = useState<PendingCountdownTransition | null>(null);
+  const [clearedCount, setClearedCount] = useState<number>(0);
+  const [folders, setFolders] = useState<Pick<TaskFolder, 'id' | 'name' | 'is_archived'>[]>([]);
+  const [pendingTasks, setPendingTasks] = useState<Pick<Task, 'folder_id' | 'status' | 'estimated_duration'>[]>([]);
   const deletingIdsRef = useRef<Set<string>>(new Set());
 
   // Live countdown state for active event
@@ -196,6 +236,119 @@ export default function CountdownWidget() {
     [supabase]
   );
 
+  const hydratePendingHandoffState = useCallback((userId?: string | null) => {
+    try {
+      const savedCleared = Number(localStorage.getItem(getClearedCountKey(userId)) || '0');
+      setClearedCount(Number.isFinite(savedCleared) && savedCleared > 0 ? savedCleared : 0);
+
+      const rawPending = localStorage.getItem(getPendingHandoffKey(userId));
+      if (rawPending) {
+        const parsed = JSON.parse(rawPending) as PendingCountdownTransition;
+        if (parsed?.finishedTitle) {
+          setPendingTransition(parsed);
+        }
+      }
+    } catch { }
+  }, []);
+
+  const queueExpiredHandoff = useCallback(
+    (
+      expiredList: CountdownEvent[],
+      upcomingList: CountdownEvent[],
+      userId?: string | null,
+      preferredActiveId?: string | null
+    ) => {
+      if (expiredList.length === 0) return;
+
+      const seenSet = readStoredIdSet(getSeenTransitionKey(userId));
+      const countedSet = readStoredIdSet(getCountedKey(userId));
+      const freshExpired = expiredList.filter(
+        (ev) => !seenSet.has(ev.id) && !countedSet.has(ev.id)
+      );
+
+      if (freshExpired.length === 0) return;
+
+      for (const ev of freshExpired) {
+        countedSet.add(ev.id);
+      }
+      writeStoredIdSet(getCountedKey(userId), countedSet);
+
+      let nextCleared = freshExpired.length;
+      try {
+        const existingCleared = Number(localStorage.getItem(getClearedCountKey(userId)) || '0');
+        if (Number.isFinite(existingCleared) && existingCleared > 0) {
+          nextCleared += existingCleared;
+        }
+        localStorage.setItem(getClearedCountKey(userId), String(nextCleared));
+      } catch { }
+      setClearedCount(nextCleared);
+
+      const latestFinished = freshExpired.reduce((latest, ev) =>
+        new Date(ev.target_date).getTime() > new Date(latest.target_date).getTime() ? ev : latest
+      );
+
+      const chosenNextId = pickNextActiveCountdownId(upcomingList, preferredActiveId);
+      const nextEv =
+        upcomingList.find((ev) => ev.id === chosenNextId) || upcomingList[0] || null;
+
+      let mergedExpiredIds = freshExpired.map((ev) => ev.id);
+      let extraCount = freshExpired.length - 1;
+      try {
+        const prevRaw = localStorage.getItem(getPendingHandoffKey(userId));
+        if (prevRaw) {
+          const prev = JSON.parse(prevRaw) as PendingCountdownTransition;
+          if (Array.isArray(prev?.expiredIds)) {
+            mergedExpiredIds = Array.from(new Set([...prev.expiredIds, ...mergedExpiredIds]));
+            extraCount = Math.max(0, mergedExpiredIds.length - 1);
+          }
+        }
+      } catch { }
+
+      const transition: PendingCountdownTransition = {
+        expiredIds: mergedExpiredIds,
+        finishedTitle: latestFinished.title,
+        finishedCategory: latestFinished.category,
+        extraFinishedCount: extraCount,
+        nextEventId: nextEv?.id || null,
+        nextTitle: nextEv?.title || null,
+        nextTargetDate: nextEv?.target_date || null,
+        nextCategory: nextEv?.category || null,
+        clearedTotal: nextCleared,
+        remainingTotal: upcomingList.length,
+        createdAt: new Date().toISOString(),
+      };
+
+      try {
+        localStorage.setItem(getPendingHandoffKey(userId), JSON.stringify(transition));
+      } catch { }
+      setPendingTransition(transition);
+    },
+    []
+  );
+
+  const dismissTransitionPopup = useCallback(() => {
+    const uid = currentUser?.id;
+    const current = pendingTransition;
+    if (current) {
+      const seenSet = readStoredIdSet(getSeenTransitionKey(uid));
+      for (const id of current.expiredIds) {
+        seenSet.add(id);
+      }
+      writeStoredIdSet(getSeenTransitionKey(uid), seenSet);
+
+      if (current.remainingTotal === 0 && events.length === 0) {
+        setClearedCount(0);
+        try {
+          localStorage.removeItem(getClearedCountKey(uid));
+        } catch { }
+      }
+    }
+    try {
+      localStorage.removeItem(getPendingHandoffKey(uid));
+    } catch { }
+    setPendingTransition(null);
+  }, [currentUser?.id, pendingTransition, events.length]);
+
   // 1. Initial Load & User-Scoped Sync with Supabase
   /**
    * Loads cached countdown events from localStorage for instant render and syncs
@@ -212,6 +365,7 @@ export default function CountdownWidget() {
     } = await supabase.auth.getUser();
 
     setCurrentUser(user);
+    hydratePendingHandoffState(user?.id);
     const storageKey = getStorageKey(user?.id);
     const activeKey = getActiveIdKey(user?.id);
 
@@ -231,6 +385,7 @@ export default function CountdownWidget() {
           const { expired, upcoming } = splitExpiredAndUpcomingCountdowns(parsed);
           cachedEvents = upcoming;
           if (expired.length > 0) {
+            queueExpiredHandoff(expired, upcoming, user?.id, localStorage.getItem(activeKey));
             try {
               localStorage.setItem(storageKey, JSON.stringify(upcoming));
             } catch { }
@@ -267,6 +422,7 @@ export default function CountdownWidget() {
           } catch { }
 
           if (expired.length > 0) {
+            queueExpiredHandoff(expired, upcoming, user.id, localStorage.getItem(activeKey));
             void purgeExpiredEvents(expired, user.id);
           }
 
@@ -276,6 +432,22 @@ export default function CountdownWidget() {
           try {
             if (chosenId) localStorage.setItem(activeKey, chosenId);
             else localStorage.removeItem(activeKey);
+          } catch { }
+
+          try {
+            const [folderRes, taskRes] = await Promise.all([
+              supabase
+                .from('task_folders')
+                .select('id, name, is_archived')
+                .eq('user_id', user.id),
+              supabase
+                .from('tasks')
+                .select('folder_id, status, estimated_duration')
+                .eq('user_id', user.id)
+                .neq('status', 'done'),
+            ]);
+            if (!folderRes.error && folderRes.data) setFolders(folderRes.data);
+            if (!taskRes.error && taskRes.data) setPendingTasks(taskRes.data);
           } catch { }
 
           setDbError(null);
@@ -298,7 +470,7 @@ export default function CountdownWidget() {
     }
 
     setIsSyncing(false);
-  }, [supabase, purgeExpiredEvents]);
+  }, [supabase, purgeExpiredEvents, hydratePendingHandoffState, queueExpiredHandoff]);
 
   useEffect(() => {
     loadData();
@@ -360,6 +532,7 @@ export default function CountdownWidget() {
 
       if (expired.length > 0) {
         const nextActiveId = pickNextActiveCountdownId(upcoming, activeEventId);
+        queueExpiredHandoff(expired, upcoming, currentUser?.id, activeEventId);
         setEvents(upcoming);
         setActiveEventId(nextActiveId);
 
@@ -415,7 +588,7 @@ export default function CountdownWidget() {
     calculate();
     const interval = setInterval(calculate, 1000);
     return () => clearInterval(interval);
-  }, [activeEvent, activeEventId, currentUser?.id, events, purgeExpiredEvents]);
+  }, [activeEvent, activeEventId, currentUser?.id, events, purgeExpiredEvents, queueExpiredHandoff]);
 
   // 3. Automated Reminder Trigger & Push Notification Dispatcher
   // Runs every 15 seconds to evaluate all events for configured reminder intervals
@@ -811,6 +984,49 @@ export default function CountdownWidget() {
 
   const colorStyle = activeEvent ? COLOR_CLASSES[activeEvent.color] || COLOR_CLASSES.blue : COLOR_CLASSES.blue;
 
+  const activeDiffMs = activeEvent
+    ? Math.max(0, new Date(activeEvent.target_date).getTime() - Date.now())
+    : 0;
+  const activeWakingHours = computeWakingHoursRemaining(activeDiffMs);
+  const activeUrgency = getCountdownUrgencyGuidance(activeDiffMs, activeEvent?.category);
+
+  const activeWorkload = useMemo(
+    () =>
+      activeEvent
+        ? matchCountdownFolderWorkload(activeEvent.title, folders, pendingTasks)
+        : null,
+    [activeEvent, folders, pendingTasks]
+  );
+
+  const transitionWorkload = useMemo(
+    () =>
+      pendingTransition?.nextTitle
+        ? matchCountdownFolderWorkload(pendingTransition.nextTitle, folders, pendingTasks)
+        : null,
+    [pendingTransition?.nextTitle, folders, pendingTasks]
+  );
+
+  const transitionModalNode = (
+    <CountdownTransitionModal
+      transition={pendingTransition}
+      nextWorkload={transitionWorkload}
+      onDismiss={dismissTransitionPopup}
+      onStartFocus={() => {
+        dismissTransitionPopup();
+        router.push('/focus');
+      }}
+      onOpenTasks={() => {
+        dismissTransitionPopup();
+        router.push('/tasks');
+      }}
+      onCreateNewCountdown={() => {
+        dismissTransitionPopup();
+        setEditingEvent(null);
+        setIsModalOpen(true);
+      }}
+    />
+  );
+
   // Format target date for display
   const targetFormatted = activeEvent
     ? new Date(activeEvent.target_date).toLocaleDateString('en-US', {
@@ -880,6 +1096,7 @@ export default function CountdownWidget() {
           onClose={() => setIsModalOpen(false)}
           onSave={handleSaveEvent}
         />
+        {transitionModalNode}
       </>
     );
   }
@@ -909,6 +1126,12 @@ export default function CountdownWidget() {
                 >
                   {activeEvent.category}
                 </span>
+                {clearedCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    <CheckCircle2 size={10} />
+                    <span>{clearedCount} cleared</span>
+                  </span>
+                )}
                 {time.isPassed && (
                   <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse">
                     <CheckCircle2 size={11} /> Milestone Reached!
@@ -1082,10 +1305,21 @@ export default function CountdownWidget() {
 
         {/* ── PROGRESS BAR TOWARDS TARGET ───────────────────────────────── */}
         <div className="mt-3.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-zinc-400">
-            <span className="flex items-center gap-1 font-medium">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <span className="flex flex-wrap items-center gap-1.5 font-medium">
               <Flame size={12} strokeWidth={1.75} className="text-[var(--accent-text)]" />
-              <span>Time Elapsed to Target</span>
+              <span>~{activeWakingHours} waking hrs left</span>
+              <span className="text-zinc-600">·</span>
+              <span className="text-zinc-300">{activeUrgency.label}</span>
+              {activeWorkload && (
+                <>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-[var(--accent-text)]">
+                    {activeWorkload.pendingCount} task{activeWorkload.pendingCount === 1 ? '' : 's'} left in{' '}
+                    {activeWorkload.folderName} (~{Math.max(1, Math.round(activeWorkload.totalMinutes / 60))}h)
+                  </span>
+                </>
+              )}
             </span>
             <span className="font-medium tabular-nums text-zinc-300">{Math.round(time.progress)}%</span>
           </div>
@@ -1244,6 +1478,8 @@ export default function CountdownWidget() {
         onDelete={handleDeleteEvent}
         initialEvent={editingEvent}
       />
+
+      {transitionModalNode}
     </>
   );
 }
