@@ -283,4 +283,20 @@ export const APP_FEATURES: ReadonlyArray<AppFeatureCard> = [
     ctaLabel: 'Open Settings',
     accent: 'blue',
   },
+  {
+    id: 'android-apk-widgets',
+    category: 'core',
+    title: 'Android APK, Widgets & App Alerts',
+    tagline: 'Downloadable Android app sharing your live database with home widgets',
+    description:
+      'Install the Evolve Android APK on your phone, add Next Exam & Today’s Tasks widgets to your home screen, receive native background alerts, and sync updates cleanly.',
+    highlights: [
+      'Next Exam Countdown & Today’s Priority Tasks Home Screen widgets',
+      'Native Android task, exam, and reminder background notifications',
+      '1-tap pairing & in-app Check for Updates inside Settings',
+    ],
+    href: '/settings#android-companion',
+    ctaLabel: 'Open Android Setup',
+    accent: 'emerald',
+  },
 ];

@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase';
 import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 import ResetDataModal from '@/components/ResetDataModal';
 import TelegramChiefCard from '@/components/TelegramChiefCard';
+import AndroidAppCard from '@/components/AndroidAppCard';
 import { useTheme, THEMES, ThemeId } from '@/context/ThemeContext';
 import {
   Settings,
@@ -1006,6 +1007,9 @@ export default function SettingsPage() {
 
           {/* Telegram Chief of Staff (Collapsible) */}
           <TelegramChiefCard />
+
+          {/* Android APK, Widgets & Notifications (Collapsible) */}
+          <AndroidAppCard />
 
           {/* Reset Data (Collapsible) */}
           <div className="rounded-2xl border border-red-500/30 bg-red-950/10 overflow-hidden transition-all duration-200">

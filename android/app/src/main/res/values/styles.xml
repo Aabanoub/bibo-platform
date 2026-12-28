@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.Evolve" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/evolve_accent</item>
+        <item name="android:colorBackground">@color/evolve_bg</item>
+        <item name="android:statusBarColor">@color/evolve_bg</item>
+        <item name="android:navigationBarColor">@color/evolve_bg</item>
+    </style>
+
+    <style name="Theme.Evolve.Twa" parent="Theme.Evolve">
+        <item name="android:windowIsTranslucent">false</item>
+    </style>
+</resources>

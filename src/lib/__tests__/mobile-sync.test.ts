@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import type { Task, TaskFolder } from '@/types';
+import {
+  buildMobileSyncSummary,
+  generateMobileDeviceToken,
+  hashMobileDeviceToken,
+} from '@/lib/mobile-sync';
+
+function makeFolder(overrides: Partial<TaskFolder> = {}): TaskFolder {
+  return {
+    id: 'f-1',
+    user_id: 'u-1',
+    name: 'English',
+    description: null,
+    due_date: null,
+    color: 'blue',
+    icon: 'book',
+    folder_type: 'exam',
+    is_archived: false,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: 't-1',
+    user_id: 'u-1',
+    folder_id: null,
+    title: 'Sample Task',
+    description: null,
+    priority: 'high',
+    status: 'todo',
+    due_date: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('mobile-sync', () => {
+  it('mints prefixed device tokens and deterministic SHA-256 digests', () => {
+    const t1 = generateMobileDeviceToken();
+    const t2 = generateMobileDeviceToken();
+    expect(t1.startsWith('ev_mob_')).toBe(true);
+    expect(t2.startsWith('ev_mob_')).toBe(true);
+    expect(t1).not.toBe(t2);
+    expect(hashMobileDeviceToken(t1)).toHaveLength(64);
+    expect(hashMobileDeviceToken(` ${t1} `)).toBe(hashMobileDeviceToken(t1));
+  });
+
+  it('builds exam countdown, ranked top tasks, and due reminder alerts for Android widgets', () => {
+    const now = new Date(2026, 11, 28, 16, 0, 0);
+    const examFolder = makeFolder({
+      id: 'f-en',
+      name: 'English',
+      folder_type: 'exam',
+      due_date: new Date(2026, 11, 29, 9, 0, 0).toISOString(),
+    });
+
+    const summary = buildMobileSyncSummary({
+      now,
+      userName: 'Abanoub',
+      folders: [examFolder],
+      tasks: [
+        makeTask({
+          id: 't-overdue',
+          folder_id: 'f-en',
+          title: 'Essay Revision',
+          priority: 'high',
+          due_date: '2026-12-27',
+          reminder_at: new Date(2026, 11, 28, 15, 0, 0).toISOString(),
+        }),
+        makeTask({
+          id: 't-done',
+          folder_id: 'f-en',
+          title: 'Reading Comprehension',
+          status: 'done',
+          completed_at: new Date(2026, 11, 28, 12, 0, 0).toISOString(),
+        }),
+      ],
+      countdowns: [
+        {
+          id: 'c-1',
+          title: 'English Exam',
+          category: 'exam',
+          target_date: new Date(2026, 11, 29, 9, 0, 0).toISOString(),
+        },
+      ],
+      habitsCount: 3,
+      habitsDoneTodayCount: 2,
+    });
+
+    expect(summary.primaryExam?.title).toBe('English');
+    expect(summary.primaryExam?.daysLeft).toBe(1);
+    expect(summary.primaryExam?.remainingTasks).toBe(1);
+    expect(summary.stats.openTasks).toBe(1);
+    expect(summary.stats.overdueTasks).toBe(1);
+    expect(summary.stats.completedToday).toBe(1);
+    expect(summary.stats.habitsDoneToday).toBe(2);
+    expect(summary.todayTasks[0]?.id).toBe('t-overdue');
+    expect(summary.pendingNotifications.some((n) => n.id.startsWith('task_rem:t-overdue'))).toBe(
+      true
+    );
+    expect(summary.pendingNotifications.some((n) => n.id.startsWith('exam_24h:English'))).toBe(
+      true
+    );
+  });
+});

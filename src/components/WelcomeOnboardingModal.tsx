@@ -373,7 +373,8 @@ export default function WelcomeOnboardingModal({
                   &ldquo;Add to Arabic folder video مراجعة نحو 70 minutes and I spent 60 on coffee&rdquo;
                 </p>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  All task reminders &amp; countdown notifications route directly to your Telegram.
+                  Install the Android APK in Settings to add Exam Countdown &amp; Today&apos;s Tasks
+                  Home Screen widgets, native app alerts, and automatic live updates.
                 </p>
               </div>
 

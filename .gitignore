@@ -37,3 +37,11 @@ desktop.ini
 # python
 __pycache__/
 *.py[cod]
+
+# android build artifacts
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/*.jks
+/apk-out/

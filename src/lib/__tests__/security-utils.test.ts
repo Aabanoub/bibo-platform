@@ -52,6 +52,9 @@ describe('url-safety & security-utils', () => {
       expect(shouldSkipMiddlewareAuth('/icon-192.png')).toBe(true);
       expect(shouldSkipMiddlewareAuth('/api/telegram')).toBe(true);
       expect(shouldSkipMiddlewareAuth('/api/cron/notifications')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/api/mobile/sync')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/api/mobile/version')).toBe(true);
+      expect(shouldSkipMiddlewareAuth('/.well-known/assetlinks.json')).toBe(true);
       expect(shouldSkipMiddlewareAuth('/auth/callback')).toBe(true);
     });
 
@@ -62,6 +65,7 @@ describe('url-safety & security-utils', () => {
       expect(shouldSkipMiddlewareAuth('/notes')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/login')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/api/ai')).toBe(false);
+      expect(shouldSkipMiddlewareAuth('/api/mobile/token')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/api/telegram/schedule')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/api/telegram/briefing')).toBe(false);
       expect(shouldSkipMiddlewareAuth('/api/speed')).toBe(false);

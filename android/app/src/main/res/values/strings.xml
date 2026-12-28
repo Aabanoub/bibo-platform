@@ -1,6 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Evolve</string>
-    <string name="widget_name">Evolve AI Schedule &amp; Focus Timer</string>
-    <string name="widget_description">Live view of today\'s planned AI schedule and active study timer</string>
+    <string name="launch_url">https://bibo-platform.vercel.app</string>
+    <string name="exam_widget_label">Evolve Exam Countdown</string>
+    <string name="exam_widget_desc">Live countdown to your next exam and remaining lessons</string>
+    <string name="tasks_widget_label">Evolve Today Tasks</string>
+    <string name="tasks_widget_desc">Top pending priorities, habit progress, and quick complete</string>
+    <string name="shortcut_setup_short">Widgets &amp; Alerts</string>
+    <string name="shortcut_setup_long">Configure Evolve Widgets, Alerts &amp; Updates</string>
+    <string name="shortcut_tasks_short">Tasks</string>
+    <string name="shortcut_tasks_long">Open Tasks &amp; Curriculum</string>
 </resources>
