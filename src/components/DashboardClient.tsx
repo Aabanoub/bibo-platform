@@ -19,6 +19,7 @@ import {
   Wand2,
   Upload,
   Compass,
+  Wifi,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { useNavigation } from '@/context/NavigationContext';
@@ -356,6 +357,7 @@ export default function DashboardClient({
     { navId: 'habits', label: 'Check habits', icon: <Activity size={16} strokeWidth={1.75} />, href: '/habits' },
     { navId: 'qr', label: 'QR studio', icon: <QrCode size={16} strokeWidth={1.75} />, href: '/qr' },
     { navId: 'enhance', label: 'Enhance photo', icon: <Wand2 size={16} strokeWidth={1.75} />, href: '/enhance' },
+    { navId: 'speed', label: 'WiFi speed', icon: <Wifi size={16} strokeWidth={1.75} />, href: '/speed' },
     { navId: 'review', label: 'Life review', icon: <Award size={16} strokeWidth={1.75} />, href: '/review' },
     { navId: 'new-year', label: '2027 plan', icon: <Sparkles size={16} strokeWidth={1.75} />, href: '/new-year' },
     { navId: 'chat', label: 'AI assistant', icon: <MessageSquare size={16} strokeWidth={1.75} />, href: '/chat' },
@@ -396,6 +398,13 @@ export default function DashboardClient({
       title: 'Photo Enhancer',
       desc: 'Restore sharpness and upscale photos locally in your browser.',
       icon: <Wand2 size={17} strokeWidth={1.75} />,
+    },
+    {
+      navId: 'speed',
+      href: '/speed',
+      title: 'Wi-Fi Speed Test',
+      desc: 'Measure live download, upload, and ping diagnostics.',
+      icon: <Wifi size={17} strokeWidth={1.75} />,
     },
     {
       navId: 'review',

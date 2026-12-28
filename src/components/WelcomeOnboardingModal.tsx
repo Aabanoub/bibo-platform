@@ -18,6 +18,11 @@ import {
   Check,
   ShieldCheck,
   TrendingUp,
+  BookOpen,
+  Paperclip,
+  Volume2,
+  Sparkles,
+  Wifi,
 } from 'lucide-react';
 import { THEMES, type ThemeId, useTheme } from '@/context/ThemeContext';
 
@@ -27,11 +32,12 @@ export interface WelcomeOnboardingModalProps {
   onComplete: () => void;
 }
 
-const SLIDE_COUNT = 5;
+const SLIDE_COUNT = 6;
 
 /**
- * Interactive 5-slide walkthrough introducing Evolve features, theme picker,
- * and quick starting points into key workflows.
+ * Interactive 6-slide walkthrough introducing Evolve workflows: Tasks & Curriculum Library,
+ * Exam Survival & Active Recall, AI Chat attachments & Voice Notes, Finance & Habits,
+ * Telegram Briefings & Utility Studios, and Theme selection.
  */
 export default function WelcomeOnboardingModal({
   isOpen,
@@ -124,35 +130,36 @@ export default function WelcomeOnboardingModal({
                   Welcome, {firstName}
                 </p>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-2xl">
-                  Your Personal Life Workspace
+                  Your Personal Life &amp; Study Workspace
                 </h2>
                 <p className="max-w-[65ch] text-sm leading-relaxed text-zinc-300">
-                  Evolve connects your study plan, daily tasks, personal finances, voice notes, and
-                  Telegram assistant in one focused system across mobile and desktop.
+                  Evolve unites exam planning, curriculum-grounded Active Recall, AI chat with
+                  document uploads, personal finances, bilingual voice notes, and Telegram in one
+                  clean workspace.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {[
                   {
-                    icon: <CheckSquare size={17} strokeWidth={1.75} />,
-                    title: 'Study & Tasks',
-                    desc: 'Course folders, exam countdowns, and daily schedules.',
+                    icon: <BookOpen size={17} strokeWidth={1.75} />,
+                    title: 'Study, Exams & Curriculum',
+                    desc: 'Upload PDFs or textbook pages so Active Recall quizzes your real syllabus.',
                   },
                   {
                     icon: <Wallet size={17} strokeWidth={1.75} />,
-                    title: 'Finance & Budgets',
-                    desc: 'Receipt OCR, cashflow forecasts, and reward budgets.',
+                    title: 'Finance & Payday Splits',
+                    desc: 'Receipt OCR, cashflow burn rate, and earned reward budgets.',
                   },
                   {
                     icon: <Mic size={17} strokeWidth={1.75} />,
-                    title: 'Arabic & English Voice',
-                    desc: 'Dictate notes, expenses, and tasks naturally in either language.',
+                    title: 'AI Chat & Voice Notes',
+                    desc: 'Attach camera photos or PDFs in chat and dictate Arabic + English.',
                   },
                   {
                     icon: <Send size={17} strokeWidth={1.75} />,
-                    title: 'Telegram Bot',
-                    desc: 'Log activity and receive scheduled daily briefings.',
+                    title: 'Telegram Bot Briefings',
+                    desc: 'Schedule custom daily briefings, log expenses, and receive alerts.',
                   },
                 ].map((item) => (
                   <div
@@ -175,43 +182,51 @@ export default function WelcomeOnboardingModal({
               <div className="space-y-1.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)]">
                   <Brain size={14} strokeWidth={1.75} />
-                  Study &amp; tasks
+                  Study, exams &amp; curriculum
                 </span>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-2xl">
-                  Plan Your Workload Around Real Energy
+                  Curriculum-Grounded Exam Prep
                 </h2>
                 <p className="max-w-[65ch] text-sm leading-relaxed text-zinc-300">
-                  Organize lessons inside subject folders, build learning roadmaps with AI Course
-                  Builder, or scan a syllabus photo directly into tasks.
+                  Separate Exam Subject folders from Normal task folders, upload your actual
+                  course files, and focus without distractions when exam day approaches.
                 </p>
               </div>
 
               <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60">
                 <div className="flex items-start gap-3 p-3.5">
+                  <BookOpen size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-emerald-400" />
+                  <div>
+                    <p className="text-sm font-medium text-zinc-100">
+                      Curriculum Library &amp; Active Recall Warmup
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Attach PDFs, book-page photos, or pasted notes inside any subject folder.
+                      Active Recall quizzes test your exact material with chapter source citations.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 p-3.5">
                   <ShieldCheck size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-amber-400" />
                   <div>
-                    <p className="text-sm font-medium text-zinc-100">Automatic Exam Survival Mode</p>
+                    <p className="text-sm font-medium text-zinc-100">
+                      Exam Countdowns, Survival Mode &amp; Clean Handoff
+                    </p>
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      When an exam folder is 5 days or fewer away, urgent lessons surface at the top
-                      while optional chores pause.
+                      Exams trigger Survival Mode within 5 days and auto-clear once finished to hand
+                      off to your next exam. Normal folders &amp; tasks stay Overdue until you finish them.
                     </p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3 p-3.5">
-                  <Brain size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-[var(--accent-text)]" />
+                  <Volume2 size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-[var(--accent-text)]" />
                   <div>
-                    <p className="text-sm font-medium text-zinc-100">Energy &amp; Hours Check-In</p>
-                    <p className="mt-0.5 text-xs text-zinc-400">
-                      Log whether you have high or low energy plus available hours so the planner adjusts block sizing.
+                    <p className="text-sm font-medium text-zinc-100">
+                      Daily Planner, Deep Study Lockdown &amp; Noise Guard
                     </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3 p-3.5">
-                  <CheckSquare size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-zinc-400" />
-                  <div>
-                    <p className="text-sm font-medium text-zinc-100">Focus Spotlight &amp; PDF Export</p>
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      Overdue and due-today items stay pinned up top, with clean daily schedule PDF exports.
+                      Check in with energy &amp; hours, lock navigation during study blocks (breaks
+                      stay free), and let the green-to-red Noise Guard pause when the room gets loud.
                     </p>
                   </div>
                 </div>
@@ -220,6 +235,64 @@ export default function WelcomeOnboardingModal({
           )}
 
           {step === 2 && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)]">
+                  <Paperclip size={14} strokeWidth={1.75} />
+                  AI chat, notes &amp; 2027 vault
+                </span>
+                <h2 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-2xl">
+                  Multimodal AI Assistant &amp; Planning
+                </h2>
+                <p className="max-w-[65ch] text-sm leading-relaxed text-zinc-300">
+                  Keep clean separate chat threads, attach files from your phone or laptop, and turn
+                  spoken Arabic/English ideas or Year Plan PDFs into action.
+                </p>
+              </div>
+
+              <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60">
+                <div className="flex items-start gap-3 p-3.5">
+                  <Paperclip size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-[var(--accent-text)]" />
+                  <div>
+                    <p className="text-sm font-medium text-zinc-100">
+                      + Attachment Menu in AI Chat
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Tap <span className="font-mono text-zinc-200">+</span> in AI Chat to take a
+                      photo, pick an image, or upload a PDF so the assistant can extract tasks,
+                      notes, or study schedules.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 p-3.5">
+                  <Mic size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-purple-400" />
+                  <div>
+                    <p className="text-sm font-medium text-zinc-100">
+                      Bilingual Voice Notes &amp; Semantic Search
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Record Arabic and English together in Notes, or scan documents by camera—AI
+                      Chat searches across your indexed notes automatically.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 p-3.5">
+                  <Sparkles size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-amber-400" />
+                  <div>
+                    <p className="text-sm font-medium text-zinc-100">
+                      Weekly Review &amp; New Year 2027 Vault
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Inspect 30-day Spend vs. Focus analytics + 365-day Life Wall, or import a Year
+                      Plan PDF queued cleanly until midnight Jan 1.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)]">
@@ -248,9 +321,9 @@ export default function WelcomeOnboardingModal({
                 <div className="flex items-start gap-3 p-3.5">
                   <TrendingUp size={17} strokeWidth={1.75} className="mt-0.5 shrink-0 text-[var(--accent-text)]" />
                   <div>
-                    <p className="text-sm font-medium text-zinc-100">Cashflow Forecast</p>
+                    <p className="text-sm font-medium text-zinc-100">Payday Splits &amp; Cashflow Forecast</p>
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      Inspect daily burn rate, safe daily spend, and category trends at a glance.
+                      Inspect daily burn rate, safe daily spend, and paycheck allocation checklists.
                     </p>
                   </div>
                 </div>
@@ -259,7 +332,7 @@ export default function WelcomeOnboardingModal({
                   <div>
                     <p className="text-sm font-medium text-zinc-100">Habits &amp; Reward Budget</p>
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      Completed habits and focus minutes contribute toward guilt-free discretionary treats.
+                      Non-essential habits tuck away during exam survival weeks while study consistency earns discretionary treats.
                     </p>
                   </div>
                 </div>
@@ -267,25 +340,25 @@ export default function WelcomeOnboardingModal({
             </div>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)]">
                   <Send size={14} strokeWidth={1.75} />
-                  Telegram &amp; voice
+                  Telegram &amp; utility studios
                 </span>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-2xl">
-                  Update Your Workspace From Telegram
+                  Telegram Briefings &amp; Built-In Studios
                 </h2>
                 <p className="max-w-[65ch] text-sm leading-relaxed text-zinc-300">
-                  Link your Telegram account in Settings to log bilingual Arabic and English voice
-                  notes, scan exam tables, or customize scheduled daily briefings.
+                  Link your Telegram account in Settings to customize scheduled briefings and trigger
+                  actions on the go—plus use built-in client-side studios anytime.
                 </p>
               </div>
 
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-4 space-y-2.5">
                 <p className="text-xs font-medium text-zinc-300">
-                  Example mixed-language voice command:
+                  Example mixed-language voice command on Telegram:
                 </p>
                 <p
                   className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-zinc-200"
@@ -294,13 +367,34 @@ export default function WelcomeOnboardingModal({
                   &ldquo;Add to Arabic folder video مراجعة نحو 70 minutes and I spent 60 on coffee&rdquo;
                 </p>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Also included: Focus Rain Studio, Photo Enhancer, QR Studio, Weekly Review, and Wi-Fi Speed diagnostics.
+                  All task reminders &amp; countdown notifications route directly to your Telegram.
                 </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="flex items-start gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-3">
+                  <Flame size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-amber-400" />
+                  <div>
+                    <p className="text-xs font-medium text-zinc-100">Focus &amp; Photo Enhancer</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      Ambient Rain Focus timer, Noise Guard, and 4x Web Worker image upscaler.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-3">
+                  <Wifi size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-emerald-400" />
+                  <div>
+                    <p className="text-xs font-medium text-zinc-100">QR Studio &amp; Speed Test</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      QR codes saved to Notes and live download/upload/ping Wi-Fi diagnostics.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <div className="space-y-4">
               <div className="space-y-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)]">
@@ -346,9 +440,9 @@ export default function WelcomeOnboardingModal({
                 <p className="text-xs font-medium text-zinc-400">Start in a workspace:</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {[
-                    { label: 'Add a task or course', sub: 'Open Tasks & AI Planner', href: '/tasks' },
-                    { label: 'Link Telegram bot', sub: 'Connect in Settings', href: '/settings' },
-                    { label: 'Open AI Chat', sub: 'Plan or organize your week', href: '/chat' },
+                    { label: 'Upload subject curriculum', sub: 'Open Tasks & Curriculum Library', href: '/tasks' },
+                    { label: 'Link Telegram & briefings', sub: 'Customize schedule in Settings', href: '/settings' },
+                    { label: 'Open AI Chat', sub: 'Use + to attach photos or PDFs', href: '/chat' },
                     { label: 'Browse all tools', sub: 'View full feature directory', href: '/guide', icon: true },
                   ].map((dest) => (
                     <button

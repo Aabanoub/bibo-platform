@@ -22,14 +22,19 @@ import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal';
  * Telegram integration, and built-in utility studios in Evolve.
  */
 export default function FeatureGuideClient() {
-  const { currentUser } = useNavigation();
+  const { currentUser, isFeatureEnabled } = useNavigation();
   const [category, setCategory] = useState<FeatureCategory>('all');
   const [search, setSearch] = useState('');
   const [tourOpen, setTourOpen] = useState(false);
 
+  const enabledFeatures = useMemo(
+    () => APP_FEATURES.filter((f) => !f.featureKey || isFeatureEnabled(f.featureKey)),
+    [isFeatureEnabled]
+  );
+
   const visibleFeatures = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return APP_FEATURES.filter((f) => {
+    return enabledFeatures.filter((f) => {
       if (category !== 'all' && f.category !== category) return false;
       if (!q) return true;
       return (
@@ -39,7 +44,7 @@ export default function FeatureGuideClient() {
         f.highlights.some((h) => h.toLowerCase().includes(q))
       );
     });
-  }, [category, search]);
+  }, [category, search, enabledFeatures]);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-6 text-zinc-100">
@@ -50,7 +55,7 @@ export default function FeatureGuideClient() {
             <Compass size={14} strokeWidth={1.75} className="text-[var(--accent-text)]" />
             <span>Workspace directory</span>
             <span className="text-zinc-600">/</span>
-            <span className="tabular-nums">{APP_FEATURES.length} modules</span>
+            <span className="tabular-nums">{enabledFeatures.length} modules</span>
           </div>
           <h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.02em] text-zinc-100 sm:text-3xl">
             Features &amp; Tools
