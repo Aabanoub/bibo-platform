@@ -58,13 +58,14 @@ object EvolveNotificationHelper {
         category: String = "reminder",
         actionPath: String = "/"
     ) {
+        if (!EvolvePrefs.isNotificationsEnabled(context)) return
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return
 
-        val targetPath = if (actionPath.startsWith("/")) actionPath else "/$actionPath"
-        val launchIntent = Intent(context, MainTwaActivity::class.java).apply {
+        val tab = EvolveTab.fromRouteKey(actionPath)
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = Uri.parse("${BuildConfig.BASE_WEB_URL}$targetPath")
+            data = Uri.parse("evolve://open?tab=${tab.key}")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 

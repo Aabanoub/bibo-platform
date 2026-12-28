@@ -5,8 +5,10 @@
     <string name="exam_widget_desc">Live countdown to your next exam and remaining lessons</string>
     <string name="tasks_widget_label">Evolve Today Tasks</string>
     <string name="tasks_widget_desc">Top pending priorities, habit progress, and quick complete</string>
-    <string name="shortcut_setup_short">Widgets &amp; Alerts</string>
-    <string name="shortcut_setup_long">Configure Evolve Widgets, Alerts &amp; Updates</string>
     <string name="shortcut_tasks_short">Tasks</string>
     <string name="shortcut_tasks_long">Open Tasks &amp; Curriculum</string>
+    <string name="shortcut_chat_short">AI Chat</string>
+    <string name="shortcut_chat_long">Ask Evolve AI Coach</string>
+    <string name="shortcut_settings_short">Widgets &amp; Alerts</string>
+    <string name="shortcut_settings_long">Widgets, Alerts &amp; App Updates</string>
 </resources>

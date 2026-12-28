@@ -1,17 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="evolve_companion_setup"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_setup_short"
-        android:shortcutLongLabel="@string/shortcut_setup_long">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.evolve.lifeos"
-            android:targetClass="com.evolve.lifeos.CompanionSetupActivity" />
-    </shortcut>
-    <shortcut
         android:shortcutId="evolve_tasks"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
@@ -19,8 +8,32 @@
         android:shortcutLongLabel="@string/shortcut_tasks_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="https://bibo-platform.vercel.app/tasks"
+            android:data="evolve://open?tab=tasks"
             android:targetPackage="com.evolve.lifeos"
-            android:targetClass="com.evolve.lifeos.MainTwaActivity" />
+            android:targetClass="com.evolve.lifeos.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="evolve_chat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_chat_short"
+        android:shortcutLongLabel="@string/shortcut_chat_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="evolve://open?tab=chat"
+            android:targetPackage="com.evolve.lifeos"
+            android:targetClass="com.evolve.lifeos.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="evolve_settings"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="evolve://open?tab=more"
+            android:targetPackage="com.evolve.lifeos"
+            android:targetClass="com.evolve.lifeos.MainActivity" />
     </shortcut>
 </shortcuts>

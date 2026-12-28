@@ -4,9 +4,6 @@
         <item name="android:colorBackground">@color/evolve_bg</item>
         <item name="android:statusBarColor">@color/evolve_bg</item>
         <item name="android:navigationBarColor">@color/evolve_bg</item>
-    </style>
-
-    <style name="Theme.Evolve.Twa" parent="Theme.Evolve">
-        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">@color/evolve_bg</item>
     </style>
 </resources>

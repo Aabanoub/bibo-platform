@@ -14,6 +14,14 @@ export const dynamic = 'force-dynamic';
  * so both the web app and Android app can check for updates cleanly.
  */
 export async function GET() {
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const rawAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+  const hasRealSupabase =
+    Boolean(rawUrl) &&
+    Boolean(rawAnon) &&
+    !rawUrl.includes('placeholder') &&
+    !rawAnon.includes('placeholder');
+
   return NextResponse.json(
     {
       webBuildId: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) || 'live-web',
@@ -21,6 +29,8 @@ export async function GET() {
       latestApkVersionName: LATEST_APK_VERSION_NAME,
       apkDownloadUrl: APK_DOWNLOAD_URL,
       releasesPageUrl: APK_RELEASES_PAGE_URL,
+      supabaseUrl: hasRealSupabase ? rawUrl : null,
+      supabaseAnonKey: hasRealSupabase ? rawAnon : null,
       checkedAt: new Date().toISOString(),
     },
     {

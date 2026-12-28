@@ -4,7 +4,10 @@ import {
   buildMobileSyncSummary,
   generateMobileDeviceToken,
   hashMobileDeviceToken,
+  LATEST_APK_VERSION_CODE,
+  LATEST_APK_VERSION_NAME,
 } from '@/lib/mobile-sync';
+import { extractBearerJwt } from '@/lib/supabase-server';
 
 function makeFolder(overrides: Partial<TaskFolder> = {}): TaskFolder {
   return {
@@ -106,5 +109,15 @@ describe('mobile-sync', () => {
     expect(summary.pendingNotifications.some((n) => n.id.startsWith('exam_24h:English'))).toBe(
       true
     );
+  });
+
+  it('exposes native v2.0.0 APK version metadata and distinguishes user JWTs from companion tokens', () => {
+    expect(LATEST_APK_VERSION_CODE).toBeGreaterThanOrEqual(2);
+    expect(LATEST_APK_VERSION_NAME).toBe('2.0.0');
+    expect(extractBearerJwt('Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig')).toBe(
+      'eyJhbGciOiJIUzI1NiJ9.payload.sig'
+    );
+    expect(extractBearerJwt('Bearer ev_mob_secret_device_token')).toBeNull();
+    expect(extractBearerJwt(null)).toBeNull();
   });
 });

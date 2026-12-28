@@ -136,13 +136,9 @@ class TodayTasksWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            val rootIntent = if (token.isNullOrBlank()) {
-                Intent(context, CompanionSetupActivity::class.java)
-            } else {
-                Intent(context, MainTwaActivity::class.java).apply {
-                    action = Intent.ACTION_VIEW
-                    data = Uri.parse("${BuildConfig.BASE_WEB_URL}/tasks")
-                }
+            val rootIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("evolve://open?tab=tasks")
             }
             val rootPending = PendingIntent.getActivity(
                 context,

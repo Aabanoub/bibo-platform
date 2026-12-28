@@ -98,9 +98,17 @@ export async function middleware(request: NextRequest) {
   );
 
   // Refresh the session — MUST be called so the auth token stays valid.
+  // Also accept native Android Bearer JWTs on API routes so owner/lock rules apply consistently.
+  const authHeader = request.headers.get("authorization") || "";
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const bearerJwt =
+    bearerMatch?.[1] && !bearerMatch[1].trim().startsWith("ev_mob_")
+      ? bearerMatch[1].trim()
+      : undefined;
+
   let user = null;
   try {
-    const { data } = await supabase.auth.getUser();
+    const { data } = await supabase.auth.getUser(bearerJwt);
     user = data.user;
   } catch {}
 

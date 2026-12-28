@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
   const token_hash = searchParams.get('token_hash');
   const type = searchParams.get('type') as EmailOtpType | null;
   const next = sanitizeRedirectPath(searchParams.get('next'), '/');
+  const isMobileFlow = searchParams.get('mobile') === '1';
   const error = searchParams.get('error');
   const error_description = searchParams.get('error_description');
 
@@ -30,7 +31,16 @@ export async function GET(request: NextRequest) {
     const errorMsg = encodeURIComponent(
       error_description || error || 'Authentication link error'
     );
+    if (isMobileFlow) {
+      return NextResponse.redirect(`evolve://auth?error=${errorMsg}`);
+    }
     return NextResponse.redirect(`${origin}/login?error=${errorMsg}`);
+  }
+
+  // Native Android PKCE handoff: forward the authorization code directly back into
+  // the Evolve Android app so the device completes token exchange with its code_verifier.
+  if (isMobileFlow && code) {
+    return NextResponse.redirect(`evolve://auth?code=${encodeURIComponent(code)}`);
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
