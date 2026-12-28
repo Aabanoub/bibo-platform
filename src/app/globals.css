@@ -328,3 +328,29 @@ html.theme-female {
   animation-iteration-count: infinite;
   will-change: transform;
 }
+
+/* Global popup isolation & flexible mobile scrolling when any dialog/modal is active */
+html.evolve-modal-open nav[aria-label="Mobile navigation"],
+html.evolve-modal-open header[data-mobile-header="true"],
+html.evolve-modal-open aside[data-desktop-sidebar="true"],
+html.evolve-modal-open [data-passive-overlay="true"] {
+  display: none !important;
+}
+
+html.evolve-modal-open .fixed.inset-0:not([data-passive-overlay]):not([data-fullscreen-lock]) {
+  background-color: var(--bg-canvas) !important;
+  backdrop-filter: none !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(1.25rem, env(safe-area-inset-bottom)) 0.75rem !important;
+}
+
+html.evolve-modal-open .fixed.inset-0:not([data-passive-overlay]):not([data-fullscreen-lock]) > :is(div, form):only-child {
+  max-height: calc(100dvh - 2rem) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 1rem !important;
+  margin-top: auto !important;
+  margin-bottom: auto !important;
+}

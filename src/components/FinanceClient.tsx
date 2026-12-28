@@ -1274,9 +1274,9 @@ export default function FinanceClient({
 
       {/* ── PREMIUM TRANSACTION POPUP MODAL (ADD & EDIT) ── */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md overflow-y-auto overscroll-contain animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md overflow-y-auto overscroll-contain animate-in fade-in duration-200">
           <div
-            className="w-full max-w-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl max-h-[88dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain pb-4 shadow-lg animate-in fade-in duration-150 sm:my-auto"
+            className="w-full max-w-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain pb-5 shadow-lg animate-in fade-in duration-150 my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Mobile Drag Indicator */}

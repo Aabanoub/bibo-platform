@@ -66,11 +66,11 @@ export default function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Send feedback"
-      className="fixed inset-0 z-[110] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-md rounded-t-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-lg sm:rounded-2xl"
+        className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-lg my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">

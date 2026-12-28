@@ -1354,6 +1354,7 @@ export default function DailyPlannerView({
         return createPortal(
           <div
             data-timer-control="true"
+            data-fullscreen-lock="true"
             className="fixed inset-0 top-0 left-0 w-screen h-screen z-[999999] overflow-y-auto bg-[#070b14] flex flex-col items-center justify-center p-4 sm:p-8 select-none animate-in fade-in duration-200"
             style={{ touchAction: 'manipulation' }}
           >

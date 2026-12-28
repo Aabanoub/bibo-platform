@@ -337,6 +337,7 @@ export default function Sidebar() {
     <>
       {/* Mobile top header bar */}
       <header
+        data-mobile-header="true"
         className={`lg:hidden h-14 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-3 sm:px-4 flex items-center justify-between shrink-0 z-40 sticky top-0 w-full transition-opacity duration-150 ${
           isStudyLockdownActive ? 'pointer-events-none opacity-30 select-none grayscale cursor-not-allowed' : ''
         }`}
@@ -394,6 +395,7 @@ export default function Sidebar() {
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
+          data-passive-overlay="true"
           className="fixed inset-0 z-[55] bg-black/65 lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
@@ -417,6 +419,7 @@ export default function Sidebar() {
 
       {/* Desktop sidebar */}
       <aside
+        data-desktop-sidebar="true"
         className={`hidden lg:block h-full flex-shrink-0 relative z-50 transition-all duration-300 ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}

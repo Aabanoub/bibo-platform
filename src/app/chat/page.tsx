@@ -1106,6 +1106,7 @@ export default function ChatPage() {
       {mobileHistoryOpen && (
         <>
           <div
+            data-passive-overlay="true"
             className="fixed inset-0 z-[55] bg-black/70 backdrop-blur-sm md:hidden"
             onClick={() => setMobileHistoryOpen(false)}
           />

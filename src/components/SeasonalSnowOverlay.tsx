@@ -42,6 +42,7 @@ export default function SeasonalSnowOverlay() {
   return (
     <div
       aria-hidden="true"
+      data-passive-overlay="true"
       className="pointer-events-none fixed inset-0 z-40 overflow-hidden select-none"
     >
       {/* Subtle festive warm gold & winter sky ambient top glow */}

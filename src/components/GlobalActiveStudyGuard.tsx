@@ -193,6 +193,7 @@ export default function GlobalActiveStudyGuard() {
   return (
     <div
       data-timer-control="true"
+      data-fullscreen-lock="true"
       className="fixed inset-0 top-0 left-0 w-screen h-screen z-[999999] bg-[#070b14] flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in"
     >
       <div className="relative mb-6">

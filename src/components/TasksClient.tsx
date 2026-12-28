@@ -3988,8 +3988,8 @@ export default function TasksClient({
 
       {/* ── UNIFIED TASK MODAL (ADD & EDIT - MATCHING IMAGE 2/3) ── */}
       {isTaskModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl w-full max-w-lg max-h-[88dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 pb-6 shadow-lg animate-in fade-in duration-150 sm:my-auto">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain p-5 pb-6 shadow-lg animate-in fade-in duration-150 my-auto">
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-semibold text-base text-white flex items-center gap-2">

@@ -62,6 +62,7 @@ export default function AppSplashLoader() {
     <div
       role="status"
       aria-label="Loading Evolve"
+      data-passive-overlay="true"
       className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[var(--bg-canvas)] select-none transition-opacity duration-200 ease-out ${
         visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}

@@ -1348,11 +1348,11 @@ export default function CountdownWidget() {
       {/* ── COUNTDOWNS LIST MODAL / BOTTOM SHEET ── */}
       {showEventList && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setShowEventList(false)}
         >
           <div
-            className="w-full sm:max-w-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-2xl shadow-lg p-5 overflow-hidden max-h-[85dvh] flex flex-col"
+            className="w-full sm:max-w-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-lg p-5 overflow-y-auto overscroll-contain max-h-[calc(100dvh-2rem)] flex flex-col my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

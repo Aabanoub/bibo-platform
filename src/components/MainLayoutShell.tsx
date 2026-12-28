@@ -56,6 +56,37 @@ export default function MainLayoutShell({ children }: MainLayoutShellProps) {
     return () => clearTimeout(timer);
   }, [ejectedBanner]);
 
+  // Detect any open popup/dialog across the app so navigation chrome is hidden
+  // and the dashboard behind the popup is cleanly obscured on mobile and desktop.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    const syncModalClass = () => {
+      const candidates = document.querySelectorAll(
+        '.fixed.inset-0:not([data-passive-overlay]), [role="dialog"][aria-modal="true"]'
+      );
+      const hasOpenModal = Array.from(candidates).some((el) => {
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
+      document.documentElement.classList.toggle('evolve-modal-open', hasOpenModal);
+    };
+
+    syncModalClass();
+    const observer = new MutationObserver(syncModalClass);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-passive-overlay', 'aria-modal'],
+    });
+
+    return () => {
+      observer.disconnect();
+      document.documentElement.classList.remove('evolve-modal-open');
+    };
+  }, [pathname]);
+
   if (isStandalonePage) {
     return (
       <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden">
@@ -70,7 +101,7 @@ export default function MainLayoutShell({ children }: MainLayoutShellProps) {
       <GlobalPopupOverlay />
       <div className="flex h-[100dvh] w-full max-w-full overflow-hidden flex-col lg:flex-row">
         <Sidebar />
-        <main className="relative z-0 min-h-0 min-w-0 w-full flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-6">
+        <main className="relative min-h-0 min-w-0 w-full flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-6">
           <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
             {ejectedBanner && (
               <div
