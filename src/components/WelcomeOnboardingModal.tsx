@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import {
   CheckSquare,
@@ -47,6 +48,11 @@ export default function WelcomeOnboardingModal({
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [step, setStep] = useState(0);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -65,7 +71,7 @@ export default function WelcomeOnboardingModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onComplete]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
   const navigateAfterComplete = (href: string) => {
     onComplete();
@@ -74,7 +80,7 @@ export default function WelcomeOnboardingModal({
 
   const firstName = userName?.trim().split(' ')[0] || 'Friend';
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -500,6 +506,7 @@ export default function WelcomeOnboardingModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

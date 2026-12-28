@@ -73,7 +73,7 @@ export default function Sidebar() {
   const router = useRouter();
   const supabase = createClient();
   const { isGirly, theme } = useTheme();
-  const { isStudyLockdownActive, currentUser: user, isOwner, isFeatureEnabled } = useNavigation();
+  const { isStudyLockdownActive, currentUser: user, authReady, isOwner, isFeatureEnabled } = useNavigation();
   const aiChatEnabled = isFeatureEnabled('ai_chat');
 
   const [collapsed, setCollapsed] = useState(false);
@@ -319,6 +319,8 @@ export default function Sidebar() {
               </div>
             )}
           </div>
+        ) : !authReady ? (
+          <div className="h-9 w-full rounded-lg bg-[var(--bg-elevated)] animate-pulse" aria-hidden="true" />
         ) : (
           <Link
             href="/login"

@@ -196,8 +196,8 @@ export default function TaskFolderCard({
 
         {/* Exam Due Date & Countdown Pill */}
         {countdown ? (
-          <div className="flex items-center gap-2 flex-wrap mt-2 mb-3">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-slate-800/80 border border-slate-700/60 px-2 py-0.5 rounded-lg">
+          <div className="flex items-center gap-1.5 flex-wrap mt-2 mb-3">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium text-slate-300 bg-slate-800/80 border border-slate-700/60 px-2 py-0.5 rounded-lg">
               <Calendar className="w-3 h-3 text-blue-400 shrink-0" />
               <span>
                 {folderType === 'regular' ? 'Due' : 'Exam'}: {countdown.formattedDate}
@@ -208,10 +208,10 @@ export default function TaskFolderCard({
             </span>
 
             <span
-              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${countdown.badgeColor}`}
+              className={`inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${countdown.badgeColor}`}
             >
-              <Clock className="w-2.5 h-2.5" />
-              {countdown.label}
+              <Clock className="w-2.5 h-2.5 shrink-0" />
+              <span>{countdown.label}</span>
             </span>
           </div>
         ) : (
@@ -250,19 +250,19 @@ export default function TaskFolderCard({
             <button
               type="button"
               onClick={(e) => onAddLesson(folder, e)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-400 hover:text-blue-300 py-1 px-2 rounded-lg hover:bg-blue-500/10 transition-colors"
+              className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-blue-400 hover:text-blue-300 py-1 px-2.5 rounded-lg hover:bg-blue-500/10 transition-colors"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3 h-3 shrink-0" />
               <span>Add Lesson</span>
             </button>
             {onOpenCurriculum && (
               <button
                 type="button"
                 onClick={(e) => onOpenCurriculum(folder, e)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 py-1 px-2 rounded-lg hover:bg-emerald-500/10 transition-colors"
+                className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 py-1 px-2.5 rounded-lg hover:bg-emerald-500/10 transition-colors"
                 title={`Upload or manage curriculum files for ${folder.name}`}
               >
-                <BookOpen className="w-3 h-3" />
+                <BookOpen className="w-3 h-3 shrink-0" />
                 <span>{curriculumCount > 0 ? `Files (${curriculumCount})` : 'Curriculum'}</span>
               </button>
             )}

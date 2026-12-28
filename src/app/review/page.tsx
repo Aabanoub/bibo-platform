@@ -478,7 +478,7 @@ Score out of 10 with brief justification based specifically on this 7-day window
             <Award size={18} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">Sunday Life Review</h1>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">Weekly Life Review</h1>
             <p className="text-[11px] sm:text-xs text-zinc-400">
               {dateRange.start} to {dateRange.end} • Habits, Tasks & Financial Synthesis
             </p>
@@ -552,10 +552,12 @@ Score out of 10 with brief justification based specifically on this 7-day window
               <CheckCircle2 size={16} className="text-blue-400" />
             </div>
             <p className="text-2xl font-bold tracking-tight text-white">
-              {stats.totalTasks > 0 ? `${stats.taskCompletionRate}%` : '—'}
+              {loading ? '—' : stats.totalTasks > 0 ? `${stats.taskCompletionRate}%` : '—'}
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              {stats.totalTasks > 0
+              {loading
+                ? 'Loading weekly tasks...'
+                : stats.totalTasks > 0
                 ? `${stats.completedTasks} completed of ${stats.totalTasks} tasks`
                 : 'No tasks active in past 7 days'}
             </p>

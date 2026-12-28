@@ -79,6 +79,17 @@ export default function TaskFolderModal({
     setError(null);
   }, [initialFolder, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, saving, onClose]);
+
   // Guard: skip rendering modal when closed
   if (!isOpen) return null;
 
@@ -140,10 +151,16 @@ export default function TaskFolderModal({
             </div>
             <div>
               <h3 className="font-bold text-base sm:text-lg text-white tracking-tight">
-                {isEditing ? 'Edit Task Folder' : 'Create Exam / Subject Folder'}
+                {isEditing
+                  ? 'Edit Task Folder'
+                  : folderType === 'regular'
+                  ? 'Create Normal Folder'
+                  : 'Create Exam Subject Folder'}
               </h3>
               <p className="text-xs text-slate-400">
-                Group lessons and set an exam due date with countdown.
+                {folderType === 'regular'
+                  ? 'Organize regular projects or tasks with due dates that stay active until done.'
+                  : 'Group study lessons and set an exam date with live Survival Mode & countdown.'}
               </p>
             </div>
           </div>

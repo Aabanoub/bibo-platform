@@ -409,7 +409,7 @@ export default function DashboardClient({
     {
       navId: 'review',
       href: '/review',
-      title: 'Sunday Life Review',
+      title: 'Weekly Life Review',
       desc: 'Weekly savings rate, focus output, and downloadable PDF summary.',
       icon: <Award size={17} strokeWidth={1.75} />,
     },

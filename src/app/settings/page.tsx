@@ -337,7 +337,9 @@ export default function SettingsPage() {
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 truncate mt-0.5">
-                    {fullName || user?.name || 'Account details'} • {user?.email || 'Authenticated'}
+                    {user
+                      ? `${fullName || user.name || 'Account'} • ${user.email || 'Active'}`
+                      : 'Loading profile...'}
                   </p>
                 </div>
               </div>

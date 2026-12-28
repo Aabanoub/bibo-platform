@@ -430,12 +430,16 @@ export default function DailyPlannerView({
   const windowSpan = rawEnd <= rawStart ? rawEnd + 1440 - rawStart : rawEnd - rawStart;
   const windowMinutes = Math.max(60, windowSpan);
 
+  const effectiveCapacityDenominator = Math.max(
+    60,
+    Math.min(windowMinutes, preferences.maxDailyStudyMinutes || windowMinutes)
+  );
   let workloadStatus: 'light' | 'balanced' | 'heavy' | 'overloaded' = 'balanced';
-  if (totalPlannedMinutes > windowMinutes * 0.95) {
+  if (totalPlannedMinutes > effectiveCapacityDenominator * 0.95) {
     workloadStatus = 'overloaded';
-  } else if (totalPlannedMinutes > windowMinutes * 0.75) {
+  } else if (totalPlannedMinutes > effectiveCapacityDenominator * 0.75 || deferredList.length > 0) {
     workloadStatus = 'heavy';
-  } else if (totalPlannedMinutes < windowMinutes * 0.4) {
+  } else if (totalPlannedMinutes < effectiveCapacityDenominator * 0.4) {
     workloadStatus = 'light';
   }
 
@@ -668,7 +672,7 @@ export default function DailyPlannerView({
 
       try {
         const secondsSpent = timerTotalDuration - timerSecondsLeft;
-        const actualMinutes = Math.max(1, Math.round(secondsSpent / 60));
+        const actualMinutes = secondsSpent >= 30 ? Math.max(1, Math.round(secondsSpent / 60)) : 0;
 
         setTimerRunning(false);
         lockScreenTimerWidget.stop();
@@ -688,7 +692,9 @@ export default function DailyPlannerView({
             preferences.startTime
           );
           const finalized = adapted.updatedSessions.map((s) =>
-            s.id === session.id ? { ...s, is_completed: true } : s
+            s.id === session.id
+              ? { ...s, is_completed: true, actual_duration_minutes: actualMinutes }
+              : s
           );
           await onSaveSchedule(finalized);
         } else {
@@ -729,6 +735,23 @@ export default function DailyPlannerView({
       onCompleteTask,
     ]
   );
+
+  // Cancel / discard an active or paused timer cleanly without marking it completed or logging fake study time
+  const handleCancelTimer = useCallback(async () => {
+    if (isCompletingSession) return;
+    pausedByNoiseRef.current = false;
+    setPausedByNoise(false);
+    setIsNoisyAlertOpen(false);
+    setTimerRunning(false);
+    setIsFreezeMinimized(false);
+    setActiveTimerSessionId(null);
+    setTimerSecondsLeft(0);
+    setTimerTotalDuration(0);
+    lockScreenTimerWidget.stop();
+    if (userId) {
+      await clearActiveTimerFromDb(supabase, userId).catch(() => {});
+    }
+  }, [isCompletingSession, userId, supabase]);
 
   // When active timer countdown finishes naturally
   /**
@@ -1275,7 +1298,7 @@ export default function DailyPlannerView({
           <p className="text-[11px] text-zinc-400 mt-1.5">
             {completedTasks === totalTasks && totalTasks > 0
               ? 'Day completed'
-              : `${remainingTasks} tasks left to finish`}
+              : `${remainingTasks} ${remainingTasks === 1 ? 'task' : 'tasks'} left to finish`}
           </p>
         </div>
       </div>
@@ -1574,15 +1597,22 @@ export default function DailyPlannerView({
                 </button>
               </div>
 
-              {/* When Paused: Subtle option to view schedule while paused */}
+              {/* When Paused: Option to inspect schedule or discard timer without logging */}
               {!timerRunning && (
-                <div className="pt-2 animate-in fade-in">
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-4 animate-in fade-in">
                   <button
                     type="button"
                     onClick={() => setIsFreezeMinimized(true)}
                     className="text-xs text-slate-400 hover:text-slate-200 underline decoration-slate-600 underline-offset-4 hover:decoration-slate-400 transition-colors"
                   >
                     View schedule while paused
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCancelTimer()}
+                    className="text-xs text-rose-400 hover:text-rose-300 underline decoration-rose-500/40 underline-offset-4 transition-colors"
+                  >
+                    Cancel timer (don&apos;t log)
                   </button>
                 </div>
               )}
@@ -1745,6 +1775,15 @@ export default function DailyPlannerView({
                     : (isBreakSession ? 'End Break' : 'Complete Session')}
                 </span>
               </button>
+              <button
+                type="button"
+                disabled={isCompletingSession}
+                onClick={() => void handleCancelTimer()}
+                className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-xs font-semibold border border-slate-700 transition-colors"
+                title="Stop timer without completing or logging minutes"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         );
@@ -1891,7 +1930,9 @@ export default function DailyPlannerView({
                         </button>
 
                         <span className="text-[10px] text-slate-400 font-medium">
-                          {session.duration_minutes}m
+                          {session.is_completed && session.actual_duration_minutes > 0
+                            ? `${session.actual_duration_minutes}m actual`
+                            : `${session.duration_minutes}m`}
                         </span>
 
                         {folder && folderColorCfg && (

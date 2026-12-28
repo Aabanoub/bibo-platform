@@ -642,7 +642,7 @@ export async function generateWeeklyReportPdf(data: WeeklyPdfData): Promise<void
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('SUNDAY LIFE REVIEW', pageWidth - 33, 29.4, { align: 'center' });
+  doc.text('WEEKLY LIFE REVIEW', pageWidth - 33, 29.4, { align: 'center' });
 
   doc.setFillColor(59, 130, 246);
   doc.rect(0, 40, pageWidth, 1.4, 'F');

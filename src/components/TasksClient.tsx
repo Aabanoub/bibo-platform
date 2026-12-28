@@ -4303,7 +4303,11 @@ export default function TasksClient({
           folderName={curriculumFolder.name}
           onClose={() => setCurriculumFolder(null)}
           onMaterialsChanged={(count) =>
-            setCurriculumCountsByFolder((prev) => ({ ...prev, [curriculumFolder.id]: count }))
+            setCurriculumCountsByFolder((prev) =>
+              prev[curriculumFolder.id] === count
+                ? prev
+                : { ...prev, [curriculumFolder.id]: count }
+            )
           }
           onQuizTopic={(topicTitle, matId) => {
             setSurvivalRecallFolder({ id: curriculumFolder.id, name: curriculumFolder.name });

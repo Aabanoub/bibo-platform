@@ -741,18 +741,10 @@ export default function NotesClient({
                 {searchQuery || filterTag ? 'No matching notes' : 'No notes yet'}
               </p>
               <p className="text-xs text-slate-500 mt-1">
-                {searchQuery || filterTag ? 'Try another search or filter' : 'Tap New Note to write your first note'}
+                {searchQuery || filterTag
+                  ? 'Try another search or filter'
+                  : 'Use + above or New Note to write your first note'}
               </p>
-              {!searchQuery && !filterTag && (
-                <button
-                  onClick={createNote}
-                  disabled={isCreatingNote}
-                  className="mt-4 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:pointer-events-none text-xs font-medium text-white transition inline-flex items-center gap-1.5"
-                >
-                  {isCreatingNote ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                  <span>{isCreatingNote ? 'Creating Note...' : 'Create Note'}</span>
-                </button>
-              )}
             </div>
           ) : (
             <>

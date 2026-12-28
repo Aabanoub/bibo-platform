@@ -1265,7 +1265,7 @@ export default function ChatPage() {
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-700 border-t-blue-500" />
               </div>
             ) : messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-4 py-8 sm:py-16 text-center text-zinc-500">
+              <div className="flex flex-col items-center justify-center gap-4 pt-8 pb-8 sm:py-16 text-center text-zinc-500">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-900 border border-zinc-800">
                 <Sparkles size={28} className="text-blue-500" />
               </div>

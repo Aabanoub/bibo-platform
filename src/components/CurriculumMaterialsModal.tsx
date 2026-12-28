@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookOpen,
   Camera,
@@ -98,9 +99,16 @@ export default function CurriculumMaterialsModal({
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [pastedText, setPastedText] = useState('');
+  const [mounted, setMounted] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const onMaterialsChangedRef = useRef(onMaterialsChanged);
+  onMaterialsChangedRef.current = onMaterialsChanged;
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const loadMaterials = useCallback(async () => {
     if (!folderId) return;
@@ -112,13 +120,13 @@ export default function CurriculumMaterialsModal({
       if (!res.ok) throw new Error(json.error || 'Could not load curriculum files');
       const list = (json.materials as CurriculumMaterialSummary[]) || [];
       setMaterials(list);
-      onMaterialsChanged?.(list.length);
+      onMaterialsChangedRef.current?.(list.length);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load curriculum files');
     } finally {
       setLoading(false);
     }
-  }, [folderId, onMaterialsChanged]);
+  }, [folderId]);
 
   useEffect(() => {
     if (!isOpen || !folderId) return;
@@ -134,10 +142,10 @@ export default function CurriculumMaterialsModal({
     return () => document.removeEventListener('keydown', onEsc);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
   const notifyCurriculumUpdated = (nextList: CurriculumMaterialSummary[]) => {
-    onMaterialsChanged?.(nextList.length);
+    onMaterialsChangedRef.current?.(nextList.length);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('evolve:curriculum-updated', { detail: { folderId } })
@@ -234,7 +242,7 @@ export default function CurriculumMaterialsModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[100003] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
       onClick={onClose}
@@ -487,6 +495,7 @@ export default function CurriculumMaterialsModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

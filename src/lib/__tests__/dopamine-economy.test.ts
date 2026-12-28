@@ -77,4 +77,26 @@ describe('dopamine-economy', () => {
     expect(result.unlockedAmount).toBe(4);
     expect(result.remainingFunAmount).toBe(0);
   });
+
+  it('never awards planned focus XP when a session finishes with actual_duration_minutes === 0', () => {
+    const now = new Date(2026, 9, 10, 14, 0, 0);
+    const result = calculateDopamineEconomy({
+      now,
+      scheduleItems: [
+        {
+          is_completed: true,
+          session_type: 'task',
+          date: '2026-10-10',
+          duration_minutes: 120,
+          actual_duration_minutes: 0,
+        },
+      ],
+      tasks: [],
+      habitLogs: [],
+      transactions: [],
+    });
+
+    expect(result.focusMinutes).toBe(0);
+    expect(result.focusXp).toBe(0);
+  });
 });

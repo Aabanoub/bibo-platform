@@ -140,7 +140,10 @@ export function calculateDopamineEconomy(input: DopamineEconomyInput): DopamineE
     if (!item.is_completed || item.session_type !== 'task') continue;
     const dateStr = String(item.date || '').slice(0, 10);
     if (dateStr < startDateStr || dateStr > endDateStr) continue;
-    const mins = Number(item.actual_duration_minutes || item.duration_minutes || 0);
+    const mins =
+      item.actual_duration_minutes != null
+        ? Number(item.actual_duration_minutes)
+        : Number(item.duration_minutes || 0);
     if (mins > 0) focusMinutes += mins;
   }
   const focusXp = focusMinutes * FOCUS_XP_PER_MINUTE;

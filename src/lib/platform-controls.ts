@@ -100,7 +100,7 @@ export const ALL_FEATURE_KEYS: readonly { key: FeatureKey; label: string; descri
   { key: 'speed_test', label: 'WiFi Speed Tester', description: 'Download, upload, and bufferbloat diagnostics' },
   { key: 'new_year_vault', label: 'New Year 2027 Studio', description: '2026 review and midnight-vaulted 2027 plans' },
   { key: 'telegram_bot', label: 'Telegram Bot & Briefings', description: 'Two-way bot commands and custom schedules' },
-  { key: 'weekly_review', label: 'Sunday Life Review', description: 'Weekly AI report and 365-day Life Wall' },
+  { key: 'weekly_review', label: 'Weekly Life Review', description: 'Weekly AI report and 365-day Life Wall' },
 ];
 
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureKey, FeatureFlagConfig> = {

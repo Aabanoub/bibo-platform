@@ -210,6 +210,7 @@ export default function FocusPage() {
   const [tasks, setTasks] = useState<
     Pick<Task, 'id' | 'title' | 'priority' | 'difficulty' | 'estimated_duration' | 'status'>[]
   >([]);
+  const [tasksLoading, setTasksLoading] = useState(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
 
   // Load custom durations from localStorage
@@ -252,23 +253,27 @@ export default function FocusPage() {
    * defaults `selectedTaskId` to the highest-priority task if none is chosen.
    */
   const loadTasks = useCallback(async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
 
-    const { data } = await supabase
-      .from('tasks')
-      .select('id, title, priority, difficulty, estimated_duration, status')
-      .eq('user_id', user.id)
-      .neq('status', 'done')
-      .order('priority', { ascending: false });
+      const { data } = await supabase
+        .from('tasks')
+        .select('id, title, priority, difficulty, estimated_duration, status')
+        .eq('user_id', user.id)
+        .neq('status', 'done')
+        .order('priority', { ascending: false });
 
-    if (data) {
-      setTasks(data);
-      if (data.length > 0) {
-        setSelectedTaskId((prev) => prev || data[0].id);
+      if (data) {
+        setTasks(data);
+        if (data.length > 0) {
+          setSelectedTaskId((prev) => prev || data[0].id);
+        }
       }
+    } finally {
+      setTasksLoading(false);
     }
   }, [supabase]);
 
@@ -411,12 +416,15 @@ export default function FocusPage() {
   };
 
   /**
-   * Resets the current timer and immediately advances through
-   * `handleSessionComplete` to the next Pomodoro phase.
+   * Skips the current Pomodoro phase cleanly WITHOUT completing it: never plays
+   * a finished-session alarm, never increments `completedSessions` streak, and
+   * never logs uncompleted focus minutes to Dopamine XP.
    */
   const skipTimer = () => {
-    resetTimer();
-    handleSessionComplete();
+    setIsRunning(false);
+    const nextMode: Mode = mode === 'focus' ? 'shortBreak' : 'focus';
+    setMode(nextMode);
+    setTimeLeft(durations[nextMode]);
   };
 
   /**
@@ -723,7 +731,12 @@ export default function FocusPage() {
               )}
             </div>
 
-            {tasks.length > 0 ? (
+            {tasksLoading ? (
+              <div className="space-y-2 py-1 animate-pulse">
+                <div className="h-9 rounded-xl bg-zinc-800/80" />
+                <div className="h-9 rounded-2xl bg-zinc-800/40" />
+              </div>
+            ) : tasks.length > 0 ? (
               <>
                 <select
                   aria-label="Linked focus task"

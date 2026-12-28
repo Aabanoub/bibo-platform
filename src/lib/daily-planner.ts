@@ -454,6 +454,8 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
 
   const newScheduledSessions: DailyScheduleItem[] = [];
   const deferredTasks: { task: Task; reason: string }[] = [...deferredForMood];
+  let capacityDeferCount = 0;
+  let windowDeferCount = 0;
 
   let accumulatedStudyMinutes = lockedOrDoneSessions.reduce(
     /**
@@ -529,6 +531,7 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
   for (const item of orderedQueue) {
     // Check daily maximum study capacity (respecting daily check-in available hours)
     if (accumulatedStudyMinutes + item.duration > effectiveDailyCapacityMinutes) {
+      capacityDeferCount++;
       deferredTasks.push({
         task: item.task,
         reason: `Exceeds today’s ${(effectiveDailyCapacityMinutes / 60).toFixed(1)}h study budget. Deferred to protect retention.`,
@@ -575,7 +578,7 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
         // Update current slot or split it
         let remainingSlotStart = sessionEnd;
 
-        // Auto-insert a restorative break if study session exceeded 50 minutes
+        // Auto-insert a restorative break only if another task can still fit afterwards or ample window remains
         if (consecutiveStudyMin >= 50 && slot.end - remainingSlotStart >= breakDuration + 15) {
           const breakStart = remainingSlotStart;
           const breakEnd = breakStart + breakDuration;
@@ -612,9 +615,10 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     }
 
     if (!assigned) {
+      windowDeferCount++;
       deferredTasks.push({
         task: item.task,
-        reason: 'No open time slots remaining in today’s working hours. Deferred to protect work-life balance.',
+        reason: `Not enough remaining time before ${prefs.endTime} today. Adjust your end time in Planner Settings if you plan to study later.`,
       });
     }
   }
@@ -724,20 +728,27 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     0
   );
 
-  const availableMinutes = windowEndMin - effectiveStartMin;
+  const availableMinutes = Math.max(0, windowEndMin - effectiveStartMin);
+  const statusDenominator = Math.max(60, Math.min(availableMinutes || effectiveDailyCapacityMinutes, effectiveDailyCapacityMinutes));
 
   let workloadStatus: 'light' | 'balanced' | 'heavy' | 'overloaded' = 'balanced';
-  if (totalPlannedMinutes > availableMinutes * 0.95) {
+  if (totalPlannedMinutes > statusDenominator * 0.95 || capacityDeferCount > 0) {
     workloadStatus = 'overloaded';
-  } else if (totalPlannedMinutes > availableMinutes * 0.75) {
+  } else if (totalPlannedMinutes > statusDenominator * 0.75 || windowDeferCount > 0) {
     workloadStatus = 'heavy';
-  } else if (totalPlannedMinutes < availableMinutes * 0.4) {
+  } else if (totalPlannedMinutes < statusDenominator * 0.4 && deferredTasks.length === 0) {
     workloadStatus = 'light';
   }
 
   const isCapacityExceeded = deferredTasks.length > 0;
+  const deferCountLabel =
+    deferredTasks.length === 1 ? '1 task was' : `${deferredTasks.length} tasks were`;
   const overloadNotice = isCapacityExceeded
-    ? `Today’s study capacity was reached. ${deferredTasks.length} task${deferredTasks.length === 1 ? '' : 's'} were safely deferred to upcoming days so your schedule stays realistic.`
+    ? windowDeferCount > 0 && capacityDeferCount === 0
+      ? `Not enough open time before ${prefs.endTime} today (${Math.round(
+          (availableMinutes / 60) * 10
+        ) / 10}h left in window). ${deferCountLabel} left unscheduled — extend your end time in Planner Settings to fit more tonight.`
+      : `Today’s study capacity was reached. ${deferCountLabel} safely deferred to upcoming days so your schedule stays realistic.`
     : undefined;
 
   const insights: string[] = [];
