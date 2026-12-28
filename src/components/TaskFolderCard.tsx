@@ -13,17 +13,19 @@ import {
   Plus,
   Edit3,
   Trash2,
-  CheckCircle2,
   ChevronRight,
   Folder,
-  Sparkles,
+  BookOpen,
 } from 'lucide-react';
 
 /**
  * Computes human-readable countdown status, urgency badge styling, and
- * formatted date/time strings for a folder's exam or due date.
+ * formatted date/time strings for an exam or regular folder's due date.
  */
-export function getFolderCountdown(dueDateStr: string | null) {
+export function getFolderCountdown(
+  dueDateStr: string | null,
+  folderType: 'exam' | 'regular' = 'exam'
+) {
   if (!dueDateStr) return null;
   const now = new Date();
   const hasTime =
@@ -47,18 +49,25 @@ export function getFolderCountdown(dueDateStr: string | null) {
   const isOverdue = hasTime ? diffMs < 0 && Math.abs(diffHours) >= 1 : diffDays < 0;
   const isToday = !isOverdue && diffDays === 0;
   const isTomorrow = !isOverdue && diffDays === 1;
+  const isRegular = folderType === 'regular';
 
   let label = '';
   let badgeColor = '';
 
   if (isOverdue) {
-    label = 'Exam Finished';
-    badgeColor = 'bg-slate-800/80 text-slate-300 border-slate-700';
+    label = isRegular ? 'Overdue' : 'Exam Finished';
+    badgeColor = isRegular
+      ? 'bg-red-500/20 text-red-300 border-red-500/30'
+      : 'bg-slate-800/80 text-slate-300 border-slate-700';
   } else if (isToday) {
-    label = diffHours > 0 ? `Exam in ${diffHours}h today!` : `Exam Today!`;
+    label = isRegular
+      ? 'Due Today'
+      : diffHours > 0
+      ? `Exam in ${diffHours}h today!`
+      : 'Exam Today!';
     badgeColor = 'bg-amber-500/25 text-amber-300 border-amber-500/40 animate-pulse';
   } else if (isTomorrow) {
-    label = `Exam Tomorrow`;
+    label = isRegular ? 'Due Tomorrow' : 'Exam Tomorrow';
     badgeColor = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
   } else if (diffDays <= 7) {
     label = `${diffDays} ${diffDays === 1 ? 'day' : 'days'} left`;
@@ -85,31 +94,36 @@ interface TaskFolderCardProps {
   folder: TaskFolder;
   totalTasks: number;
   completedTasks: number;
+  curriculumCount?: number;
   isSelected: boolean;
   onSelect: (folderId: string) => void;
   onEdit: (folder: TaskFolder, e: React.MouseEvent) => void;
   onDelete: (folder: TaskFolder, e: React.MouseEvent) => void;
   onAddLesson: (folder: TaskFolder, e: React.MouseEvent) => void;
+  onOpenCurriculum?: (folder: TaskFolder, e: React.MouseEvent) => void;
 }
 
 /**
  * Interactive card representing a task or exam subject folder.
- * Displays folder theme styling, exam countdown badge, lesson completion
- * progress bar, and quick actions to edit, delete, or add a lesson.
+ * Displays folder theme styling, exam/due countdown badge, lesson completion
+ * progress bar, and quick actions to edit, delete, manage curriculum, or add a lesson.
  */
 export default function TaskFolderCard({
   folder,
   totalTasks,
   completedTasks,
+  curriculumCount = 0,
   isSelected,
   onSelect,
   onEdit,
   onDelete,
   onAddLesson,
+  onOpenCurriculum,
 }: TaskFolderCardProps) {
   const colorCfg = FOLDER_COLORS[folder.color] || FOLDER_COLORS.blue;
   const IconComponent = FOLDER_ICONS[folder.icon]?.icon || Folder;
-  const countdown = getFolderCountdown(folder.due_date);
+  const folderType = folder.folder_type === 'regular' ? 'regular' : 'exam';
+  const countdown = getFolderCountdown(folder.due_date, folderType);
   const percent = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
   const isAllDone = totalTasks > 0 && completedTasks === totalTasks;
 
@@ -185,7 +199,9 @@ export default function TaskFolderCard({
           <div className="flex items-center gap-2 flex-wrap mt-2 mb-3">
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-slate-800/80 border border-slate-700/60 px-2 py-0.5 rounded-lg">
               <Calendar className="w-3 h-3 text-blue-400 shrink-0" />
-              <span>Exam: {countdown.formattedDate}</span>
+              <span>
+                {folderType === 'regular' ? 'Due' : 'Exam'}: {countdown.formattedDate}
+              </span>
               {countdown.formattedTime && (
                 <span className="text-slate-400 font-normal">({countdown.formattedTime})</span>
               )}
@@ -200,7 +216,7 @@ export default function TaskFolderCard({
           </div>
         ) : (
           <div className="mt-1 mb-2.5 text-[11px] text-slate-500 italic">
-            No exam date set
+            {folderType === 'regular' ? 'Regular task folder' : 'No exam date set'}
           </div>
         )}
       </div>
@@ -228,9 +244,9 @@ export default function TaskFolderCard({
           </div>
         </div>
 
-        {/* Direct Action: + Add Lesson button */}
+        {/* Direct Action: + Add Lesson & Curriculum */}
         <div className="flex items-center justify-between pt-1 flex-wrap gap-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 flex-wrap">
             <button
               type="button"
               onClick={(e) => onAddLesson(folder, e)}
@@ -239,6 +255,17 @@ export default function TaskFolderCard({
               <Plus className="w-3 h-3" />
               <span>Add Lesson</span>
             </button>
+            {onOpenCurriculum && (
+              <button
+                type="button"
+                onClick={(e) => onOpenCurriculum(folder, e)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 py-1 px-2 rounded-lg hover:bg-emerald-500/10 transition-colors"
+                title={`Upload or manage curriculum files for ${folder.name}`}
+              >
+                <BookOpen className="w-3 h-3" />
+                <span>{curriculumCount > 0 ? `Files (${curriculumCount})` : 'Curriculum'}</span>
+              </button>
+            )}
           </div>
 
           <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 group-hover:text-slate-200 transition-colors ml-auto">

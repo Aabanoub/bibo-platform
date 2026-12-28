@@ -197,6 +197,52 @@ describe('exam-survival', () => {
     ).toBe(false);
   });
 
+  it('preserves regular non-exam folders with due dates and never activates survival or auto-deletes them', () => {
+    const now = new Date(2026, 11, 28, 12, 0, 0);
+    const regularPastFolder = makeFolder({
+      id: 'f-work',
+      name: 'Client Website Redesign',
+      folder_type: 'regular',
+      due_date: '2026-12-26',
+    });
+    const regularUpcomingFolder = makeFolder({
+      id: 'f-home',
+      name: 'Apartment Errands',
+      folder_type: 'regular',
+      due_date: '2026-12-30',
+    });
+    const openWorkTask = makeTask({
+      id: 't-work-1',
+      folder_id: 'f-work',
+      title: 'Fix header responsiveness',
+      status: 'todo',
+    });
+    const openHomeTask = makeTask({
+      id: 't-home-1',
+      folder_id: 'f-home',
+      title: 'Pay internet bill',
+      status: 'todo',
+    });
+
+    const survival = computeExamSurvivalState({
+      now,
+      folders: [regularPastFolder, regularUpcomingFolder],
+      tasks: [openWorkTask, openHomeTask],
+    });
+    expect(survival.isActive).toBe(false);
+    expect(survival.urgentExams).toEqual([]);
+
+    const cleanupPlan = collectFoldersToAutoRemove({
+      now,
+      folders: [regularPastFolder, regularUpcomingFolder],
+      tasks: [openWorkTask, openHomeTask],
+      countdowns: [],
+    });
+    expect(cleanupPlan.expiredExamFolderIds).toEqual([]);
+    expect(cleanupPlan.allFolderIds).toEqual([]);
+    expect(cleanupPlan.allTaskIds).toEqual([]);
+  });
+
   it('identifies baseline study/health essential habits during survival filtering', () => {
     expect(isEssentialExamHabit('Drink 2L Water')).toBe(true);
     expect(isEssentialExamHabit('Deep Study Session')).toBe(true);

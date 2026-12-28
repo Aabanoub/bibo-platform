@@ -143,6 +143,7 @@ export default function DailyPlannerView({
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [recallTopicTitle, setRecallTopicTitle] = useState<string | null>(null);
+  const [recallFolderId, setRecallFolderId] = useState<string | null>(null);
 
   const calibration = React.useMemo(
     () => computeDurationCalibration(allScheduleItems && allScheduleItems.length > 0 ? allScheduleItems : scheduleItems),
@@ -2002,7 +2003,10 @@ export default function DailyPlannerView({
                     {session.is_completed && !isBreak && (
                       <button
                         type="button"
-                        onClick={() => setRecallTopicTitle(session.title)}
+                        onClick={() => {
+                          setRecallFolderId(session.task?.folder_id || null);
+                          setRecallTopicTitle(session.title);
+                        }}
                         className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold flex items-center gap-1 transition"
                         title="2-Min Active Recall Quiz"
                       >
@@ -2575,7 +2579,9 @@ export default function DailyPlannerView({
                   type="button"
                   onClick={() => {
                     const topic = completedTimerModal.sessionTitle;
+                    const matched = scheduleItems.find((s) => s.title === topic);
                     setCompletedTimerModal(null);
+                    setRecallFolderId(matched?.task?.folder_id || null);
                     setRecallTopicTitle(topic);
                   }}
                   className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition"
@@ -2601,7 +2607,11 @@ export default function DailyPlannerView({
       <RecallQuizModal
         isOpen={Boolean(recallTopicTitle)}
         taskTitle={recallTopicTitle || ''}
-        onClose={() => setRecallTopicTitle(null)}
+        folderId={recallFolderId}
+        onClose={() => {
+          setRecallTopicTitle(null);
+          setRecallFolderId(null);
+        }}
         onCreateFollowUpTask={onCreateQuickTask}
       />
     </div>

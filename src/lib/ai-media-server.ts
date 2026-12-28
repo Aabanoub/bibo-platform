@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import {
   generatePlainText,
+  generateStructuredJson,
   getCandidateModels,
   getGeminiApiKey,
   isModelOnCooldown,
@@ -675,4 +676,143 @@ Rules:
   }
 
   return normalizeNewYearBlueprint(parsedResult);
+}
+
+export interface ExtractedCurriculumMaterial {
+  title: string;
+  topics: string[];
+  extracted_text: string;
+}
+
+/**
+ * Extracts dense, quiz-ready study notes, definitions, rules, formulas, and chapter
+ * topics from an uploaded PDF, textbook/slide photo, or pasted curriculum text.
+ * Supports Arabic, English, French, and mixed-script academic materials.
+ *
+ * @param input - Uploaded file payload (`pdf` / `image` / `text`) plus subject hint.
+ * @returns Structured `{ title, topics, extracted_text }`.
+ */
+export async function extractCurriculumMaterialWithGemini(input: {
+  kind: 'pdf' | 'image' | 'text';
+  fileName: string;
+  mimeType: string;
+  base64Data?: string;
+  rawText?: string;
+  subjectName?: string;
+  customTitle?: string;
+}): Promise<ExtractedCurriculumMaterial> {
+  const fallbackTitle =
+    (input.customTitle || '').trim() ||
+    input.fileName.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() ||
+    'Study Material';
+
+  const systemPrompt = `You are an academic curriculum extractor for Evolve Life OS.
+Extract ALL concrete examinable knowledge from the provided ${
+    input.subjectName ? `"${input.subjectName}" ` : ''
+  }study material (${input.kind === 'pdf' ? 'PDF document' : input.kind === 'image' ? 'book/note photo' : 'study text'}).
+
+Return ONLY valid JSON matching this schema:
+{
+  "title": "Clean concise chapter or document title (preserve original language)",
+  "topics": ["Topic 1", "Topic 2"],
+  "extracted_text": "Dense, well-organized study summary preserving exact definitions, formulas, vocabulary, grammar rules, dates, examples, and key facts directly from the source."
+}
+
+CRITICAL RULES:
+- Preserve the source language faithfully (English, Arabic, French, etc.).
+- Capture specific testable facts, distinctions, equations, vocabulary, and steps — NOT vague generalizations.
+- Cap "topics" at up to 10 concise labels and keep "extracted_text" thorough (up to ~11,000 characters).`;
+
+  if (input.kind === 'text') {
+    const raw = (input.rawText || '').trim();
+    if (!raw) {
+      throw new Error('Curriculum text cannot be empty.');
+    }
+    try {
+      const parsed = await generateStructuredJson<Partial<ExtractedCurriculumMaterial>>(
+        systemPrompt,
+        `File name: "${input.fileName}"\n\nContent:\n${raw.slice(0, 18_000)}`,
+        { strategy: 'long-context', temperature: 0.15, maxTokens: 3500 }
+      );
+      return {
+        title: (input.customTitle || parsed?.title || fallbackTitle).trim().slice(0, 140),
+        topics: Array.isArray(parsed?.topics)
+          ? parsed.topics.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
+          : [],
+        extracted_text: (parsed?.extracted_text || raw).trim().slice(0, 14_000),
+      };
+    } catch {
+      return {
+        title: fallbackTitle.slice(0, 140),
+        topics: [],
+        extracted_text: raw.slice(0, 14_000),
+      };
+    }
+  }
+
+  const geminiKey = getGeminiApiKey();
+  if (!geminiKey) {
+    throw new Error('Gemini API key is required to read curriculum PDFs and photos.');
+  }
+
+  let cleanBase64 = input.base64Data || '';
+  if (cleanBase64.includes('base64,')) {
+    cleanBase64 = cleanBase64.split('base64,')[1];
+  }
+  if (!cleanBase64) {
+    throw new Error('Missing uploaded file content.');
+  }
+
+  const ai = new GoogleGenAI({ apiKey: geminiKey });
+  const candidateModels = getCandidateModels('gemini');
+  let parsedResult: Partial<ExtractedCurriculumMaterial> | null = null;
+  let lastError: unknown = null;
+
+  for (const modelName of candidateModels) {
+    if (isModelOnCooldown('gemini', modelName)) continue;
+    try {
+      const mediaPart = {
+        inlineData: {
+          data: cleanBase64,
+          mimeType: input.mimeType,
+        },
+      };
+      const result = await Promise.race([
+        ai.models.generateContent({
+          model: modelName,
+          contents: [systemPrompt, mediaPart],
+          config: { responseMimeType: 'application/json' },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout on Gemini curriculum ${modelName}`)), 35_000)
+        ),
+      ]);
+
+      const responseText = (result.text || '').trim();
+      const cleaned = responseText.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+      parsedResult = JSON.parse(cleaned) as Partial<ExtractedCurriculumMaterial>;
+      if (parsedResult) break;
+    } catch (err: unknown) {
+      lastError = err;
+      const msg = String(err instanceof Error ? err.message : err).toLowerCase();
+      if (msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted')) {
+        markModelCooldown('gemini', modelName);
+      }
+      console.warn(`[Gemini Curriculum] Model ${modelName} failed:`, err);
+    }
+  }
+
+  if (!parsedResult || !(parsedResult.extracted_text || '').trim()) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Could not extract readable study content from that file.');
+  }
+
+  return {
+    title: (input.customTitle || parsedResult.title || fallbackTitle).trim().slice(0, 140),
+    topics: Array.isArray(parsedResult.topics)
+      ? parsedResult.topics.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
+      : [],
+    extracted_text: String(parsedResult.extracted_text).trim().slice(0, 14_000),
+  };
 }

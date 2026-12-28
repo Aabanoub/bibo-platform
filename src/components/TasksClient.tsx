@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
-import type { CountdownEvent, Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
+import type { CountdownEvent, FolderType, Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import { FOLDER_COLORS, FOLDER_ICONS } from '@/lib/folder-styles';
 const TaskFolderModal = dynamic(() => import('@/components/TaskFolderModal'), {
   ssr: false,
@@ -42,8 +42,13 @@ const DeleteFolderDialog = dynamic(() => import('@/components/DeleteFolderDialog
 const RecallQuizModal = dynamic(() => import('@/components/RecallQuizModal'), {
   ssr: false,
 });
+const CurriculumMaterialsModal = dynamic(
+  () => import('@/components/CurriculumMaterialsModal'),
+  { ssr: false }
+);
 import { computeExamSurvivalState } from '@/lib/exam-survival';
 import { cleanupCompletedFoldersAndPastExams } from '@/lib/exam-cleanup';
+import { CURRICULUM_STORAGE_BUCKET } from '@/lib/curriculum-helpers';
 import { recoverUnfinishedTasks } from '@/lib/adaptive-scheduler';
 import { toLocalDateStr } from '@/lib/weekly-forecast';
 import { parseLocalDate } from '@/lib/date-utils';
@@ -141,6 +146,10 @@ export default function TasksClient({
   const [isCheckInExpanded, setIsCheckInExpanded] = useState<boolean>(false);
   const [savingCheckIn, setSavingCheckIn] = useState<boolean>(false);
   const [survivalRecallTopic, setSurvivalRecallTopic] = useState<string | null>(null);
+  const [survivalRecallMaterialId, setSurvivalRecallMaterialId] = useState<string | null>(null);
+  const [survivalRecallFolder, setSurvivalRecallFolder] = useState<{ id: string; name: string } | null>(null);
+  const [curriculumFolder, setCurriculumFolder] = useState<TaskFolder | null>(null);
+  const [curriculumCountsByFolder, setCurriculumCountsByFolder] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(!initialTasks);
   const [error, setError] = useState<string | null>(null);
   const [confirmClearDone, setConfirmClearDone] = useState(false);
@@ -387,7 +396,7 @@ export default function TasksClient({
         setLoading(false);
       }
 
-      const [tasksRes, foldersRes, countdownsRes] = await Promise.all([
+      const [tasksRes, foldersRes, countdownsRes, curriculumRes] = await Promise.all([
         supabase
           .from('tasks')
           .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
@@ -396,12 +405,16 @@ export default function TasksClient({
           .limit(1500),
         supabase
           .from('task_folders')
-          .select('id, user_id, name, description, due_date, color, icon, affinity, is_archived, created_at, updated_at')
+          .select('id, user_id, name, description, due_date, color, icon, folder_type, affinity, is_archived, created_at, updated_at')
           .eq('user_id', uid)
           .order('created_at', { ascending: false }),
         supabase
           .from('countdown_events')
           .select('title, target_date, category')
+          .eq('user_id', uid),
+        supabase
+          .from('curriculum_materials')
+          .select('folder_id')
           .eq('user_id', uid),
       ]);
 
@@ -413,6 +426,14 @@ export default function TasksClient({
       const nextCountdowns =
         (countdownsRes.data as Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]) || [];
       setCountdowns(nextCountdowns);
+
+      const countsMap: Record<string, number> = {};
+      for (const row of (curriculumRes.data as Array<{ folder_id: string }>) || []) {
+        if (row?.folder_id) {
+          countsMap[row.folder_id] = (countsMap[row.folder_id] || 0) + 1;
+        }
+      }
+      setCurriculumCountsByFolder(countsMap);
 
       const cleaned = await cleanupCompletedFoldersAndPastExams(supabase, uid, {
         folders: nextFolders,
@@ -449,6 +470,30 @@ export default function TasksClient({
   useEffect(() => {
     fetchTasks();
   }, [fetchTasks]);
+
+  useEffect(() => {
+    const refreshCurriculumCounts = async () => {
+      try {
+        const uid = activeUserId ?? (await supabase.auth.getUser()).data.user?.id;
+        if (!uid) return;
+        const { data } = await supabase
+          .from('curriculum_materials')
+          .select('folder_id')
+          .eq('user_id', uid);
+        const nextCounts: Record<string, number> = {};
+        for (const row of (data as Array<{ folder_id: string }>) || []) {
+          if (row?.folder_id) {
+            nextCounts[row.folder_id] = (nextCounts[row.folder_id] || 0) + 1;
+          }
+        }
+        setCurriculumCountsByFolder(nextCounts);
+      } catch { }
+    };
+    window.addEventListener('evolve:curriculum-updated', refreshCurriculumCounts);
+    return () => {
+      window.removeEventListener('evolve:curriculum-updated', refreshCurriculumCounts);
+    };
+  }, [supabase, activeUserId]);
 
   // ---------------------------------------------------------------------------
   // AI Daily Planner & Weekly Forecast Data Sync
@@ -1323,6 +1368,7 @@ export default function TasksClient({
     color: string;
     icon: string;
     affinity: 'love' | 'neutral' | 'heavy';
+    folderType: FolderType;
   }) => {
     const {
       data: { user },
@@ -1338,6 +1384,7 @@ export default function TasksClient({
           due_date: data.dueDate,
           color: data.color,
           icon: data.icon,
+          folder_type: data.folderType,
           affinity: data.affinity,
           updated_at: new Date().toISOString(),
         })
@@ -1360,6 +1407,7 @@ export default function TasksClient({
           due_date: data.dueDate,
           color: data.color,
           icon: data.icon,
+          folder_type: data.folderType,
           affinity: data.affinity,
         })
         .select()
@@ -1448,6 +1496,18 @@ export default function TasksClient({
       }
 
       if (shouldDeleteFolder) {
+        try {
+          const { data: matRows } = await supabase
+            .from('curriculum_materials')
+            .select('storage_path')
+            .eq('folder_id', folderId);
+          const storagePaths = ((matRows as Array<{ storage_path?: string | null }>) || [])
+            .map((r) => r.storage_path)
+            .filter((p): p is string => Boolean(p));
+          if (storagePaths.length > 0) {
+            await supabase.storage.from(CURRICULUM_STORAGE_BUCKET).remove(storagePaths);
+          }
+        } catch { }
         const { error: err } = await supabase.from('task_folders').delete().eq('id', folderId);
         if (err) throw err;
       }
@@ -2386,7 +2446,20 @@ export default function TasksClient({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCurriculumFolder(examSurvival.primaryExam!.folder)}
+              className="px-2.5 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/40 text-blue-300 text-xs font-semibold flex items-center gap-1 transition-colors"
+              title={`Manage curriculum files for ${examSurvival.primaryExam.folder.name}`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>
+                {(curriculumCountsByFolder[examSurvival.primaryExam.folder.id] || 0) > 0
+                  ? `Curriculum (${curriculumCountsByFolder[examSurvival.primaryExam.folder.id]})`
+                  : 'Add Curriculum'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2406,11 +2479,16 @@ export default function TasksClient({
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setSurvivalRecallMaterialId(null);
+                setSurvivalRecallFolder({
+                  id: examSurvival.primaryExam!.folder.id,
+                  name: examSurvival.primaryExam!.folder.name,
+                });
                 setSurvivalRecallTopic(
                   examSurvival.criticalLessons[0]?.title || examSurvival.primaryExam!.folder.name
-                )
-              }
+                );
+              }}
               className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center gap-1 transition-colors"
             >
               <Brain className="w-3.5 h-3.5" />
@@ -2958,7 +3036,13 @@ export default function TasksClient({
                       const totalCount = folderTasks.length;
                       const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
                       const colorCfg = FOLDER_COLORS[folder.color] || FOLDER_COLORS.blue;
-                      const countdown = folder.due_date ? getFolderCountdown(folder.due_date) : null;
+                      const countdown = folder.due_date
+                        ? getFolderCountdown(
+                            folder.due_date,
+                            folder.folder_type === 'regular' ? 'regular' : 'exam'
+                          )
+                        : null;
+                      const matCount = curriculumCountsByFolder[folder.id] || 0;
                       const isExpanded = Boolean(expandedFolders[folder.id]);
                       const isCollapsed = !isExpanded;
                       const IconComp = FOLDER_ICONS[folder.icon]?.icon || Folder;
@@ -3041,6 +3125,18 @@ export default function TasksClient({
 
                               {/* Touch-Friendly Controls */}
                               <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setCurriculumFolder(folder)}
+                                  className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
+                                  title={`Curriculum files for ${folder.name}`}
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span className="hidden sm:inline">
+                                    {matCount > 0 ? `Files (${matCount})` : 'Curriculum'}
+                                  </span>
+                                </button>
+
                                 <button
                                   type="button"
                                   onClick={() => openCreateTaskModal(folder.id)}
@@ -3329,6 +3425,7 @@ export default function TasksClient({
                       folder={folder}
                       totalTasks={stats.total}
                       completedTasks={stats.done}
+                      curriculumCount={curriculumCountsByFolder[folder.id] || 0}
                       isSelected={isSelected}
                       onSelect={(fId) => {
                         setSelectedFolderId(selectedFolderId === fId ? null : fId);
@@ -3336,6 +3433,10 @@ export default function TasksClient({
                       onEdit={handleOpenEditFolder}
                       onDelete={handleOpenDeleteFolder}
                       onAddLesson={handleAddLessonToFolder}
+                      onOpenCurriculum={(f, e) => {
+                        e.stopPropagation();
+                        setCurriculumFolder(f);
+                      }}
                     />
                   );
                 })}
@@ -3371,7 +3472,12 @@ export default function TasksClient({
                 </span>
                 {activeFolder.due_date && (
                   <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--border-subtle)] font-medium tabular-nums">
-                    Exam: {new Date(activeFolder.due_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
+                    {activeFolder.folder_type === 'regular' ? 'Due' : 'Exam'}:{' '}
+                    {new Date(activeFolder.due_date).toLocaleDateString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
                   </span>
                 )}
               </div>
@@ -3382,6 +3488,18 @@ export default function TasksClient({
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setCurriculumFolder(activeFolder)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 text-xs font-semibold border border-emerald-500/30 flex items-center gap-1.5 transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>
+                {(curriculumCountsByFolder[activeFolder.id] || 0) > 0
+                  ? `Curriculum (${curriculumCountsByFolder[activeFolder.id]})`
+                  : 'Add Curriculum'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setSelectedFolderId(null)}
@@ -4167,7 +4285,31 @@ export default function TasksClient({
         <RecallQuizModal
           isOpen={Boolean(survivalRecallTopic)}
           taskTitle={survivalRecallTopic}
-          onClose={() => setSurvivalRecallTopic(null)}
+          folderId={survivalRecallFolder?.id ?? examSurvival.primaryExam?.folder.id ?? null}
+          folderName={survivalRecallFolder?.name ?? examSurvival.primaryExam?.folder.name ?? null}
+          materialId={survivalRecallMaterialId}
+          onClose={() => {
+            setSurvivalRecallTopic(null);
+            setSurvivalRecallMaterialId(null);
+            setSurvivalRecallFolder(null);
+          }}
+        />
+      )}
+
+      {curriculumFolder && (
+        <CurriculumMaterialsModal
+          isOpen={Boolean(curriculumFolder)}
+          folderId={curriculumFolder.id}
+          folderName={curriculumFolder.name}
+          onClose={() => setCurriculumFolder(null)}
+          onMaterialsChanged={(count) =>
+            setCurriculumCountsByFolder((prev) => ({ ...prev, [curriculumFolder.id]: count }))
+          }
+          onQuizTopic={(topicTitle, matId) => {
+            setSurvivalRecallFolder({ id: curriculumFolder.id, name: curriculumFolder.name });
+            setSurvivalRecallMaterialId(matId || null);
+            setSurvivalRecallTopic(topicTitle);
+          }}
         />
       )}
 

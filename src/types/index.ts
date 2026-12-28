@@ -9,6 +9,7 @@
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskDifficulty = "easy" | "medium" | "hard";
 export type FolderAffinity = "love" | "neutral" | "heavy";
+export type FolderType = "exam" | "regular";
 export type DailyMood = "great" | "normal" | "low";
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type ScheduleSessionType = "task" | "break" | "review";
@@ -77,8 +78,25 @@ export interface TaskFolder {
   due_date: string | null;
   color: string;
   icon: string;
+  folder_type?: FolderType | null;
   affinity?: FolderAffinity | null;
   is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CurriculumMaterial {
+  id: string;
+  user_id: string;
+  folder_id: string;
+  title: string;
+  file_name: string;
+  file_type: 'pdf' | 'image' | 'text';
+  mime_type: string;
+  file_size: number;
+  storage_path?: string | null;
+  extracted_text: string;
+  topics: string[];
   created_at: string;
   updated_at: string;
 }

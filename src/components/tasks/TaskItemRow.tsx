@@ -57,7 +57,8 @@ export default function TaskItem({
   const isDone = task.status === 'done';
   const isInProgress = task.status === 'in_progress';
   const daysOverdue = overdue ? getDaysOverdue(task, folder) : 0;
-  const folderCountdown = folder?.due_date ? getFolderCountdown(folder.due_date) : null;
+  const folderType = folder?.folder_type === 'regular' ? 'regular' : 'exam';
+  const folderCountdown = folder?.due_date ? getFolderCountdown(folder.due_date, folderType) : null;
 
   return (
     <div
@@ -196,10 +197,12 @@ export default function TaskItem({
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse'
                     : 'bg-slate-800/90 text-slate-300 border-slate-700/60'
                 }`}
-                title={`Exam date for ${folder.name}`}
+                title={`${folderType === 'regular' ? 'Due date' : 'Exam date'} for ${folder.name}`}
               >
                 <Calendar className="w-3 h-3 text-blue-400 shrink-0" />
-                <span>Exam: {folderCountdown.formattedDate}</span>
+                <span>
+                  {folderType === 'regular' ? 'Due' : 'Exam'}: {folderCountdown.formattedDate}
+                </span>
                 <span className="text-[10px] opacity-80">({folderCountdown.label})</span>
               </span>
             )}

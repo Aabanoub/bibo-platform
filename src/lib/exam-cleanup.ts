@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CountdownEvent, Task, TaskFolder } from '@/types';
 import { parseLocalDate } from '@/lib/date-utils';
+import { CURRICULUM_STORAGE_BUCKET } from '@/lib/curriculum-helpers';
 
 const EXAM_STOPWORDS = new Set([
   'exam',
@@ -150,14 +151,16 @@ export function resolveExamDeadlineMs(
 
 /**
  * Returns true if a folder's exam deadline/time has already passed.
+ * Regular non-exam folders (`folder_type === 'regular'`) never expire as exams;
+ * their tasks remain normal overdue tasks.
  */
 export function isExamFolderExpired(
-  folder: Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived'>,
+  folder: Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived' | 'folder_type'>,
   countdowns: Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[] = [],
   tasksInFolder: Pick<Task, 'folder_id' | 'title' | 'due_date'>[] = [],
   now: Date = new Date()
 ): boolean {
-  if (folder.is_archived || !folder.due_date) return false;
+  if (folder.is_archived || !folder.due_date || folder.folder_type === 'regular') return false;
   const deadlineMs = resolveExamDeadlineMs(folder, countdowns, tasksInFolder);
   if (deadlineMs === null) return false;
   return deadlineMs <= now.getTime();
@@ -219,7 +222,7 @@ export function isStandaloneExamTaskExpired(
  */
 export function collectExpiredExamSubjectAssetIds(params: {
   expiredExams: Pick<CountdownEvent, 'title' | 'category'>[];
-  folders: Pick<TaskFolder, 'id' | 'name'>[];
+  folders: Pick<TaskFolder, 'id' | 'name' | 'folder_type'>[];
   tasks: Pick<Task, 'id' | 'folder_id' | 'title'>[];
 }): { folderIds: string[]; folderNames: string[]; taskIds: string[]; examTitles: string[] } {
   const { expiredExams, folders, tasks } = params;
@@ -234,6 +237,7 @@ export function collectExpiredExamSubjectAssetIds(params: {
   const matchedFolderIds = new Set<string>();
   const matchedFolderNames: string[] = [];
   for (const folder of folders) {
+    if (folder.folder_type === 'regular') continue;
     if (examTargets.some((ex) => doSubjectTitlesMatch(folder.name, ex.title))) {
       matchedFolderIds.add(folder.id);
       matchedFolderNames.push(folder.name);
@@ -267,7 +271,7 @@ export function collectExpiredExamSubjectAssetIds(params: {
  * or whose exam deadline has already passed.
  */
 export function collectFoldersToAutoRemove(params: {
-  folders: Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived'>[];
+  folders: Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived' | 'folder_type'>[];
   tasks: Pick<Task, 'id' | 'folder_id' | 'title' | 'due_date' | 'status'>[];
   countdowns?: Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[];
   now?: Date;
@@ -355,6 +359,21 @@ async function deleteTasksAndFolders(
   }
 
   if (folderIds.length > 0) {
+    // Clean up uploaded curriculum storage objects before folder cascade-delete removes DB rows
+    try {
+      const { data: matRows } = await supabase
+        .from('curriculum_materials')
+        .select('storage_path')
+        .eq('user_id', userId)
+        .in('folder_id', folderIds);
+      const storagePaths = ((matRows as Array<{ storage_path?: string | null }>) || [])
+        .map((r) => r.storage_path)
+        .filter((p): p is string => Boolean(p));
+      if (storagePaths.length > 0) {
+        await supabase.storage.from(CURRICULUM_STORAGE_BUCKET).remove(storagePaths);
+      }
+    } catch { }
+
     // Delete any lingering tasks if any race added one before folder deletion
     await supabase.from('tasks').delete().eq('user_id', userId).in('folder_id', folderIds);
     await supabase.from('task_folders').delete().eq('user_id', userId).in('id', folderIds);
@@ -378,11 +397,11 @@ export async function cleanupFinishedExamSubjectAssets(
   }
 
   const [foldersRes, tasksRes] = await Promise.all([
-    supabase.from('task_folders').select('id, name').eq('user_id', userId),
+    supabase.from('task_folders').select('id, name, folder_type').eq('user_id', userId),
     supabase.from('tasks').select('id, folder_id, title').eq('user_id', userId),
   ]);
 
-  const folders = (foldersRes.data as Pick<TaskFolder, 'id' | 'name'>[]) || [];
+  const folders = (foldersRes.data as Pick<TaskFolder, 'id' | 'name' | 'folder_type'>[]) || [];
   const tasks = (tasksRes.data as Pick<Task, 'id' | 'folder_id' | 'title'>[]) || [];
   const { folderIds, folderNames, taskIds, examTitles } = collectExpiredExamSubjectAssetIds({
     expiredExams: expiredCountdowns,
@@ -435,7 +454,7 @@ export async function cleanupCompletedFoldersAndPastExams(
   supabase: SupabaseClient,
   userId: string,
   input: {
-    folders: Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived'>[];
+    folders: Pick<TaskFolder, 'id' | 'name' | 'due_date' | 'is_archived' | 'folder_type'>[];
     tasks: Pick<Task, 'id' | 'folder_id' | 'title' | 'due_date' | 'status'>[];
     countdowns?: Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[];
     now?: Date;

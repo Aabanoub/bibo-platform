@@ -1,15 +1,15 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import type { TaskFolder } from '@/types';
+import type { FolderType, TaskFolder } from '@/types';
 import {
   X,
   Folder,
   Calendar,
-  Clock,
   Sparkles,
   Check,
   Loader2,
+  GraduationCap,
 } from 'lucide-react';
 
 import { FOLDER_COLORS, FOLDER_ICONS } from '@/lib/folder-styles';
@@ -25,14 +25,15 @@ interface TaskFolderModalProps {
     color: string;
     icon: string;
     affinity: 'love' | 'neutral' | 'heavy';
+    folderType: FolderType;
   }) => Promise<void>;
   initialFolder?: TaskFolder | null;
 }
 
 /**
- * Modal dialog for creating or editing a subject/exam task folder.
- * Lets the user customize folder name, exam due date (with quick presets),
- * icon, accent color theme, and optional lesson notes.
+ * Modal dialog for creating or editing a subject/exam task folder or regular
+ * project folder. Distinguishes Exam folders (triggers Exam Survival & post-exam
+ * cleanup) from Normal folders (keeps tasks as overdue when past due).
  */
 export default function TaskFolderModal({
   isOpen,
@@ -46,6 +47,7 @@ export default function TaskFolderModal({
   const [color, setColor] = useState('blue');
   const [icon, setIcon] = useState('book');
   const [affinity, setAffinity] = useState<'love' | 'neutral' | 'heavy'>('neutral');
+  const [folderType, setFolderType] = useState<FolderType>('exam');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,6 +58,7 @@ export default function TaskFolderModal({
       setColor(initialFolder.color || 'blue');
       setIcon(initialFolder.icon || 'book');
       setAffinity(initialFolder.affinity || 'neutral');
+      setFolderType(initialFolder.folder_type === 'regular' ? 'regular' : 'exam');
 
       if (initialFolder.due_date) {
         const d = new Date(initialFolder.due_date);
@@ -71,6 +74,7 @@ export default function TaskFolderModal({
       setColor('blue');
       setIcon('book');
       setAffinity('neutral');
+      setFolderType('exam');
     }
     setError(null);
   }, [initialFolder, isOpen]);
@@ -109,6 +113,7 @@ export default function TaskFolderModal({
         color,
         icon,
         affinity,
+        folderType,
       });
       onClose();
     } catch (err: unknown) {
@@ -179,12 +184,50 @@ export default function TaskFolderModal({
             />
           </div>
 
+          {/* Folder Purpose: Exam Subject vs Regular Task Folder */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              Folder Type
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setFolderType('exam')}
+                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-semibold transition-all ${
+                  folderType === 'exam'
+                    ? 'border-blue-400 bg-blue-500/20 text-white'
+                    : 'border-slate-700 bg-slate-800/60 text-slate-400 hover:text-white'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Exam Subject</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFolderType('regular')}
+                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-semibold transition-all ${
+                  folderType === 'regular'
+                    ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                    : 'border-slate-700 bg-slate-800/60 text-slate-400 hover:text-white'
+                }`}
+              >
+                <Folder className="w-3.5 h-3.5" />
+                <span>Normal Folder</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {folderType === 'exam'
+                ? 'Exam subjects trigger Exam Survival Mode and auto-clear once the exam passes.'
+                : 'Normal folders never auto-delete — past deadlines stay marked Overdue until finished.'}
+            </p>
+          </div>
+
           {/* Exam / Due Date with Presets */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                Exam / Due Date & Time
+                {folderType === 'exam' ? 'Exam Date & Time' : 'Target Due Date & Time'}
               </label>
               {dueDate && (
                 <button

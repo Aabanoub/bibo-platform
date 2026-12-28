@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   AlertOctagon,
   ArrowRight,
+  BookOpen,
   Brain,
   Clock,
   Flame,
@@ -19,6 +20,11 @@ import { computeExamSurvivalState, type ExamSurvivalState } from '@/lib/exam-sur
 const RecallQuizModal = dynamic(() => import('@/components/RecallQuizModal'), {
   ssr: false,
 });
+
+const CurriculumMaterialsModal = dynamic(
+  () => import('@/components/CurriculumMaterialsModal'),
+  { ssr: false }
+);
 
 const SURVIVAL_DISMISS_KEY = 'evolve_exam_survival_dismissed_v1';
 
@@ -36,16 +42,18 @@ function formatDaysBadge(daysLeft: number): string {
 
 /**
  * Dashboard Exam Survival Mode Auto-Pilot banner.
- * Queries subject folders & tasks for the signed-in user and activates
- * automatically whenever any active subject folder's exam is within 5 days,
- * highlighting critical sequential lessons and 1-tap Active Recall warmups.
- * Renders `null` during normal non-exam weeks or when paused for the session.
+ * Queries subject folders, tasks, and attached curriculum files for the signed-in user
+ * and activates automatically whenever any active exam folder is within 5 days,
+ * highlighting critical sequential lessons, curriculum uploads, and grounded Active Recall.
  */
 export default function ExamSurvivalBanner() {
   const supabase = createClient();
   const [survival, setSurvival] = useState<ExamSurvivalState | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [recallTopic, setRecallTopic] = useState<string | null>(null);
+  const [recallMaterialId, setRecallMaterialId] = useState<string | null>(null);
+  const [curriculumCount, setCurriculumCount] = useState<number>(0);
+  const [showCurriculumModal, setShowCurriculumModal] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -64,13 +72,17 @@ export default function ExamSurvivalBanner() {
       const [foldersRes, tasksRes, countdownsRes] = await Promise.all([
         supabase
           .from('task_folders')
-          .select('id, user_id, name, description, due_date, color, icon, is_archived, created_at, updated_at')
+          .select(
+            'id, user_id, name, description, due_date, color, icon, folder_type, is_archived, created_at, updated_at'
+          )
           .eq('user_id', user.id)
           .eq('is_archived', false)
           .not('due_date', 'is', null),
         supabase
           .from('tasks')
-          .select('id, user_id, folder_id, title, description, priority, status, due_date, reminder_at, reminder_sent, difficulty, estimated_duration, completed_at, created_at, updated_at')
+          .select(
+            'id, user_id, folder_id, title, description, priority, status, due_date, reminder_at, reminder_sent, difficulty, estimated_duration, completed_at, created_at, updated_at'
+          )
           .eq('user_id', user.id),
         supabase
           .from('countdown_events')
@@ -81,10 +93,22 @@ export default function ExamSurvivalBanner() {
       const state = computeExamSurvivalState({
         folders: (foldersRes.data as TaskFolder[]) || [],
         tasks: (tasksRes.data as Task[]) || [],
-        countdowns: (countdownsRes.data as Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]) || [],
+        countdowns:
+          (countdownsRes.data as Pick<CountdownEvent, 'title' | 'target_date' | 'category'>[]) || [],
         dismissed: false,
       });
       setSurvival(state);
+
+      if (state.isActive && state.primaryExam) {
+        const { count } = await supabase
+          .from('curriculum_materials')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .eq('folder_id', state.primaryExam.folder.id);
+        setCurriculumCount(count || 0);
+      } else {
+        setCurriculumCount(0);
+      }
     } catch (err) {
       console.warn('[ExamSurvivalBanner] Status check notice:', err);
     }
@@ -96,8 +120,10 @@ export default function ExamSurvivalBanner() {
       void loadExamStatus();
     };
     window.addEventListener('evolve:tasks-updated', handleRefresh);
+    window.addEventListener('evolve:curriculum-updated', handleRefresh);
     return () => {
       window.removeEventListener('evolve:tasks-updated', handleRefresh);
+      window.removeEventListener('evolve:curriculum-updated', handleRefresh);
     };
   }, [loadExamStatus]);
 
@@ -132,6 +158,20 @@ export default function ExamSurvivalBanner() {
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">
                 <Clock className="w-3 h-3" />
                 <span>{formatDaysBadge(primaryExam.daysLeft)}</span>
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                  curriculumCount > 0
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-slate-800 text-slate-300 border-slate-700'
+                }`}
+              >
+                <BookOpen className="w-3 h-3" />
+                <span>
+                  {curriculumCount > 0
+                    ? `${curriculumCount} curriculum file${curriculumCount === 1 ? '' : 's'}`
+                    : 'No curriculum files'}
+                </span>
               </span>
               {urgentExams.length > 1 && (
                 <span className="text-[11px] text-slate-400">
@@ -172,7 +212,19 @@ export default function ExamSurvivalBanner() {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setRecallTopic(quizTarget)}
+              onClick={() => setShowCurriculumModal(true)}
+              className="px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-blue-500/40 text-blue-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>{curriculumCount > 0 ? `Curriculum (${curriculumCount})` : 'Add Curriculum'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRecallMaterialId(null);
+                setRecallTopic(quizTarget);
+              }}
               className="px-3.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
             >
               <Brain className="w-4 h-4" />
@@ -213,7 +265,27 @@ export default function ExamSurvivalBanner() {
         <RecallQuizModal
           isOpen={Boolean(recallTopic)}
           taskTitle={recallTopic}
-          onClose={() => setRecallTopic(null)}
+          folderId={primaryExam.folder.id}
+          folderName={primaryExam.folder.name}
+          materialId={recallMaterialId}
+          onClose={() => {
+            setRecallTopic(null);
+            setRecallMaterialId(null);
+          }}
+        />
+      )}
+
+      {showCurriculumModal && (
+        <CurriculumMaterialsModal
+          isOpen={showCurriculumModal}
+          folderId={primaryExam.folder.id}
+          folderName={primaryExam.folder.name}
+          onClose={() => setShowCurriculumModal(false)}
+          onMaterialsChanged={(count) => setCurriculumCount(count)}
+          onQuizTopic={(topicTitle, matId) => {
+            setRecallMaterialId(matId || null);
+            setRecallTopic(topicTitle);
+          }}
         />
       )}
     </>

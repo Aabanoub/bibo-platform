@@ -6,6 +6,16 @@ import { sortTasksByLessonSequence } from '@/lib/lesson-sequencing';
 /** Number of days before an exam folder's due date that triggers Exam Survival Mode. */
 export const EXAM_SURVIVAL_THRESHOLD_DAYS = 5;
 
+/**
+ * Returns `true` when a folder represents an exam subject rather than a
+ * regular non-exam project folder (`folder_type === 'regular'`).
+ */
+export function isExamFolder(
+  folder: Pick<TaskFolder, 'folder_type' | 'due_date' | 'is_archived'>
+): boolean {
+  return Boolean(!folder.is_archived && folder.due_date && folder.folder_type !== 'regular');
+}
+
 export interface UrgentExamSummary {
   folder: TaskFolder;
   daysLeft: number;
@@ -90,7 +100,7 @@ export function computeExamSurvivalState(input: {
   const urgentExams: UrgentExamSummary[] = [];
 
   for (const folder of folders) {
-    if (folder.is_archived || !folder.due_date) continue;
+    if (!isExamFolder(folder) || !folder.due_date) continue;
     const daysLeft = getExamDaysLeft(folder.due_date, now);
     if (daysLeft < 0 || daysLeft > EXAM_SURVIVAL_THRESHOLD_DAYS) continue;
 
