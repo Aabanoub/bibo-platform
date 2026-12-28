@@ -23,6 +23,7 @@ import {
   PanelLeft,
   ImagePlus,
   FileText,
+  Camera,
 } from 'lucide-react';
 import VoiceRecorderButton from '@/components/VoiceRecorderButton';
 
@@ -418,12 +419,15 @@ export default function ChatPage() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [stagedFiles, setStagedFiles] = useState<StagedChatAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
   const stagedFilesRef = useRef<StagedChatAttachment[]>([]);
   const suppressAutoScrollRef = useRef(false);
 
@@ -447,7 +451,32 @@ export default function ChatPage() {
       setStagedFiles([]);
       setAttachmentError(null);
     }
+    if (!attachmentsEnabled) {
+      setAttachMenuOpen(false);
+    }
   }, [attachmentsEnabled, stagedFiles]);
+
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
+        setAttachMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAttachMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [attachMenuOpen]);
 
   // Auto-scroll only the internal chat scrollbox (never the outer <main> header)
   useEffect(() => {
@@ -1451,6 +1480,17 @@ export default function ChatPage() {
           {attachmentsEnabled && (
             <>
               <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  void handleStageFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
                 ref={photoInputRef}
                 type="file"
                 accept="image/*"
@@ -1470,26 +1510,72 @@ export default function ChatPage() {
                   e.target.value = '';
                 }}
               />
-              <button
-                type="button"
-                onClick={() => photoInputRef.current?.click()}
-                disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
-                title="Attach photo (JPG, PNG, WebP)"
-                aria-label="Attach photo"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
-              >
-                <ImagePlus size={17} strokeWidth={1.75} />
-              </button>
-              <button
-                type="button"
-                onClick={() => pdfInputRef.current?.click()}
-                disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
-                title="Attach PDF document (up to 4 MB)"
-                aria-label="Attach PDF"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-400 transition hover:border-zinc-600 hover:bg-zinc-800 hover:text-white disabled:opacity-40 sm:h-11 sm:w-11"
-              >
-                <FileText size={17} strokeWidth={1.75} />
-              </button>
+              <div ref={attachMenuRef} className="relative shrink-0">
+                {attachMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Attachment options"
+                    className="absolute bottom-full left-0 z-30 mb-2 w-48 overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900 p-1.5 shadow-xl"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        cameraInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 hover:text-white"
+                    >
+                      <Camera size={15} strokeWidth={1.75} className="shrink-0 text-zinc-400" />
+                      <span>Take photo</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        photoInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 hover:text-white"
+                    >
+                      <ImagePlus size={15} strokeWidth={1.75} className="shrink-0 text-zinc-400" />
+                      <span>Photo library</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        pdfInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 hover:text-white"
+                    >
+                      <FileText size={15} strokeWidth={1.75} className="shrink-0 text-zinc-400" />
+                      <span>PDF document</span>
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAttachMenuOpen((prev) => !prev)}
+                  disabled={loading || stagedFiles.length >= MAX_CHAT_FILES}
+                  title="Attach camera photo, image, or PDF"
+                  aria-label="Add attachment"
+                  aria-expanded={attachMenuOpen}
+                  aria-haspopup="menu"
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:opacity-40 sm:h-11 sm:w-11 ${
+                    attachMenuOpen
+                      ? 'border-blue-500/60 bg-zinc-800 text-white'
+                      : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:bg-zinc-800 hover:text-white'
+                  }`}
+                >
+                  <Plus
+                    size={18}
+                    strokeWidth={1.9}
+                    className={`transition-transform duration-150 ${attachMenuOpen ? 'rotate-45' : ''}`}
+                  />
+                </button>
+              </div>
             </>
           )}
 
