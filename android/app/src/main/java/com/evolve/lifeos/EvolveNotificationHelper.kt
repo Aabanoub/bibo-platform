@@ -62,10 +62,10 @@ object EvolveNotificationHelper {
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return
 
-        val tab = EvolveTab.fromRouteKey(actionPath)
+        val targetPath = if (actionPath.startsWith("/")) actionPath else "/$actionPath"
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = Uri.parse("evolve://open?tab=${tab.key}")
+            data = Uri.parse("evolve://open?path=${Uri.encode(targetPath)}")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 

@@ -390,6 +390,33 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     };
   }, [supabase]);
 
+  // Auto-link Android Home Screen Widgets & Background Notifications when running inside the Evolve Android app
+  useEffect(() => {
+    if (!currentUser?.id || typeof window === 'undefined') return;
+    const bridge = (window as any).EvolveAndroid;
+    if (!bridge) return;
+
+    try {
+      bridge.onSignedIn?.(currentUser.id);
+      if (typeof bridge.hasDeviceToken === 'function' && !bridge.hasDeviceToken()) {
+        fetch('/api/mobile/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceLabel: 'Evolve Android App' }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.token && typeof bridge.saveDeviceToken === 'function') {
+              bridge.saveDeviceToken(String(data.token));
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // Ignore bridge errors when web runs outside Android
+    }
+  }, [currentUser?.id]);
+
   /** Assigns a navigation tool ID to one of the 4 customizable mobile bottom bar slots and persists to DB. */
   const updateSlot = async (slotIndex: 0 | 1 | 2 | 3, itemId: string) => {
     if (!NAV_OPTIONS_MAP[itemId]) return;

@@ -190,8 +190,47 @@ export default function LoginPage() {
       }
     });
 
+    if (typeof window !== 'undefined') {
+      (window as any).__evolveCompleteMobileAuth = async (
+        accessToken: string,
+        refreshToken: string
+      ) => {
+        try {
+          setOauthLoading(true);
+          setMessage(null);
+          const { error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (error) throw error;
+          if (!hasRedirectedRef.current) {
+            hasRedirectedRef.current = true;
+            router.push(getSafeRedirect());
+          }
+        } catch (err: any) {
+          setOauthLoading(false);
+          setMessage({
+            type: 'error',
+            text: err?.message || 'Could not complete Google sign-in in the app.',
+          });
+        }
+      };
+
+      (window as any).__evolveMobileAuthError = (msg: string) => {
+        setOauthLoading(false);
+        setMessage({
+          type: 'error',
+          text: msg || 'Google sign-in was cancelled or failed.',
+        });
+      };
+    }
+
     return () => {
       authListener?.subscription?.unsubscribe();
+      if (typeof window !== 'undefined') {
+        delete (window as any).__evolveCompleteMobileAuth;
+        delete (window as any).__evolveMobileAuthError;
+      }
     };
   }, [router, supabase]);
 
@@ -307,6 +346,11 @@ export default function LoginPage() {
         localStorage.setItem('bibo_user_gender', gender);
         if (signupMode === 'invite_only' && inviteCode.trim()) {
           document.cookie = `evolve_invite_code=${encodeURIComponent(inviteCode.trim())}; Path=/; Max-Age=300; SameSite=Lax`;
+        }
+        const androidBridge = (window as any).EvolveAndroid;
+        if (androidBridge && typeof androidBridge.startGoogleLogin === 'function') {
+          androidBridge.startGoogleLogin();
+          return;
         }
       }
 

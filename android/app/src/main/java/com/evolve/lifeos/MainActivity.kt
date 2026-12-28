@@ -1,32 +1,64 @@
 package com.evolve.lifeos
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,16 +67,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.evolve.lifeos.ui.AuthScreen
-import com.evolve.lifeos.ui.ChatScreen
-import com.evolve.lifeos.ui.HomeScreen
-import com.evolve.lifeos.ui.MoreScreen
-import com.evolve.lifeos.ui.TasksScreen
-import com.evolve.lifeos.ui.TrackScreen
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
 
@@ -58,7 +93,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             EvolveTheme {
-                EvolveRootApp(
+                EvolveWebAppShell(
                     pendingUri = incomingUriState.value,
                     onConsumeUri = { incomingUriState.value = null }
                 )
@@ -71,26 +106,94 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         incomingUriState.value = intent.data
     }
+
+    override fun onPause() {
+        super.onPause()
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+    }
 }
 
+private fun resolveTargetUrlFromUri(uri: Uri?): String? {
+    if (uri == null) return null
+    val base = BuildConfig.BASE_WEB_URL.trimEnd('/')
+    if (uri.scheme == "https" && uri.host == Uri.parse(base).host) {
+        return uri.toString()
+    }
+    if (uri.scheme == "evolve" && uri.host == "open") {
+        val explicitPath = uri.getQueryParameter("path")?.takeIf { it.startsWith("/") }
+        if (explicitPath != null) return "$base$explicitPath"
+        val tab = uri.getQueryParameter("tab")?.lowercase() ?: ""
+        val mapped = when {
+            tab.contains("task") -> "/tasks"
+            tab.contains("chat") -> "/chat"
+            tab.contains("habit") -> "/habits"
+            tab.contains("finance") -> "/finance"
+            tab.contains("focus") -> "/focus"
+            tab.contains("note") -> "/notes"
+            tab.contains("setting") || tab.contains("more") -> "/settings"
+            else -> "/"
+        }
+        return "$base$mapped"
+    }
+    return null
+}
+
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun EvolveRootApp(
+private fun EvolveWebAppShell(
     pendingUri: Uri?,
     onConsumeUri: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val webHost = remember { Uri.parse(BuildConfig.BASE_WEB_URL).host ?: "bibo-platform.vercel.app" }
 
-    var signedIn by remember { mutableStateOf(EvolvePrefs.isSignedIn(context)) }
-    var activeTab by remember { mutableStateOf(EvolveTab.HOME) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var isInitialLoading by remember { mutableStateOf(true) }
+    var hasLoadError by remember { mutableStateOf(false) }
+    var canGoBack by remember { mutableStateOf(false) }
     var versionInfo by remember { mutableStateOf<VersionInfo?>(null) }
-    var authBusy by remember { mutableStateOf(false) }
-    var authError by remember { mutableStateOf<String?>(null) }
-    var recallRequest by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var dismissUpdateBanner by remember { mutableStateOf(false) }
+    var pendingMobileTokens by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingWebPermissionReq by remember { mutableStateOf<PermissionRequest?>(null) }
+    var fileChooserCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val req = pendingWebPermissionReq
+        pendingWebPermissionReq = null
+        if (req != null) {
+            val anyGranted = grants.values.any { it }
+            if (anyGranted) req.grant(req.resources) else req.deny()
+        }
+    }
+
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = fileChooserCallback
+        fileChooserCallback = null
+        if (cb == null) return@rememberLauncherForActivityResult
+        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+            cb.onReceiveValue(null)
+            return@rememberLauncherForActivityResult
+        }
+        val clip = result.data?.clipData
+        val uris = if (clip != null && clip.itemCount > 0) {
+            Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+        } else {
+            result.data?.data?.let { arrayOf(it) }
+        }
+        cb.onReceiveValue(uris)
+    }
 
     fun requestNotificationsIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -100,15 +203,36 @@ private fun EvolveRootApp(
         }
     }
 
+    fun launchGoogleOAuth() {
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { EvolveApiClient.buildGoogleOAuthUri(context) }
+            res.onSuccess { uri ->
+                CustomTabsIntent.Builder().build().launchUrl(context, uri)
+            }.onFailure { err ->
+                val msg = JSONObject.quote(err.message ?: "Could not open Google Sign-In.")
+                webViewRef?.evaluateJavascript("window.__evolveMobileAuthError?.($msg);", null)
+            }
+        }
+    }
+
+    fun applyMobileSessionToWebView(wv: WebView, accessToken: String, refreshToken: String) {
+        val js = "if (typeof window.__evolveCompleteMobileAuth === 'function') { " +
+            "window.__evolveCompleteMobileAuth(${JSONObject.quote(accessToken)}, ${JSONObject.quote(refreshToken)}); true; " +
+            "} else { false; }"
+        wv.evaluateJavascript(js) { result ->
+            if (result != "true") {
+                pendingMobileTokens = accessToken to refreshToken
+                wv.loadUrl("${BuildConfig.BASE_WEB_URL}/login")
+            } else {
+                pendingMobileTokens = null
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
+        requestNotificationsIfNeeded()
         val info = withContext(Dispatchers.IO) { EvolveApiClient.getVersionModel(context) }
         if (info != null) versionInfo = info
-
-        if (EvolvePrefs.isSignedIn(context)) {
-            requestNotificationsIfNeeded()
-            withContext(Dispatchers.IO) { EvolveApiClient.ensureDeviceWidgetToken(context) }
-            EvolveSyncWorker.enqueueImmediateSync(context)
-        }
     }
 
     LaunchedEffect(pendingUri) {
@@ -121,21 +245,23 @@ private fun EvolveRootApp(
                     val err = uri.getQueryParameter("error")
                     val code = uri.getQueryParameter("code")
                     if (!err.isNullOrBlank()) {
-                        authError = err
+                        val jsErr = JSONObject.quote(err)
+                        webViewRef?.evaluateJavascript("window.__evolveMobileAuthError?.($jsErr);", null)
                     } else if (!code.isNullOrBlank()) {
-                        authBusy = true
-                        authError = null
-                        val res = withContext(Dispatchers.IO) {
-                            EvolveApiClient.exchangePkceCode(context, code)
-                        }
-                        authBusy = false
-                        res.onSuccess {
-                            signedIn = true
-                            requestNotificationsIfNeeded()
-                        }.onFailure {
-                            authError = it.message ?: "Google sign-in failed."
+                        val res = withContext(Dispatchers.IO) { EvolveApiClient.exchangePkceCode(context, code) }
+                        res.onSuccess { (access, refresh) ->
+                            val wv = webViewRef
+                            if (wv != null) {
+                                applyMobileSessionToWebView(wv, access, refresh)
+                            } else {
+                                pendingMobileTokens = access to refresh
+                            }
+                        }.onFailure { e ->
+                            val jsErr = JSONObject.quote(e.message ?: "Google login failed.")
+                            webViewRef?.evaluateJavascript("window.__evolveMobileAuthError?.($jsErr);", null)
                         }
                     }
+                    return@LaunchedEffect
                 }
                 "link" -> {
                     val token = uri.getQueryParameter("token")
@@ -144,101 +270,358 @@ private fun EvolveRootApp(
                         EvolveSyncWorker.enqueueImmediateSync(context)
                         WidgetUpdater.updateAllWidgets(context)
                     }
+                    return@LaunchedEffect
                 }
-                "open" -> {
-                    activeTab = EvolveTab.fromRouteKey(uri.getQueryParameter("tab"))
+            }
+        }
+
+        val target = resolveTargetUrlFromUri(uri)
+        val currentUrl = webViewRef?.url
+        if (target != null && currentUrl != target) {
+            webViewRef?.loadUrl(target)
+        }
+    }
+
+    BackHandler(enabled = canGoBack) {
+        webViewRef?.goBack()
+    }
+
+    val bridge = remember {
+        object {
+            @JavascriptInterface
+            fun hasDeviceToken(): Boolean = !EvolvePrefs.getToken(context).isNullOrBlank()
+
+            @JavascriptInterface
+            fun saveDeviceToken(token: String?) {
+                if (token.isNullOrBlank()) return
+                EvolvePrefs.setToken(context, token)
+                EvolveSyncWorker.enqueuePeriodicSync(context)
+                EvolveSyncWorker.enqueueImmediateSync(context)
+                WidgetUpdater.updateAllWidgets(context)
+            }
+
+            @JavascriptInterface
+            fun triggerSync() {
+                EvolveSyncWorker.enqueueImmediateSync(context)
+                WidgetUpdater.updateAllWidgets(context)
+            }
+
+            @JavascriptInterface
+            fun startGoogleLogin() {
+                (context as? Activity)?.runOnUiThread {
+                    launchGoogleOAuth()
                 }
+            }
+
+            @JavascriptInterface
+            fun onSignedIn(userId: String?) {
+                (context as? Activity)?.runOnUiThread {
+                    requestNotificationsIfNeeded()
+                }
+            }
+
+            @JavascriptInterface
+            fun sendTestNotification() {
+                EvolveNotificationHelper.showNotification(
+                    context = context,
+                    uniqueKey = "evolve-test-${System.currentTimeMillis()}",
+                    title = "Evolve Alerts Active",
+                    message = "Native notifications and Home Screen Widgets are synced!",
+                    category = "reminder",
+                    actionPath = "/tasks"
+                )
             }
         }
     }
 
-    if (authBusy) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(EvolveColors.Canvas),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = EvolveColors.Primary)
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.destroy()
         }
-        return
     }
 
-    if (!signedIn) {
-        AuthScreen(
-            externalError = authError,
-            onClearExternalError = { authError = null },
-            onAuthenticated = {
-                signedIn = true
-                requestNotificationsIfNeeded()
-                scope.launch {
-                    withContext(Dispatchers.IO) { EvolveApiClient.ensureDeviceWidgetToken(context) }
-                    EvolveSyncWorker.enqueueImmediateSync(context)
+    val hasApkUpdate = !dismissUpdateBanner &&
+        versionInfo != null &&
+        versionInfo!!.latestApkVersionCode > BuildConfig.VERSION_CODE
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(EvolveColors.Canvas)
+            .systemBarsPadding()
+            .imePadding()
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(android.graphics.Color.parseColor("#090D16"))
+
+                    val cm = CookieManager.getInstance()
+                    cm.setAcceptCookie(true)
+                    cm.setAcceptThirdPartyCookies(this, true)
+
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        databaseEnabled = true
+                        allowFileAccess = true
+                        allowContentAccess = true
+                        mediaPlaybackRequiresUserGesture = false
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        userAgentString = "$userAgentString EvolveAndroid/${BuildConfig.VERSION_NAME}"
+                    }
+
+                    addJavascriptInterface(bridge, "EvolveAndroid")
+
+                    setDownloadListener { url, _, _, _, _ ->
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: Exception) {
+                        }
+                    }
+
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val u = request?.url ?: return false
+                            val host = u.host?.lowercase() ?: ""
+                            if (host == webHost || host.endsWith(".supabase.co")) {
+                                if (u.path?.contains("/auth/v1/authorize") == true &&
+                                    u.getQueryParameter("provider") == "google"
+                                ) {
+                                    launchGoogleOAuth()
+                                    return true
+                                }
+                                return false
+                            }
+                            if (host == "accounts.google.com") {
+                                launchGoogleOAuth()
+                                return true
+                            }
+                            return try {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, u))
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            hasLoadError = false
+                            canGoBack = view?.canGoBack() ?: false
+                        }
+
+                        override fun onPageCommitVisible(view: WebView?, url: String?) {
+                            isInitialLoading = false
+                            canGoBack = view?.canGoBack() ?: false
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            isInitialLoading = false
+                            canGoBack = view?.canGoBack() ?: false
+                            try {
+                                CookieManager.getInstance().flush()
+                            } catch (_: Exception) {
+                            }
+
+                            val tokens = pendingMobileTokens
+                            if (tokens != null && view != null) {
+                                pendingMobileTokens = null
+                                applyMobileSessionToWebView(view, tokens.first, tokens.second)
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                isInitialLoading = false
+                                hasLoadError = true
+                            }
+                        }
+                    }
+
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowFileChooser(
+                            webView: WebView?,
+                            filePathCallback: ValueCallback<Array<Uri>>?,
+                            fileChooserParams: FileChooserParams?
+                        ): Boolean {
+                            fileChooserCallback?.onReceiveValue(null)
+                            fileChooserCallback = filePathCallback
+                            return try {
+                                val chooser = fileChooserParams?.createIntent()
+                                    ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                        type = "*/*"
+                                    }
+                                fileChooserLauncher.launch(chooser)
+                                true
+                            } catch (_: Exception) {
+                                fileChooserCallback = null
+                                false
+                            }
+                        }
+
+                        override fun onPermissionRequest(request: PermissionRequest?) {
+                            val req = request ?: return
+                            val needed = mutableListOf<String>()
+                            if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+                                ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                needed.add(Manifest.permission.RECORD_AUDIO)
+                            }
+                            if (req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+                                ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                needed.add(Manifest.permission.CAMERA)
+                            }
+                            if (needed.isEmpty()) {
+                                req.grant(req.resources)
+                            } else {
+                                pendingWebPermissionReq = req
+                                mediaPermissionLauncher.launch(needed.toTypedArray())
+                            }
+                        }
+                    }
+
+                    val initialTarget = resolveTargetUrlFromUri(pendingUri) ?: BuildConfig.BASE_WEB_URL
+                    loadUrl(initialTarget)
+                    webViewRef = this
                 }
             }
         )
-        return
-    }
 
-    val navItems: List<Pair<EvolveTab, ImageVector>> = listOf(
-        EvolveTab.HOME to Icons.Rounded.Home,
-        EvolveTab.TASKS to Icons.Rounded.CheckCircle,
-        EvolveTab.CHAT to Icons.Rounded.AutoAwesome,
-        EvolveTab.TRACK to Icons.Rounded.AccountBalanceWallet,
-        EvolveTab.MORE to Icons.Rounded.Menu
-    )
-
-    Scaffold(
-        containerColor = EvolveColors.Canvas,
-        bottomBar = {
-            NavigationBar(containerColor = EvolveColors.Surface) {
-                navItems.forEach { (tab, icon) ->
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = EvolveColors.PrimaryLight,
-                            selectedTextColor = EvolveColors.PrimaryLight,
-                            indicatorColor = EvolveColors.PrimarySoft,
-                            unselectedIconColor = EvolveColors.TextSecondary,
-                            unselectedTextColor = EvolveColors.TextSecondary
+        if (isInitialLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(EvolveColors.Canvas),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(EvolveColors.PrimarySoft)
+                            .border(1.dp, EvolveColors.Primary.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Evolve",
+                            tint = EvolveColors.PrimaryLight,
+                            modifier = Modifier.size(32.dp)
                         )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Evolve",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = EvolveColors.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = EvolveColors.Primary,
+                        strokeWidth = 2.5.dp
                     )
                 }
             }
         }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when (activeTab) {
-                EvolveTab.HOME -> HomeScreen(
-                    versionInfo = versionInfo,
-                    onNavigateTab = { activeTab = it },
-                    onLaunchRecall = { title, folderId ->
-                        recallRequest = title to folderId
-                        activeTab = EvolveTab.TASKS
+
+        if (hasLoadError) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(EvolveColors.Canvas)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WifiOff,
+                        contentDescription = null,
+                        tint = EvolveColors.PrimaryLight,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Text(
+                        text = "Connection Interrupted",
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Check your internet connection and tap Retry to reload Evolve.",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = {
+                            hasLoadError = false
+                            isInitialLoading = true
+                            webViewRef?.reload()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EvolveColors.Primary)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Retry")
                     }
-                )
-                EvolveTab.TASKS -> TasksScreen(
-                    externalRecallRequest = recallRequest,
-                    onClearRecallRequest = { recallRequest = null }
-                )
-                EvolveTab.CHAT -> ChatScreen()
-                EvolveTab.TRACK -> TrackScreen()
-                EvolveTab.MORE -> MoreScreen(
-                    versionInfo = versionInfo,
-                    onVersionChecked = { versionInfo = it },
-                    onRequestNotificationPermission = { requestNotificationsIfNeeded() },
-                    onSignedOut = {
-                        signedIn = false
-                        activeTab = EvolveTab.HOME
+                }
+            }
+        }
+
+        if (hasApkUpdate && versionInfo != null) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = EvolveColors.PrimarySoft,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(12.dp)
+                    .fillMaxWidth()
+                    .border(1.dp, EvolveColors.Primary, RoundedCornerShape(14.dp))
+                    .clickable {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(versionInfo!!.apkDownloadUrl)))
                     }
-                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = EvolveColors.PrimaryLight)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "App Update v${versionInfo!!.latestApkVersionName} Available",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Tap to download the latest native APK",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvolveColors.PrimaryLight
+                        )
+                    }
+                    IconButton(onClick = { dismissUpdateBanner = true }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = EvolveColors.TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
         }
     }
