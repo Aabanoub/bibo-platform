@@ -56,7 +56,20 @@ jobs:
           set +e
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             echo "Signing mode: PERSISTENT RELEASE KEYSTORE"
+            export ANDROID_KEYSTORE_PASSWORD="$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')"
+            export ANDROID_KEY_ALIAS="$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')"
+            export ANDROID_KEY_PASSWORD="$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > keystore.jks
+            KS_BYTES="$(wc -c < keystore.jks | tr -d '[:space:]')"
+            echo "Decoded keystore size: ${KS_BYTES} bytes"
+            KS_CHECK="$(keytool -list -keystore keystore.jks -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>&1)"
+            KS_CHECK_EXIT=$?
+            if [ $KS_CHECK_EXIT -ne 0 ]; then
+              rm -f keystore.jks
+              ERR_MSG="$(printf '%s' "$KS_CHECK" | tr '\n' ' ' | cut -c 1-500)"
+              echo "::error::Keystore validation failed (size=${KS_BYTES}B, alias_len=${#ANDROID_KEY_ALIAS}, pw_len=${#ANDROID_KEYSTORE_PASSWORD}): $ERR_MSG"
+              exit 1
+            fi
             export ANDROID_KEYSTORE_FILE="$(pwd)/keystore.jks"
             gradle assembleRelease --no-daemon --console=plain > gradle-build.log 2>&1
             BUILD_EXIT=$?
@@ -79,7 +92,7 @@ jobs:
             fi
           fi
           if [ $BUILD_EXIT -ne 0 ]; then
-            ERR_SUMMARY="$(grep -iE "e:|error:|FAILURE:|Could not|Execution failed" gradle-build.log | head -n 12 | tr '\n' ' ' | cut -c 1-900)"
+            ERR_SUMMARY="$(grep -iE "FAILURE:|What went wrong:|Caused by:|Execution failed|> .*keystore|> .*signing|> .*password|> .*alias" gradle-build.log | tail -n 12 | tr '\n' ' ' | cut -c 1-900)"
             echo "::error::Gradle failed: $ERR_SUMMARY"
             exit $BUILD_EXIT
           fi
