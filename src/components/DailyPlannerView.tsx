@@ -51,6 +51,7 @@ import {
 import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
+  playTimerPausedAlarm,
 } from '@/lib/study-sound';
 import { createClient } from '@/lib/supabase';
 import {
@@ -338,7 +339,29 @@ export default function DailyPlannerView({
   }, []);
 
   // ── WALL-CLOCK PAUSED TIME TRACKER (accurate across tab switches, app backgrounding & refreshes) ──
+  const prevTimerRunningRef = useRef<boolean>(false);
+  const prevActiveSessionIdRef = useRef<string | null>(null);
   useEffect(() => {
+    const wasRunningSameSession =
+      prevTimerRunningRef.current &&
+      prevActiveSessionIdRef.current !== null &&
+      prevActiveSessionIdRef.current === activeTimerSessionId;
+    prevTimerRunningRef.current = timerRunning;
+    prevActiveSessionIdRef.current = activeTimerSessionId;
+
+    // Play the unmistakable Pause Alarm on EVERY running -> paused transition
+    // (skipping completion, natural finish at 0s, or Noise Guard, which plays its own red alarm)
+    if (
+      wasRunningSameSession &&
+      !timerRunning &&
+      activeTimerSessionId &&
+      timerSecondsLeft > 0 &&
+      !isCompletingSession &&
+      !pausedByNoiseRef.current
+    ) {
+      playTimerPausedAlarm();
+    }
+
     if (!activeTimerSessionId) {
       pauseSessionIdRef.current = null;
       pauseStateRef.current = { bankedSeconds: 0, pausedSinceMs: null };

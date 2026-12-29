@@ -6,6 +6,7 @@ import { Task } from '@/types';
 import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
+  playTimerPausedAlarm,
 } from '@/lib/study-sound';
 import { recordPomodoroFocusMinutes } from '@/lib/dopamine-economy';
 import {
@@ -364,6 +365,16 @@ export default function FocusPage() {
       setTimeLeft(durations.focus);
     }
   }, [mode, durations]);
+
+  // Play Pause Alarm whenever the Pomodoro Focus timer is paused mid-session
+  const prevPomodoroRunningRef = useRef(false);
+  useEffect(() => {
+    const wasRunning = prevPomodoroRunningRef.current;
+    prevPomodoroRunningRef.current = isRunning;
+    if (wasRunning && !isRunning && timeLeft > 0) {
+      playTimerPausedAlarm();
+    }
+  }, [isRunning, timeLeft]);
 
   // Handle Timer ticking
   useEffect(() => {

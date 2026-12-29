@@ -131,3 +131,74 @@ export function playBreakFinishedAlarm() {
     console.warn('Could not play break finished alarm:', e);
   }
 }
+
+/**
+ * Play a distinct, unmistakable warning alarm whenever an active study/task
+ * timer is paused for ANY reason (manual pause, webcam out-of-frame, noise guard,
+ * lock screen pause, or paused from another synced device).
+ */
+export function playTimerPausedAlarm(sharedCtx?: AudioContext | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+
+    const canReuse = Boolean(sharedCtx && sharedCtx.state !== 'closed');
+    if (!canReuse && !AudioCtx) return;
+
+    const ctx = canReuse ? sharedCtx! : new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+
+    // 3 unmistakable descending pause alerts (G5 -> E5, G5 -> D5, C5 hold)
+    const notes: Array<{
+      freq: number;
+      time: number;
+      dur: number;
+      type: OscillatorType;
+      gain: number;
+    }> = [
+      { freq: 783.99, time: 0.0, dur: 0.16, type: 'triangle', gain: 0.36 },
+      { freq: 659.25, time: 0.18, dur: 0.22, type: 'sine', gain: 0.34 },
+      { freq: 783.99, time: 0.48, dur: 0.16, type: 'triangle', gain: 0.38 },
+      { freq: 587.33, time: 0.66, dur: 0.24, type: 'sine', gain: 0.36 },
+      { freq: 523.25, time: 0.98, dur: 0.42, type: 'triangle', gain: 0.4 },
+    ];
+
+    notes.forEach(({ freq, time, dur, type, gain: vol }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + time);
+
+      gain.gain.setValueAtTime(0.001, now + time);
+      gain.gain.linearRampToValueAtTime(vol, now + time + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + time + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + time);
+      osc.stop(now + time + dur);
+    });
+
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([180, 90, 180, 90, 260]);
+      } catch {
+        // ignore vibration errors
+      }
+    }
+
+    if (!canReuse) {
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 2000);
+    }
+  } catch (e) {
+    console.warn('Could not play timer paused alarm:', e);
+  }
+}
