@@ -96,6 +96,7 @@ import {
 } from 'lucide-react';
 import { useNavigation } from '@/context/NavigationContext';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
+import StudyModeReportModal from '@/components/StudyModeReportModal';
 import {
   sendTelegramNotification,
   scheduleBackgroundNotification,
@@ -172,6 +173,7 @@ export default function TasksClient({
   const [userProfile, setUserProfile] = useState<any>(null);
   const [isNoScheduleAlertOpen, setIsNoScheduleAlertOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isStudyReportOpen, setIsStudyReportOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [aiFolderFilter, setAiFolderFilter] = useState<'all' | 'active' | 'done'>('all');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -2518,6 +2520,24 @@ export default function TasksClient({
                     <span>Export Schedule PDF</span>
                   </button>
 
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      setIsStudyReportOpen(true);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-blue-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-blue-200 transition-colors"
+                  >
+                    <BarChart2 className="w-4 h-4 text-blue-400 shrink-0" />
+                    <div>
+                      <p className="leading-tight">Study Report &amp; Parent Bot</p>
+                      <p className="text-[10px] font-normal text-slate-400">
+                        Daily PDF w/ QR &amp; pause log
+                      </p>
+                    </div>
+                  </button>
+
                   {folders.length > 0 && (
                     <button
                       type="button"
@@ -4701,6 +4721,14 @@ export default function TasksClient({
           </div>
         </div>
       )}
+      <StudyModeReportModal
+        isOpen={isStudyReportOpen}
+        onClose={() => setIsStudyReportOpen(false)}
+        defaultDate={plannerDate}
+        allScheduleItems={allScheduleItems}
+        tasks={tasks}
+        folders={folders}
+      />
     </div>
   );
 }

@@ -82,6 +82,79 @@ export async function sendTelegramMarkdown(
   }
 }
 
+/**
+ * Returns the dedicated Study Mode Parent Report Bot token (`TELEGRAM_STUDY_BOT_TOKEN`).
+ * Intentionally does NOT fall back to `TELEGRAM_BOT_TOKEN` so the personal Daily Brief
+ * bot and the Parent Review bot remain strictly separated.
+ */
+export function getStudyReportBotToken(): string | null {
+  const token = process.env.TELEGRAM_STUDY_BOT_TOKEN?.trim();
+  return token || null;
+}
+
+/** Validates a numeric Telegram chat ID (positive for users, negative for groups/channels). */
+export function isValidTelegramChatId(value: string | number | null | undefined): boolean {
+  if (value === null || value === undefined) return false;
+  return /^-?\d{5,20}$/.test(String(value).trim());
+}
+
+/**
+ * Sends a PDF (or other binary document) via the Telegram Bot API `/sendDocument` endpoint.
+ * Retries without `parse_mode` if Markdown formatting in the caption triggers HTTP 400.
+ */
+export async function sendTelegramDocument(params: {
+  token: string;
+  chatId: number | string;
+  fileBuffer: Uint8Array | ArrayBuffer;
+  filename: string;
+  caption?: string;
+  mimeType?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const { token, chatId, fileBuffer, filename, caption, mimeType = 'application/pdf' } = params;
+
+  const buildForm = (includeMarkdown: boolean) => {
+    const form = new FormData();
+    form.append('chat_id', String(chatId).trim());
+    const bytes =
+      fileBuffer instanceof Uint8Array
+        ? new Uint8Array(fileBuffer)
+        : new Uint8Array(fileBuffer);
+    form.append('document', new Blob([bytes], { type: mimeType }), filename);
+    if (caption) {
+      const safeCaption = includeMarkdown
+        ? caption.slice(0, 1024)
+        : caption.replace(/[*_`[\]]/g, '').slice(0, 1024);
+      form.append('caption', safeCaption);
+      if (includeMarkdown) form.append('parse_mode', 'Markdown');
+    }
+    return form;
+  };
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+      method: 'POST',
+      body: buildForm(true),
+    });
+    if (res.ok) return { ok: true };
+
+    if (res.status === 400 && caption) {
+      const fallbackRes = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+        method: 'POST',
+        body: buildForm(false),
+      });
+      if (fallbackRes.ok) return { ok: true };
+      const errBody = await fallbackRes.json().catch(() => ({}));
+      return { ok: false, error: errBody?.description || `Telegram HTTP ${fallbackRes.status}` };
+    }
+
+    const errBody = await res.json().catch(() => ({}));
+    return { ok: false, error: errBody?.description || `Telegram HTTP ${res.status}` };
+  } catch (err) {
+    console.error('[Telegram] sendDocument failure:', err);
+    return { ok: false, error: 'Network error reaching Telegram API.' };
+  }
+}
+
 /** Acknowledges a Telegram inline button tap so the client spinner clears immediately. */
 export async function answerTelegramCallbackQuery(
   token: string,

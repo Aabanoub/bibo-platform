@@ -64,6 +64,11 @@ import {
   computeAdjustedTimerState,
 } from '@/lib/active-timer-sync';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
+import {
+  logStudySessionEvent,
+  updateStudyPauseReason,
+  MANUAL_PAUSE_REASONS,
+} from '@/lib/study-report';
 import { lockScreenTimerWidget } from '@/lib/lockscreen-timer-widget';
 import { computeDurationCalibration } from '@/lib/ai-intelligence';
 import RecallQuizModal from '@/components/RecallQuizModal';
@@ -167,6 +172,18 @@ export default function DailyPlannerView({
   const pauseStateRef = useRef<PersistedTimerPause>({ bankedSeconds: 0, pausedSinceMs: null });
   const pauseSessionIdRef = useRef<string | null>(null);
   const [displayPausedSeconds, setDisplayPausedSeconds] = useState<number>(0);
+  const [pendingManualPauseEventId, setPendingManualPauseEventId] = useState<string | null>(null);
+  const [selectedPauseReason, setSelectedPauseReason] = useState<string | null>(null);
+
+  const resolveSubjectName = useCallback(
+    (session: DailyScheduleItem | undefined) => {
+      if (!session?.task_id) return null;
+      const t = tasks.find((item) => item.id === session.task_id);
+      if (!t?.folder_id) return null;
+      return folders.find((f) => f.id === t.folder_id)?.name || null;
+    },
+    [tasks, folders]
+  );
 
   const applyRemotePause = useCallback(
     (sessionId: string, pausedSeconds: number, pausedAtIso: string | null, isRunning: boolean) => {
@@ -830,6 +847,21 @@ export default function DailyPlannerView({
           pausedSeconds: p.pausedSeconds,
           pausedAt: p.pausedAt,
         });
+        logStudySessionEvent(supabase, {
+          userId,
+          sessionId: session.id,
+          taskTitle: session.title,
+          subjectName: resolveSubjectName(session),
+          eventDate: session.date || currentDate,
+          eventType: 'pause',
+          pauseSource: 'manual',
+          plannedMinutes: session.duration_minutes,
+        }).then((eventId) => {
+          if (eventId) {
+            setPendingManualPauseEventId(eventId);
+            setSelectedPauseReason(null);
+          }
+        });
       }
       return;
     }
@@ -868,6 +900,17 @@ export default function DailyPlannerView({
         isRunning: true,
         pausedSeconds: p.pausedSeconds,
         pausedAt: p.pausedAt,
+      });
+      setPendingManualPauseEventId(null);
+      setSelectedPauseReason(null);
+      void logStudySessionEvent(supabase, {
+        userId,
+        sessionId: session.id,
+        taskTitle: session.title,
+        subjectName: resolveSubjectName(session),
+        eventDate: session.date || currentDate,
+        eventType: isBreak ? 'break_start' : 'start',
+        plannedMinutes: session.duration_minutes,
       });
     }
 
@@ -919,6 +962,18 @@ export default function DailyPlannerView({
 
         // Clear from database across all devices
         if (userId) {
+          void logStudySessionEvent(supabase, {
+            userId,
+            sessionId: session.id,
+            taskTitle: session.title,
+            subjectName: resolveSubjectName(session),
+            eventDate: session.date || currentDate,
+            eventType: session.session_type === 'break' ? 'break_end' : 'finish',
+            plannedMinutes: session.duration_minutes,
+            durationSeconds: Math.max(0, secondsSpent),
+          });
+          setPendingManualPauseEventId(null);
+          setSelectedPauseReason(null);
           await clearActiveTimerFromDb(supabase, userId);
         }
 
@@ -1118,6 +1173,16 @@ export default function DailyPlannerView({
               pausedSeconds: p.pausedSeconds,
               pausedAt: p.pausedAt,
             });
+            void logStudySessionEvent(supabase, {
+              userId: snap.userId,
+              sessionId: s.id,
+              taskTitle: s.title,
+              eventDate: s.date || currentDate,
+              eventType: 'pause',
+              pauseSource: 'noise_guard',
+              pauseReason: `Noise Guard red zone (${Math.round(evalResult.meterPercent)}% level)`,
+              plannedMinutes: s.duration_minutes,
+            });
           }
         }
       },
@@ -1146,6 +1211,13 @@ export default function DailyPlannerView({
               isRunning: true,
               pausedSeconds: p.pausedSeconds,
               pausedAt: p.pausedAt,
+            });
+            void logStudySessionEvent(supabase, {
+              userId: snap.userId,
+              sessionId: s.id,
+              taskTitle: s.title,
+              eventDate: s.date || currentDate,
+              eventType: 'resume',
             });
           }
         }
@@ -1233,6 +1305,16 @@ export default function DailyPlannerView({
               pausedSeconds: p.pausedSeconds,
               pausedAt: p.pausedAt,
             });
+            void logStudySessionEvent(supabase, {
+              userId: snap.userId,
+              sessionId: s.id,
+              taskTitle: s.title,
+              eventDate: s.date || currentDate,
+              eventType: 'pause',
+              pauseSource: 'webcam_away',
+              pauseReason: 'Webcam detected user left desk frame',
+              plannedMinutes: s.duration_minutes,
+            });
           }
         }
       },
@@ -1260,6 +1342,13 @@ export default function DailyPlannerView({
               isRunning: true,
               pausedSeconds: p.pausedSeconds,
               pausedAt: p.pausedAt,
+            });
+            void logStudySessionEvent(supabase, {
+              userId: snap.userId,
+              sessionId: s.id,
+              taskTitle: s.title,
+              eventDate: s.date || currentDate,
+              eventType: 'resume',
             });
           }
         }
@@ -2128,6 +2217,34 @@ export default function DailyPlannerView({
                         pausedSeconds: p.pausedSeconds,
                         pausedAt: p.pausedAt,
                       });
+                      if (!nextRunning) {
+                        logStudySessionEvent(supabase, {
+                          userId,
+                          sessionId: activeSession.id,
+                          taskTitle: activeSession.title,
+                          subjectName: resolveSubjectName(activeSession),
+                          eventDate: activeSession.date || currentDate,
+                          eventType: 'pause',
+                          pauseSource: 'manual',
+                          plannedMinutes: activeSession.duration_minutes,
+                        }).then((eventId) => {
+                          if (eventId) {
+                            setPendingManualPauseEventId(eventId);
+                            setSelectedPauseReason(null);
+                          }
+                        });
+                      } else {
+                        setPendingManualPauseEventId(null);
+                        setSelectedPauseReason(null);
+                        void logStudySessionEvent(supabase, {
+                          userId,
+                          sessionId: activeSession.id,
+                          taskTitle: activeSession.title,
+                          subjectName: resolveSubjectName(activeSession),
+                          eventDate: activeSession.date || currentDate,
+                          eventType: 'resume',
+                        });
+                      }
                     }
                   }}
                   className={`w-full sm:w-1/2 py-4 px-6 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all shadow-xl ${
@@ -2184,6 +2301,46 @@ export default function DailyPlannerView({
                   </span>
                 </button>
               </div>
+
+              {/* 1-Tap Manual Pause Reason Picker (fills Parent PDF "Why" log) */}
+              {!timerRunning && !isBreakSession && !pausedByNoise && !pausedByCamera && pendingManualPauseEventId && (
+                <div className="w-full max-w-md rounded-xl bg-slate-900/90 border border-amber-500/30 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-amber-200 text-center">
+                    {selectedPauseReason
+                      ? `Logged pause reason: ${selectedPauseReason}`
+                      : 'Quick reason for pausing (for your Study Report):'}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {MANUAL_PAUSE_REASONS.map((reason) => {
+                      const active = selectedPauseReason === reason;
+                      return (
+                        <button
+                          key={reason}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPauseReason(reason);
+                            if (userId && pendingManualPauseEventId) {
+                              void updateStudyPauseReason(
+                                supabase,
+                                pendingManualPauseEventId,
+                                userId,
+                                reason
+                              );
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                            active
+                              ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {reason}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* When Paused: Option to inspect schedule or discard timer without logging */}
               {!timerRunning && (
@@ -2308,6 +2465,34 @@ export default function DailyPlannerView({
                         pausedSeconds: p.pausedSeconds,
                         pausedAt: p.pausedAt,
                       });
+                      if (!nextRunning) {
+                        logStudySessionEvent(supabase, {
+                          userId,
+                          sessionId: activeSession.id,
+                          taskTitle: activeSession.title,
+                          subjectName: resolveSubjectName(activeSession),
+                          eventDate: activeSession.date || currentDate,
+                          eventType: 'pause',
+                          pauseSource: 'manual',
+                          plannedMinutes: activeSession.duration_minutes,
+                        }).then((eventId) => {
+                          if (eventId) {
+                            setPendingManualPauseEventId(eventId);
+                            setSelectedPauseReason(null);
+                          }
+                        });
+                      } else {
+                        setPendingManualPauseEventId(null);
+                        setSelectedPauseReason(null);
+                        void logStudySessionEvent(supabase, {
+                          userId,
+                          sessionId: activeSession.id,
+                          taskTitle: activeSession.title,
+                          subjectName: resolveSubjectName(activeSession),
+                          eventDate: activeSession.date || currentDate,
+                          eventType: 'resume',
+                        });
+                      }
                     }
                   }}
                   className="px-4 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition-all"
@@ -2341,6 +2526,16 @@ export default function DailyPlannerView({
                         isRunning: true,
                         pausedSeconds: p.pausedSeconds,
                         pausedAt: p.pausedAt,
+                      });
+                      setPendingManualPauseEventId(null);
+                      setSelectedPauseReason(null);
+                      void logStudySessionEvent(supabase, {
+                        userId,
+                        sessionId: activeSession.id,
+                        taskTitle: activeSession.title,
+                        subjectName: resolveSubjectName(activeSession),
+                        eventDate: activeSession.date || currentDate,
+                        eventType: 'resume',
                       });
                     }
                   }}
