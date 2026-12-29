@@ -34,6 +34,14 @@ import {
   syncAndroidFocusBlock,
 } from '@/lib/android-focus-blocker';
 import {
+  clearPersistedPause,
+  computeTotalPausedSeconds,
+  formatPausedDuration,
+  loadPersistedPause,
+  savePersistedPause,
+  type PersistedTimerPause,
+} from '@/lib/timer-pause';
+import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
 } from '@/lib/study-sound';
@@ -143,6 +151,9 @@ export default function DailyPlannerView({
   const [timerSecondsLeft, setTimerSecondsLeft] = useState<number>(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerTotalDuration, setTimerTotalDuration] = useState<number>(0);
+  const pauseStateRef = useRef<PersistedTimerPause>({ bankedSeconds: 0, pausedSinceMs: null });
+  const pauseSessionIdRef = useRef<string | null>(null);
+  const [displayPausedSeconds, setDisplayPausedSeconds] = useState<number>(0);
   const [isFreezeMinimized, setIsFreezeMinimized] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCompletingSession, setIsCompletingSession] = useState(false);
@@ -242,6 +253,54 @@ export default function DailyPlannerView({
   useEffect(() => {
     setAndroidBlockerReady(isAndroidFocusBlockerAvailable());
   }, []);
+
+  // ── WALL-CLOCK PAUSED TIME TRACKER (accurate across tab switches, app backgrounding & refreshes) ──
+  useEffect(() => {
+    if (!activeTimerSessionId) {
+      pauseSessionIdRef.current = null;
+      pauseStateRef.current = { bankedSeconds: 0, pausedSinceMs: null };
+      setDisplayPausedSeconds(0);
+      return;
+    }
+
+    // Load persisted pause state when switching to a session (e.g., page refresh)
+    if (pauseSessionIdRef.current !== activeTimerSessionId) {
+      pauseSessionIdRef.current = activeTimerSessionId;
+      pauseStateRef.current = loadPersistedPause(activeTimerSessionId);
+    }
+
+    const now = Date.now();
+    if (!timerRunning) {
+      if (!pauseStateRef.current.pausedSinceMs) {
+        pauseStateRef.current = {
+          bankedSeconds: pauseStateRef.current.bankedSeconds,
+          pausedSinceMs: now,
+        };
+        savePersistedPause(activeTimerSessionId, pauseStateRef.current);
+      }
+    } else if (pauseStateRef.current.pausedSinceMs) {
+      const total = computeTotalPausedSeconds(pauseStateRef.current, now);
+      pauseStateRef.current = { bankedSeconds: total, pausedSinceMs: null };
+      savePersistedPause(activeTimerSessionId, pauseStateRef.current);
+    }
+
+    const syncDisplay = () => {
+      setDisplayPausedSeconds(computeTotalPausedSeconds(pauseStateRef.current, Date.now()));
+    };
+    syncDisplay();
+
+    if (timerRunning) return;
+
+    const interval = setInterval(syncDisplay, 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncDisplay();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [activeTimerSessionId, timerRunning]);
 
   // ── STUDY LOCKDOWN: BROADCAST FREEZE TO SIDEBAR & MOBILE BOTTOM NAV (STUDY ONLY, FREE DURING BREAKS) ──
   useEffect(() => {
@@ -645,6 +704,10 @@ export default function DailyPlannerView({
     // Keep breaks un-locked & non-blocking so user moves freely in and out of the app
     setIsFreezeMinimized(isBreak);
     setActiveTimerSessionId(session.id);
+    clearPersistedPause(session.id);
+    pauseSessionIdRef.current = session.id;
+    pauseStateRef.current = { bankedSeconds: 0, pausedSinceMs: null };
+    setDisplayPausedSeconds(0);
     const initialSeconds = session.duration_minutes * 60;
     setTimerTotalDuration(initialSeconds);
     setTimerSecondsLeft(initialSeconds);
@@ -748,6 +811,7 @@ export default function DailyPlannerView({
         }
 
         // Deactivate active session after database operations finish
+        clearPersistedPause(session.id);
         setActiveTimerSessionId(null);
       } catch (err) {
         console.error('Failed to complete session:', err);
@@ -778,13 +842,19 @@ export default function DailyPlannerView({
     setTimerRunning(false);
     setIsFreezeMinimized(false);
     setActiveTimerSessionId(null);
+    if (activeTimerSessionId) {
+      clearPersistedPause(activeTimerSessionId);
+    }
+    pauseSessionIdRef.current = null;
+    pauseStateRef.current = { bankedSeconds: 0, pausedSinceMs: null };
+    setDisplayPausedSeconds(0);
     setTimerSecondsLeft(0);
     setTimerTotalDuration(0);
     lockScreenTimerWidget.stop();
     if (userId) {
       await clearActiveTimerFromDb(supabase, userId).catch(() => {});
     }
-  }, [isCompletingSession, userId, supabase]);
+  }, [isCompletingSession, activeTimerSessionId, userId, supabase]);
 
   // When active timer countdown finishes naturally
   /**
@@ -1489,10 +1559,29 @@ export default function DailyPlannerView({
                   />
                 </div>
 
-                <div className="flex justify-between items-center text-xs text-slate-400 font-mono mt-2.5">
+                <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-slate-400 font-mono mt-2.5">
                   <span>{Math.round(progressPercent)}% elapsed</span>
                   <span>{Math.ceil(timerSecondsLeft / 60)} min remaining</span>
                 </div>
+
+                {/* Live Total Paused Time Measure (shown when paused or after any pause) */}
+                {(displayPausedSeconds > 0 || !timerRunning) && (
+                  <div className="mt-3 flex items-center justify-center">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold tabular-nums border ${
+                        !timerRunning
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      <Pause className="w-3 h-3 shrink-0" />
+                      <span>
+                        {!timerRunning ? 'Paused:' : 'Total paused:'}{' '}
+                        {formatPausedDuration(displayPausedSeconds)}
+                      </span>
+                    </span>
+                  </div>
+                )}
 
                 {/* Live Continuous Green-to-Red Noise Guard (During Study Sessions) */}
                 {!isBreakSession && preferences.noiseGuardEnabled !== false && (
@@ -1732,6 +1821,17 @@ export default function DailyPlannerView({
                     {String(Math.floor(timerSecondsLeft / 60)).padStart(2, '0')}:
                     {String(timerSecondsLeft % 60).padStart(2, '0')}
                   </span>
+                  {(displayPausedSeconds > 0 || !timerRunning) && (
+                    <span
+                      className={`text-[11px] font-mono font-bold tabular-nums px-2 py-0.5 rounded-md border ${
+                        !timerRunning
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      Paused: {formatPausedDuration(displayPausedSeconds)}
+                    </span>
+                  )}
                   {isBreakSession && (
                     <span className="text-[11px] text-amber-200/80">
                       Unlocked — move freely inside or outside Evolve
