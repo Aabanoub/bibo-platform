@@ -6,6 +6,7 @@ import { extractUserAvatarUrl } from '@/lib/avatar-utils';
 import {
   StickyNote,
   CheckSquare,
+  BookOpen,
   Flame,
   Wallet,
   Activity,
@@ -29,7 +30,8 @@ export interface NavOption {
 
 export const AVAILABLE_NAV_OPTIONS: NavOption[] = [
   { id: 'notes', label: 'Notes', href: '/notes', icon: StickyNote, description: 'Notes & documents' },
-  { id: 'tasks', label: 'Tasks', href: '/tasks', icon: CheckSquare, description: 'Tasks & to-dos' },
+  { id: 'tasks', label: 'Study Mode', href: '/tasks', icon: BookOpen, description: 'AI subject folders & study planner' },
+  { id: 'my-tasks', label: 'Tasks', href: '/my-tasks', icon: CheckSquare, description: 'Quick personal task list' },
   { id: 'finance', label: 'Finance', href: '/finance', icon: Wallet, description: 'Expenses & balance' },
   { id: 'focus', label: 'Focus Mode', href: '/focus', icon: Flame, description: 'Pomodoro timer' },
   { id: 'habits', label: 'Habits', href: '/habits', icon: Activity, description: 'Daily streaks' },

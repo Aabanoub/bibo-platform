@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   StickyNote,
   CheckSquare,
+  BookOpen,
   Wallet,
   Activity,
   MessageSquare,
@@ -46,7 +47,8 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: 'Dashboard', href: '/', icon: <LayoutDashboard size={18} strokeWidth={1.75} /> },
   { label: 'Notes', href: '/notes', icon: <StickyNote size={18} strokeWidth={1.75} /> },
-  { label: 'Tasks', href: '/tasks', icon: <CheckSquare size={18} strokeWidth={1.75} /> },
+  { label: 'Study Mode', href: '/tasks', icon: <BookOpen size={18} strokeWidth={1.75} /> },
+  { label: 'Tasks', href: '/my-tasks', icon: <CheckSquare size={18} strokeWidth={1.75} /> },
   { label: 'Focus Mode', href: '/focus', icon: <Flame size={18} strokeWidth={1.75} />, featureKey: 'focus_mode' },
   { label: 'Finance', href: '/finance', icon: <Wallet size={18} strokeWidth={1.75} /> },
   { label: 'Habits', href: '/habits', icon: <Activity size={18} strokeWidth={1.75} /> },

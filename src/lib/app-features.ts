@@ -28,18 +28,34 @@ export const APP_FEATURES: ReadonlyArray<AppFeatureCard> = [
   {
     id: 'tasks-folders',
     category: 'core',
-    title: 'Tasks, Exam & Normal Folders',
-    tagline: 'Organize subjects, regular projects, and daily priorities',
+    title: 'Study Mode (AI Subject Folders)',
+    tagline: 'Organize subjects, exam countdowns, and AI daily study plans',
     description:
-      'Separate Exam Subject folders (with post-exam auto-cleanup) from Normal Folders (where overdue tasks stay safely until finished), with Focus Spotlight and sequential lesson ordering.',
+      'Dedicated study workspace with AI Subject Folders, exam countdowns, post-exam auto-cleanup, Focus Lockdown, and smart lesson sequencing.',
     highlights: [
-      'Explicit Exam Subject vs. Normal Folder due-date rules',
-      'Focus Spotlight surfaces overdue and due-today work up top',
-      'Quick-add capture, reminders synced to Telegram, and smart priority scoring',
+      'AI Subject Folders with exam countdowns and remaining study time',
+      'Focus Lockdown with Noise Guard, Auto DND, and Laptop Presence Guard',
+      'AI Daily Planner, syllabus import, and active recall warm-up',
     ],
     href: '/tasks',
-    ctaLabel: 'Open Tasks',
+    ctaLabel: 'Open Study Mode',
     accent: 'blue',
+  },
+  {
+    id: 'simple-tasks',
+    category: 'core',
+    title: 'Tasks',
+    tagline: 'Fast, distraction-free personal to-do list',
+    description:
+      'A clean everyday checklist for quick to-dos, errands, and reminders connected to your same workspace database—no study folders or lockdown clutter.',
+    highlights: [
+      'Instant Quick-Add bar with priority and due date',
+      'Filter between General, Today, All, and Completed tasks',
+      'Live cloud sync with your account and Study Mode',
+    ],
+    href: '/my-tasks',
+    ctaLabel: 'Open Tasks',
+    accent: 'emerald',
   },
   {
     id: 'exam-countdowns',

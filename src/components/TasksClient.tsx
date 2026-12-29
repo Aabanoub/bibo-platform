@@ -275,45 +275,8 @@ export default function TasksClient({
     }
   };
 
-  // User's choice between AI Folders and Classic Task list (stored in localStorage & settings)
-  const [tasksViewMode, setTasksViewMode] = useState<'ai_folders' | 'classic'>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('tasks_view_mode') as 'ai_folders' | 'classic' | null;
-      if (saved) return saved;
-    }
-    return 'ai_folders';
-  });
-
-  useEffect(() => {
-    /**
-     * Listens for layout mode switches (`ai_folders` vs `classic`) triggered
-     * from Settings or another browser tab and updates local state.
-     *
-     * @param e - Custom `tasks_view_mode_changed` event or `StorageEvent`.
-     */
-    const handleModeChange = (e: any) => {
-      const mode = e?.detail || (typeof window !== 'undefined' ? (localStorage.getItem('tasks_view_mode') as 'ai_folders' | 'classic') : null);
-      if (mode) {
-        setTasksViewMode(mode);
-        if (mode === 'classic') {
-          setActiveMainTab('tasks');
-        }
-      }
-    };
-    window.addEventListener('tasks_view_mode_changed', handleModeChange);
-    window.addEventListener('storage', handleModeChange);
-    return () => {
-      window.removeEventListener('tasks_view_mode_changed', handleModeChange);
-      window.removeEventListener('storage', handleModeChange);
-    };
-  }, []);
-
-  // When in classic mode, ensure active tab is always 'tasks' (no AI Planner or Weekly Forecast)
-  useEffect(() => {
-    if (tasksViewMode === 'classic' && activeMainTab !== 'tasks') {
-      setActiveMainTab('tasks');
-    }
-  }, [tasksViewMode, activeMainTab]);
+  // Study Mode is permanently locked to AI Subject Folders (Classic layout removed as an option)
+  const tasksViewMode: 'ai_folders' | 'classic' = 'ai_folders';
 
   // Quick-Add state (for Classic View Mode)
   const [quickTitle, setQuickTitle] = useState('');
@@ -1366,13 +1329,6 @@ export default function TasksClient({
     e?.stopPropagation();
     const todayStr = toLocalDateStr(new Date());
     setPlannerDate(todayStr);
-    if (tasksViewMode === 'classic') {
-      setTasksViewMode('ai_folders');
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('tasks_view_mode', 'ai_folders');
-        window.dispatchEvent(new CustomEvent('tasks_view_mode_changed', { detail: 'ai_folders' }));
-      }
-    }
     setActiveMainTab('planner');
 
     const todaySessions = allScheduleItems.filter((s) => s.date === todayStr);
@@ -1498,14 +1454,7 @@ export default function TasksClient({
    */
   const handleAddLessonToFolder = (folder: TaskFolder, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (tasksViewMode === 'classic') {
-      setSelectedFolderId(folder.id);
-      setQuickFolderId(folder.id);
-      setShowQuickOptions(true);
-      quickInputRef.current?.focus();
-    } else {
-      openCreateTaskModal(folder.id);
-    }
+    openCreateTaskModal(folder.id);
   };
 
   /** Saves today's hours available & mood check-in to profiles for psychology-aware planning. */
@@ -2451,7 +2400,7 @@ export default function TasksClient({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                Tasks
+                Study Mode
               </h1>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800/90 text-slate-300 font-medium border border-slate-700/70">
                 {taskStats.active} open
@@ -2956,7 +2905,7 @@ export default function TasksClient({
         />
       )}
 
-      {(tasksViewMode === 'classic' || activeMainTab === 'tasks') && (
+      {activeMainTab === 'tasks' && (
         <div className="space-y-5">
           {tasksViewMode === 'ai_folders' ? (
             <div className="space-y-6">
