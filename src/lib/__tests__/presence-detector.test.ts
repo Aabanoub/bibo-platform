@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeBestPoseMatch,
   computeSilhouetteSimilarity,
   evaluateDeskPresence,
   extractCenterSignature,
+  extractTwoZoneSignature,
 } from '@/lib/presence-detector';
 
 function makeSolidFrame(r: number, g: number, b: number, width = 64, height = 48): Uint8ClampedArray {
@@ -68,5 +70,36 @@ describe('presence-detector', () => {
     });
     expect(reading.isPresent).toBe(false);
     expect(reading.zone).toBe('away');
+  });
+
+  it('matches any enrolled pose (center, down, up, left, right) while rejecting empty chair', () => {
+    const paintPerson = (shiftX: number, shiftY: number) => {
+      const f = makeSolidFrame(45, 50, 58);
+      for (let y = Math.max(0, 10 + shiftY); y < Math.min(48, 46 + shiftY); y++) {
+        for (let x = Math.max(0, 20 + shiftX); x < Math.min(64, 44 + shiftX); x++) {
+          const idx = (y * 64 + x) * 4;
+          f[idx] = 195;
+          f[idx + 1] = 158;
+          f[idx + 2] = 132;
+        }
+      }
+      return extractTwoZoneSignature(f);
+    };
+
+    const enrolledPoses = [
+      paintPerson(0, 0), // center
+      paintPerson(0, 6), // looking down writing
+      paintPerson(-10, 0), // turned left
+      paintPerson(10, 0), // turned right
+    ];
+
+    const lookingLeft = paintPerson(-9, 1);
+    const leftMatch = computeBestPoseMatch(enrolledPoses, lookingLeft);
+    expect(leftMatch.torsoMatch).toBeGreaterThanOrEqual(72);
+
+    const emptyChair = extractTwoZoneSignature(makeSolidFrame(45, 50, 58));
+    const emptyMatch = computeBestPoseMatch(enrolledPoses, emptyChair);
+    expect(emptyMatch.torsoMatch).toBeLessThan(35);
+    expect(emptyMatch.headMatch).toBeLessThan(35);
   });
 });

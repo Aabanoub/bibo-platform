@@ -44,10 +44,13 @@ import {
 } from '@/lib/timer-pause';
 import {
   isLikelyDesktopOrLaptop,
+  loadEnrolledPoses,
   startPresenceMonitor,
   type PresenceMonitorHandle,
   type PresenceReading,
+  type TwoZoneSignature,
 } from '@/lib/presence-detector';
+import CameraPoseCalibrationModal from '@/components/CameraPoseCalibrationModal';
 import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
@@ -255,12 +258,24 @@ export default function DailyPlannerView({
   const [presenceReading, setPresenceReading] = useState<PresenceReading | null>(null);
   const [presenceError, setPresenceError] = useState<string | null>(null);
   const [cameraThreshold, setCameraThreshold] = useState(72);
+  const [enrolledPoseCount, setEnrolledPoseCount] = useState(0);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const calibrationOpenRef = useRef(false);
+  const [calibrationDismissed, setCalibrationDismissed] = useState(false);
   const [presenceRetryNonce, setPresenceRetryNonce] = useState(0);
+
+  useEffect(() => {
+    calibrationOpenRef.current = calibrationOpen;
+  }, [calibrationOpen]);
   const presenceMonitorRef = useRef<PresenceMonitorHandle | null>(null);
   const presenceVideoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    setIsLaptopDevice(isLikelyDesktopOrLaptop());
+    const isLaptop = isLikelyDesktopOrLaptop();
+    setIsLaptopDevice(isLaptop);
+    if (isLaptop) {
+      setEnrolledPoseCount(loadEnrolledPoses().length);
+    }
     try {
       const saved = window.localStorage.getItem('evolve_camera_presence_enabled');
       if (saved === 'false') setCameraPresenceEnabled(false);
@@ -1195,7 +1210,7 @@ export default function DailyPlannerView({
         setPresenceReading(reading);
       },
       onLeaveFrame: (reading) => {
-        if (cancelled) return;
+        if (cancelled || calibrationOpenRef.current) return;
         pausedByCameraRef.current = true;
         setPausedByCamera(true);
         setPresenceReading(reading);
@@ -1266,6 +1281,10 @@ export default function DailyPlannerView({
       }
       setPresenceError(null);
       presenceMonitorRef.current = res;
+      // Prompt first-time laptop users once to enroll 5 study poses (Center, Down, Up, Left, Right)
+      if (loadEnrolledPoses().length === 0 && !calibrationDismissed) {
+        setCalibrationOpen(true);
+      }
     });
 
     return () => {
@@ -1273,7 +1292,7 @@ export default function DailyPlannerView({
       presenceMonitorRef.current?.stop();
       presenceMonitorRef.current = null;
     };
-  }, [shouldMonitorPresence, supabase, presenceRetryNonce, cameraThreshold]);
+  }, [shouldMonitorPresence, supabase, presenceRetryNonce, cameraThreshold, calibrationDismissed]);
 
   // Timer Tick handler (1s interval)
   useEffect(() => {
@@ -1703,6 +1722,25 @@ export default function DailyPlannerView({
         </div>
       )}
 
+      {isMounted &&
+        createPortal(
+          <CameraPoseCalibrationModal
+            open={calibrationOpen}
+            existingStream={presenceMonitorRef.current?.getStream() || null}
+            onComplete={(poses: TwoZoneSignature[]) => {
+              setEnrolledPoseCount(poses.length);
+              presenceMonitorRef.current?.setEnrolledPoses(poses);
+              setCalibrationOpen(false);
+              setCalibrationDismissed(true);
+            }}
+            onClose={() => {
+              setCalibrationOpen(false);
+              setCalibrationDismissed(true);
+            }}
+          />,
+          document.body
+        )}
+
       {/* ── FULLSCREEN WEBSITE FREEZE LOCKDOWN (STUDY SESSIONS ONLY — BREAKS NEVER LOCK NAVIGATION) ── */}
       {activeTimerSessionId && (() => {
         const activeSession = currentDaySessions.find((s) => s.id === activeTimerSessionId);
@@ -2007,6 +2045,13 @@ export default function DailyPlannerView({
                             Head-down OK • pauses only when you stand up &amp; leave (~3s)
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setCalibrationOpen(true)}
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40"
+                            >
+                              {enrolledPoseCount >= 2 ? `Poses (${enrolledPoseCount})` : 'Train 5 Poses'}
+                            </button>
                             <button
                               type="button"
                               onClick={() => presenceMonitorRef.current?.recalibrate()}

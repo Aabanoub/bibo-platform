@@ -1,13 +1,11 @@
 // ============================================================================
-// On-Device Smart Desk Presence Detector (2-Zone Head + Torso Engine)
+// On-Device Smart Desk Presence Detector (2-Zone Multi-Pose Engine)
 // Privacy-first: runs 100% locally in browser RAM on a tiny 64x48 canvas.
-// Zero frames are ever uploaded, recorded, or stored.
+// Zero photos or frames are ever uploaded, recorded, or stored.
 //
-// Human-logic design:
-//   - Looking DOWN to write in a notebook hides the face, BUT shoulders/torso
-//     remain in the chair -> treated as PRESENT ("Writing / Head Down").
-//   - Standing up and leaving the desk vacates BOTH head AND torso zones ->
-//     triggers auto-pause cleanly after a ~3s grace period.
+// Supports 5-pose enrollment (Center, Down/Writing, Up, Left, Right) saved
+// locally as tiny numeric 8x4 color grids (<1 KB total) so natural study
+// movements stay PRESENT, while standing up & leaving reliably auto-pauses.
 // ============================================================================
 
 export type PresenceZone = 'present' | 'writing' | 'calibrating' | 'away';
@@ -29,6 +27,7 @@ export interface PresenceMonitorOptions {
   /** Torso/combined similarity threshold (0..100). Below this counts as away. */
   presenceThreshold?: number;
   previewVideoEl?: HTMLVideoElement | null;
+  enrolledPoses?: TwoZoneSignature[];
   onReading?: (reading: PresenceReading) => void;
   onLeaveFrame?: (reading: PresenceReading) => void;
   onReturnFrame?: (reading: PresenceReading) => void;
@@ -38,6 +37,8 @@ export interface PresenceMonitorOptions {
 export interface PresenceMonitorHandle {
   stop: () => void;
   recalibrate: () => void;
+  captureCurrentPose: () => TwoZoneSignature | null;
+  setEnrolledPoses: (poses: TwoZoneSignature[]) => void;
   getStream: () => MediaStream | null;
 }
 
@@ -46,8 +47,62 @@ export interface TwoZoneSignature {
   torso: Uint8Array;
 }
 
+interface SerializedPose {
+  head: number[];
+  torso: number[];
+}
+
+export const CAMERA_POSES_STORAGE_KEY = 'evolve_camera_poses_v1';
+
 const FRAME_W = 64;
 const FRAME_H = 48;
+
+export function saveEnrolledPoses(poses: TwoZoneSignature[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized: SerializedPose[] = poses.slice(0, 6).map((p) => ({
+      head: Array.from(p.head),
+      torso: Array.from(p.torso),
+    }));
+    window.localStorage.setItem(CAMERA_POSES_STORAGE_KEY, JSON.stringify(serialized));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadEnrolledPoses(): TwoZoneSignature[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CAMERA_POSES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SerializedPose[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (p) =>
+          p &&
+          Array.isArray(p.head) &&
+          Array.isArray(p.torso) &&
+          p.head.length === 8 * 4 * 3 &&
+          p.torso.length === 8 * 4 * 3
+      )
+      .map((p) => ({
+        head: new Uint8Array(p.head),
+        torso: new Uint8Array(p.torso),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function clearEnrolledPoses(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CAMERA_POSES_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * Returns true only on desktop/laptop browsers (never inside mobile phones or Android WebView).
@@ -132,7 +187,7 @@ export function extractTwoZoneSignature(
 }
 
 /**
- * Backwards-compatible center signature helper (returns torso+head merged grid).
+ * Backwards-compatible center signature helper.
  */
 export function extractCenterSignature(
   rgba: Uint8ClampedArray,
@@ -143,8 +198,7 @@ export function extractCenterSignature(
 }
 
 /**
- * Computes a mildly brightness-compensated similarity score (0..100) between a
- * baseline region signature and the current region signature.
+ * Computes a mildly brightness-compensated similarity score (0..100).
  */
 export function computeSilhouetteSimilarity(
   baseline: Uint8Array,
@@ -186,9 +240,32 @@ export function computeSilhouetteSimilarity(
 }
 
 /**
+ * Compares the live frame against ALL enrolled poses (center, down, up, left, right)
+ * and picks the strongest matching pose so natural study movements stay PRESENT.
+ */
+export function computeBestPoseMatch(
+  poses: TwoZoneSignature[],
+  current: TwoZoneSignature
+): { headMatch: number; torsoMatch: number } {
+  let bestCombined = -1;
+  let bestHead = 0;
+  let bestTorso = 0;
+
+  for (const pose of poses) {
+    const headMatch = computeSilhouetteSimilarity(pose.head, current.head);
+    const torsoMatch = computeSilhouetteSimilarity(pose.torso, current.torso);
+    const combined = headMatch * 0.32 + torsoMatch * 0.68;
+    if (combined > bestCombined) {
+      bestCombined = combined;
+      bestHead = headMatch;
+      bestTorso = torsoMatch;
+    }
+  }
+  return { headMatch: bestHead, torsoMatch: bestTorso };
+}
+
+/**
  * Evaluates smart desk presence from head + torso match scores and optional face API.
- * Looking down to write keeps torso match high -> PRESENT (`'writing'`).
- * Standing up and leaving empties both head & torso -> AWAY (`'away'`).
  */
 export function evaluateDeskPresence(input: {
   headMatch: number;
@@ -199,7 +276,6 @@ export function evaluateDeskPresence(input: {
 }): PresenceReading {
   const { headMatch, torsoMatch, faceVisible, threshold, wasAway } = input;
   const cutoff = wasAway ? Math.min(95, threshold + 6) : threshold;
-  // Heavily weight shoulders/torso so leaning down to write stays PRESENT
   const combined = Math.round(headMatch * 0.32 + torsoMatch * 0.68);
   const method: PresenceReading['method'] = faceVisible ? 'hybrid' : 'silhouette';
 
@@ -216,7 +292,6 @@ export function evaluateDeskPresence(input: {
 
   const torsoStillSeated = torsoMatch >= Math.max(45, cutoff - 6);
   if (torsoStillSeated && headMatch < cutoff - 8) {
-    // Student's face/head tilted down (writing/reading notebook) while body is still at desk
     return {
       zone: 'writing',
       confidence: Math.max(torsoMatch, combined),
@@ -246,6 +321,25 @@ export function evaluateDeskPresence(input: {
     method: 'silhouette',
     isPresent: false,
   };
+}
+
+/**
+ * Captures a single 2-zone signature directly from a live HTMLVideoElement.
+ */
+export function captureSignatureFromVideo(videoEl: HTMLVideoElement): TwoZoneSignature | null {
+  if (!videoEl || videoEl.readyState < 2) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = FRAME_W;
+    canvas.height = FRAME_H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(videoEl, 0, 0, FRAME_W, FRAME_H);
+    const frame = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
+    return extractTwoZoneSignature(frame, FRAME_W, FRAME_H);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -315,7 +409,10 @@ export async function startPresenceMonitor(
       }
     }
 
-    let baseline: TwoZoneSignature | null = null;
+    let enrolledPoses: TwoZoneSignature[] =
+      options.enrolledPoses && options.enrolledPoses.length > 0
+        ? [...options.enrolledPoses]
+        : loadEnrolledPoses();
     let warmupTicks = 0;
     let calibrationSamples = 0;
     const headAcc = new Float32Array(8 * 4 * 3);
@@ -338,7 +435,7 @@ export async function startPresenceMonitor(
       const frame = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
       const sig = extractTwoZoneSignature(frame, FRAME_W, FRAME_H);
 
-      if (!baseline) {
+      if (enrolledPoses.length === 0) {
         if (warmupTicks < 2) {
           warmupTicks += 1;
           options.onReading?.({
@@ -363,7 +460,7 @@ export async function startPresenceMonitor(
             head[i] = Math.round(headAcc[i] / calibrationSamples);
             torso[i] = Math.round(torsoAcc[i] / calibrationSamples);
           }
-          baseline = { head, torso };
+          enrolledPoses = [{ head, torso }];
         }
         options.onReading?.({
           zone: 'calibrating',
@@ -386,8 +483,7 @@ export async function startPresenceMonitor(
         }
       }
 
-      const headMatch = computeSilhouetteSimilarity(baseline.head, sig.head);
-      const torsoMatch = computeSilhouetteSimilarity(baseline.torso, sig.torso);
+      const { headMatch, torsoMatch } = computeBestPoseMatch(enrolledPoses, sig);
       const reading = evaluateDeskPresence({
         headMatch,
         torsoMatch,
@@ -436,11 +532,20 @@ export async function startPresenceMonitor(
         }
       },
       recalibrate: () => {
-        baseline = null;
+        enrolledPoses = [];
         warmupTicks = 0;
         calibrationSamples = 0;
         headAcc.fill(0);
         torsoAcc.fill(0);
+        awayStreak = 0;
+        presentStreak = 0;
+      },
+      captureCurrentPose: () => {
+        if (!videoEl || videoEl.readyState < 2) return null;
+        return captureSignatureFromVideo(videoEl);
+      },
+      setEnrolledPoses: (poses: TwoZoneSignature[]) => {
+        enrolledPoses = [...poses];
         awayStreak = 0;
         presentStreak = 0;
       },
