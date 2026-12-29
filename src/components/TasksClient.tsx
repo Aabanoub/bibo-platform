@@ -3315,10 +3315,10 @@ export default function TasksClient({
 
                           {/* Folder Header */}
                           <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-3">
-                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                            <div className="flex items-start justify-between gap-2.5">
                               <div
                                 onClick={() => toggleExpandFolder(folder.id)}
-                                className="flex items-start gap-3 cursor-pointer select-none group min-w-0 w-full sm:flex-1"
+                                className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
                               >
                                 <div
                                   className={`p-2.5 rounded-xl border shrink-0 transition-transform group-hover:scale-105 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
@@ -3330,10 +3330,10 @@ export default function TasksClient({
                                   <h3 className="font-bold text-sm sm:text-base text-white truncate group-hover:text-blue-300 transition-colors">
                                     {folder.name}
                                   </h3>
-                                  <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
                                     {countdown && (
                                       <span
-                                        className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
                                           countdown.isOverdue
                                             ? 'bg-red-500/15 text-red-300 border-red-500/30'
                                             : countdown.isToday
@@ -3342,17 +3342,18 @@ export default function TasksClient({
                                         }`}
                                       >
                                         <Calendar className="w-3 h-3 shrink-0" />
-                                        <span>{countdown.formattedDate} · {countdown.label}</span>
+                                        <span>{countdown.formattedDate}</span>
+                                        <span className="text-[10px] opacity-80">({countdown.label})</span>
                                       </span>
                                     )}
 
-                                    <span className="whitespace-nowrap text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60 font-medium font-mono">
+                                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60 font-medium font-mono">
                                       {completedCount}/{totalCount} ({progressPct}%)
                                     </span>
 
                                     {totalCount > 0 && folderDuration.remainingMinutes > 0 && (
                                       <span
-                                        className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono"
+                                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono"
                                         title={`Total estimated time to finish remaining tasks in ${folder.name}`}
                                       >
                                         <Clock className="w-3 h-3 shrink-0 text-amber-400" />
@@ -3361,7 +3362,7 @@ export default function TasksClient({
                                     )}
 
                                     {totalCount > 0 && folderDuration.remainingMinutes === 0 && (
-                                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium font-mono">
+                                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium font-mono">
                                         <Clock className="w-3 h-3 shrink-0" />
                                         <span>Done ({formatEstimatedMinutes(folderDuration.totalMinutes)})</span>
                                       </span>
@@ -3371,7 +3372,7 @@ export default function TasksClient({
                               </div>
 
                               {/* Touch-Friendly Controls */}
-                              <div className="flex items-center justify-end gap-1.5 w-full sm:w-auto pt-1.5 sm:pt-0 border-t border-slate-800/60 sm:border-t-0 shrink-0">
+                              <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => setCurriculumFolder(folder)}
@@ -3547,10 +3548,10 @@ export default function TasksClient({
                           <div className="h-1 w-full bg-gradient-to-r from-slate-500 to-slate-400 opacity-60" />
 
                           <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-3">
-                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                            <div className="flex items-start justify-between gap-2.5">
                               <div
                                 onClick={() => toggleExpandFolder('unfiled')}
-                                className="flex items-start gap-3 cursor-pointer select-none group min-w-0 w-full sm:flex-1"
+                                className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
                               >
                                 <div className="p-2.5 rounded-xl border border-slate-700 bg-slate-800 text-slate-300 shrink-0">
                                   <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -3559,12 +3560,12 @@ export default function TasksClient({
                                   <h3 className="font-bold text-sm sm:text-base text-white group-hover:text-blue-300 transition-colors truncate">
                                     General Tasks
                                   </h3>
-                                  <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-                                    <span className="whitespace-nowrap text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
+                                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
                                       {completedCount}/{totalCount} ({progressPct}%)
                                     </span>
                                     {totalCount > 0 && unfiledDuration.remainingMinutes > 0 && (
-                                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono">
+                                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono">
                                         <Clock className="w-3 h-3 shrink-0 text-amber-400" />
                                         <span>{formatEstimatedMinutes(unfiledDuration.remainingMinutes)} left</span>
                                       </span>
@@ -3573,7 +3574,7 @@ export default function TasksClient({
                                 </div>
                               </div>
 
-                              <div className="flex items-center justify-end gap-1.5 w-full sm:w-auto pt-1.5 sm:pt-0 border-t border-slate-800/60 sm:border-t-0 shrink-0">
+                              <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => openCreateTaskModal('')}
