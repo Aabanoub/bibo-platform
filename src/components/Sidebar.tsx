@@ -83,6 +83,14 @@ export default function Sidebar() {
   const [aiCommandOpen, setAiCommandOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
+  const [hasResetMode, setHasResetMode] = useState(false);
+
+  useEffect(() => {
+    setHasResetMode(
+      typeof window !== 'undefined' &&
+        typeof (window as unknown as { EvolveAndroid?: { openResetMode?: () => void } }).EvolveAndroid?.openResetMode === 'function'
+    );
+  }, []);
 
   useEffect(() => {
     setAvatarError(false);
@@ -236,27 +244,52 @@ export default function Sidebar() {
           .map((item) => {
           const isActive = pathname === item.href;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
-                isActive
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                  : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
-              }`}
-              title={collapsed ? item.label : undefined}
-            >
-              <span
-                className={`flex-shrink-0 ${
+            <div key={item.href}>
+              <Link
+                href={item.href}
+                className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
                   isActive
-                    ? 'text-[var(--accent-text)]'
-                    : 'text-zinc-400 group-hover:text-zinc-200'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
                 }`}
+                title={collapsed ? item.label : undefined}
               >
-                {item.icon}
-              </span>
-              {!collapsed && <span>{item.label}</span>}
-            </Link>
+                <span
+                  className={`flex-shrink-0 ${
+                    isActive
+                      ? 'text-[var(--accent-text)]'
+                      : 'text-zinc-400 group-hover:text-zinc-200'
+                  }`}
+                >
+                  {item.icon}
+                </span>
+                {!collapsed && <span>{item.label}</span>}
+              </Link>
+
+              {item.href === '/habits' && isOwner && hasResetMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    (window as unknown as { EvolveAndroid?: { openResetMode?: () => void } }).EvolveAndroid?.openResetMode?.();
+                  }}
+                  className="mt-0.5 w-full group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-emerald-300/90 hover:bg-emerald-500/10 hover:text-emerald-200 transition-colors duration-150"
+                  title={collapsed ? 'Reset Mode' : undefined}
+                >
+                  <span className="flex-shrink-0 text-emerald-400">
+                    <Lock size={18} strokeWidth={1.75} />
+                  </span>
+                  {!collapsed && (
+                    <span className="flex flex-1 items-center justify-between gap-2">
+                      <span>Reset Mode</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-400/80">
+                        Lock
+                      </span>
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
           );
         })}
       </nav>
