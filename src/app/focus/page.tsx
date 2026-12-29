@@ -9,6 +9,11 @@ import {
 } from '@/lib/study-sound';
 import { recordPomodoroFocusMinutes } from '@/lib/dopamine-economy';
 import {
+  isAndroidFocusBlockerAvailable,
+  openAndroidFocusBlocker,
+  syncAndroidFocusBlock,
+} from '@/lib/android-focus-blocker';
+import {
   Timer,
   Play,
   Pause,
@@ -27,6 +32,7 @@ import {
   Plus,
   X,
   Check,
+  Shield,
   RotateCcw as ResetIcon,
 } from 'lucide-react';
 
@@ -378,6 +384,24 @@ export default function FocusPage() {
   }, [isRunning, timeLeft, handleSessionComplete]);
 
   // Handle ambient sound toggle
+  // Sync active Focus timer state with the native Android Focus App Blocker (no-op in browsers)
+  const [androidBlockerReady, setAndroidBlockerReady] = useState(false);
+  useEffect(() => {
+    setAndroidBlockerReady(isAndroidFocusBlockerAvailable());
+  }, []);
+  const focusTaskTitle = tasks.find((t) => t.id === selectedTaskId)?.title || 'Deep Focus';
+  useEffect(() => {
+    const active = isRunning && mode === 'focus' && timeLeft > 0;
+    syncAndroidFocusBlock(active, active ? timeLeft : 0, focusTaskTitle);
+    // Intentionally exclude `timeLeft` so the Android service isn't restarted every second.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRunning, mode, focusTaskTitle]);
+
+  useEffect(() => {
+    return () => {
+      syncAndroidFocusBlock(false, 0);
+    };
+  }, []);
   useEffect(() => {
     if (soundEnabled && isRunning && mode === 'focus') {
       soundEngineRef.current?.startAmbient('rain');
@@ -551,6 +575,18 @@ export default function FocusPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {androidBlockerReady && (
+            <button
+              type="button"
+              onClick={() => openAndroidFocusBlocker()}
+              className="flex items-center gap-1.5 rounded-xl border border-blue-500/40 bg-blue-500/15 px-3 py-2 text-xs font-medium text-blue-300 hover:bg-blue-500/25 transition active:scale-95"
+              title="Pick distracting apps to lock during Focus Mode"
+            >
+              <Shield size={15} />
+              <span>Lock Apps</span>
+            </button>
+          )}
+
           {/* Custom Durations Button */}
           <button
             type="button"

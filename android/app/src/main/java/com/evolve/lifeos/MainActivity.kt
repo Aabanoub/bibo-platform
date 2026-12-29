@@ -381,6 +381,10 @@ private fun EvolveWebAppShell(
                     }
                     return@LaunchedEffect
                 }
+                "focus-blocker" -> {
+                    context.startActivity(Intent(context, FocusBlockerActivity::class.java))
+                    return@LaunchedEffect
+                }
             }
         }
 
@@ -446,6 +450,35 @@ private fun EvolveWebAppShell(
                 (context as? Activity)?.runOnUiThread {
                     triggerInAppApkUpdate()
                 }
+            }
+
+            @JavascriptInterface
+            fun openFocusBlocker() {
+                (context as? Activity)?.runOnUiThread {
+                    context.startActivity(Intent(context, FocusBlockerActivity::class.java))
+                }
+            }
+
+            @JavascriptInterface
+            fun isFocusBlockerReady(): Boolean = FocusBlockerPrefs.isFullyReady(context)
+
+            @JavascriptInterface
+            fun startFocusBlock(durationSeconds: Int, label: String?) {
+                val safeSec = durationSeconds.toLong().coerceAtLeast(0L)
+                if (safeSec <= 0L) {
+                    FocusBlockerPrefs.stopBlocking(context)
+                    return
+                }
+                FocusBlockerPrefs.startBlocking(
+                    context = context,
+                    durationSeconds = safeSec,
+                    label = label?.takeIf { it.isNotBlank() } ?: "Deep Focus"
+                )
+            }
+
+            @JavascriptInterface
+            fun stopFocusBlock() {
+                FocusBlockerPrefs.stopBlocking(context)
             }
         }
     }

@@ -28,6 +28,7 @@ import {
   type ContinuousNoiseHandle,
   type NoiseLevelEvaluation,
 } from '@/lib/noise-detector';
+import { syncAndroidFocusBlock } from '@/lib/android-focus-blocker';
 import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
@@ -242,6 +243,13 @@ export default function DailyPlannerView({
         detail: { active: isLockdown },
       })
     );
+    const remainingSec = isLockdown ? Math.max(60, timerSecondsLeft || timerTotalDuration || 1500) : 0;
+    syncAndroidFocusBlock(
+      isLockdown,
+      remainingSec,
+      activeSession?.title || 'Study Lockdown'
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTimerSessionId, timerRunning, scheduleItems]);
 
   // Clean lockdown broadcast on unmount
@@ -252,6 +260,7 @@ export default function DailyPlannerView({
           detail: { active: false },
         })
       );
+      syncAndroidFocusBlock(false, 0);
     };
   }, []);
 
