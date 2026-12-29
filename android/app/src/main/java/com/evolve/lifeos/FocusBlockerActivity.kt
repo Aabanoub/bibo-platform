@@ -87,9 +87,11 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var enabled by remember { mutableStateOf(FocusBlockerPrefs.isEnabled(context)) }
+    var dndEnabled by remember { mutableStateOf(FocusBlockerPrefs.isDndEnabled(context)) }
     var mode by remember { mutableStateOf(FocusBlockerPrefs.getMode(context)) }
     var hasUsage by remember { mutableStateOf(FocusBlockerPrefs.hasUsageAccess(context)) }
     var hasOverlay by remember { mutableStateOf(FocusBlockerPrefs.hasOverlayPermission(context)) }
+    var hasDnd by remember { mutableStateOf(FocusBlockerPrefs.hasDndAccess(context)) }
     var allowedSet by remember { mutableStateOf(FocusBlockerPrefs.getAllowedPackages(context)) }
     var blockedSet by remember { mutableStateOf(FocusBlockerPrefs.getBlockedPackages(context)) }
     var search by remember { mutableStateOf("") }
@@ -104,6 +106,7 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasUsage = FocusBlockerPrefs.hasUsageAccess(context)
                 hasOverlay = FocusBlockerPrefs.hasOverlayPermission(context)
+                hasDnd = FocusBlockerPrefs.hasDndAccess(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -323,7 +326,56 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
             }
         )
 
-        if (hasUsage && hasOverlay && (isAllowlist || blockedSet.isNotEmpty())) {
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Auto Do Not Disturb row + switch
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
+                .border(1.dp, if (hasDnd) Color(0x4D10B981) else Color(0xFF26334B), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Auto Do Not Disturb",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Turns on DND during Focus & Task timers (keeps alarms)",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp
+                )
+            }
+            if (hasDnd) {
+                Switch(
+                    checked = dndEnabled,
+                    onCheckedChange = {
+                        dndEnabled = it
+                        FocusBlockerPrefs.setDndEnabled(context, it)
+                    }
+                )
+            } else {
+                Button(
+                    onClick = {
+                        try {
+                            context.startActivity(FocusBlockerPrefs.buildDndAccessIntent())
+                        } catch (_: Exception) {
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text("Allow", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+        }
+
+        if ((hasUsage && hasOverlay && (isAllowlist || blockedSet.isNotEmpty())) || (hasDnd && dndEnabled)) {
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(
                 onClick = {

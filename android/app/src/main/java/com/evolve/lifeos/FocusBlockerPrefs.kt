@@ -1,6 +1,7 @@
 package com.evolve.lifeos
 
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,6 +12,8 @@ import android.provider.Settings
 object FocusBlockerPrefs {
     private const val PREFS_NAME = "evolve_focus_blocker_prefs"
     private const val KEY_ENABLED = "blocker_enabled"
+    private const val KEY_DND_ENABLED = "auto_dnd_enabled"
+    private const val KEY_PREV_FILTER = "prev_interruption_filter"
     private const val KEY_MODE = "blocker_mode"
     private const val KEY_ALLOWED_PACKAGES = "allowed_packages"
     private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
@@ -30,6 +33,16 @@ object FocusBlockerPrefs {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun isDndEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DND_ENABLED, true)
+
+    fun setDndEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DND_ENABLED, enabled).apply()
+        if (!enabled) {
+            restoreDndIfNeeded(context)
+        }
     }
 
     fun getMode(context: Context): String =
@@ -111,19 +124,49 @@ object FocusBlockerPrefs {
             true
         }
 
-    /**
-     * In allowlist mode (default), locking works even with 0 allowed apps selected
-     * (strict lockdown: only Evolve + critical system apps remain accessible).
-     */
+    fun hasDndAccess(context: Context): Boolean {
+        return try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.isNotificationPolicyAccessGranted
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun enableStudyDnd(context: Context) {
+        if (!isDndEnabled(context) || !hasDndAccess(context)) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val p = prefs(context)
+            if (p.getInt(KEY_PREV_FILTER, -1) == -1) {
+                p.edit().putInt(KEY_PREV_FILTER, nm.currentInterruptionFilter).apply()
+            }
+            // Priority mode silences distracting pings while keeping alarms safe.
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun restoreDndIfNeeded(context: Context) {
+        val p = prefs(context)
+        val prev = p.getInt(KEY_PREV_FILTER, -1)
+        if (prev == -1) return
+        p.edit().remove(KEY_PREV_FILTER).apply()
+        if (!hasDndAccess(context)) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.setInterruptionFilter(prev)
+        } catch (_: Exception) {
+        }
+    }
+
     fun isFullyReady(context: Context): Boolean {
-        if (!isEnabled(context) || !hasUsageAccess(context) || !hasOverlayPermission(context)) {
-            return false
-        }
-        return if (getMode(context) == MODE_ALLOWLIST) {
-            true
-        } else {
-            getBlockedPackages(context).isNotEmpty()
-        }
+        val dndReady = isDndEnabled(context) && hasDndAccess(context)
+        val appLockReady = isEnabled(context) &&
+            hasUsageAccess(context) &&
+            hasOverlayPermission(context) &&
+            (getMode(context) == MODE_ALLOWLIST || getBlockedPackages(context).isNotEmpty())
+        return appLockReady || dndReady
     }
 
     fun buildUsageAccessIntent(context: Context): Intent =
@@ -140,21 +183,33 @@ object FocusBlockerPrefs {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
+    fun buildDndAccessIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
     fun startBlocking(context: Context, durationSeconds: Long, label: String) {
         if (durationSeconds <= 0L) {
             stopBlocking(context)
             return
         }
-        if (!isEnabled(context) || !hasUsageAccess(context)) return
-        if (getMode(context) == MODE_BLOCKLIST && getBlockedPackages(context).isEmpty()) return
+        val canLockApps = isEnabled(context) &&
+            hasUsageAccess(context) &&
+            (getMode(context) == MODE_ALLOWLIST || getBlockedPackages(context).isNotEmpty())
+        val canDnd = isDndEnabled(context) && hasDndAccess(context)
+        if (!canLockApps && !canDnd) return
 
         val endMs = System.currentTimeMillis() + (durationSeconds * 1000L)
         setActiveSession(context, endMs, label)
+        if (canDnd) {
+            enableStudyDnd(context)
+        }
         FocusBlockerService.start(context)
     }
 
     fun stopBlocking(context: Context) {
         clearActiveSession(context)
+        restoreDndIfNeeded(context)
         FocusBlockerService.stop(context)
     }
 }

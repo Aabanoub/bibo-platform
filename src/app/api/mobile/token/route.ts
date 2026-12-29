@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase-server';
+import { isOwnerUser } from '@/lib/admin-auth';
 import {
   generateMobileDeviceToken,
   hashMobileDeviceToken,
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/mobile/token
- * Lists paired Android devices for the signed-in user (never returns raw tokens).
+ * Lists paired Android devices for the owner account (beta restricted to owner only).
  */
 export async function GET() {
   try {
@@ -19,6 +20,12 @@ export async function GET() {
     } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+    if (!isOwnerUser(user)) {
+      return NextResponse.json(
+        { error: 'The Evolve Android app beta is currently available to the owner only.' },
+        { status: 403 }
+      );
     }
 
     const { data, error } = await supabase
@@ -52,6 +59,12 @@ export async function POST(req: NextRequest) {
     } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+    if (!isOwnerUser(user)) {
+      return NextResponse.json(
+        { error: 'The Evolve Android app beta is currently available to the owner only.' },
+        { status: 403 }
+      );
     }
 
     const body = await req.json().catch(() => ({}));
@@ -105,6 +118,12 @@ export async function DELETE(req: NextRequest) {
     } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+    if (!isOwnerUser(user)) {
+      return NextResponse.json(
+        { error: 'The Evolve Android app beta is currently available to the owner only.' },
+        { status: 403 }
+      );
     }
 
     const id = req.nextUrl.searchParams.get('id')?.trim() || '';

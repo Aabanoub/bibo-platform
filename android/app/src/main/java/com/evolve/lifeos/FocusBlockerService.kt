@@ -33,14 +33,15 @@ class FocusBlockerService : Service() {
 
             val endMs = FocusBlockerPrefs.getActiveSessionEndMs(this@FocusBlockerService)
             val now = System.currentTimeMillis()
-            if (now >= endMs || !FocusBlockerPrefs.isEnabled(this@FocusBlockerService)) {
+            if (now >= endMs) {
                 FocusBlockerPrefs.clearActiveSession(this@FocusBlockerService)
+                FocusBlockerPrefs.restoreDndIfNeeded(this@FocusBlockerService)
                 stopSelf()
                 return
             }
 
-            if (!FocusBlockerPrefs.hasUsageAccess(this@FocusBlockerService)) {
-                stopSelf()
+            if (!FocusBlockerPrefs.isEnabled(this@FocusBlockerService) || !FocusBlockerPrefs.hasUsageAccess(this@FocusBlockerService)) {
+                handler.postDelayed(this, POLL_INTERVAL_MS)
                 return
             }
 
@@ -144,6 +145,7 @@ class FocusBlockerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             FocusBlockerPrefs.clearActiveSession(this)
+            FocusBlockerPrefs.restoreDndIfNeeded(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -151,15 +153,23 @@ class FocusBlockerService : Service() {
         ensureChannel()
         systemExemptPackages = buildSystemExemptPackages()
 
+        val dndActive = FocusBlockerPrefs.isDndEnabled(this) && FocusBlockerPrefs.hasDndAccess(this)
+        if (dndActive) {
+            FocusBlockerPrefs.enableStudyDnd(this)
+        }
+
         val endMs = FocusBlockerPrefs.getActiveSessionEndMs(this)
         val remainingMin = ((endMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
         val mode = FocusBlockerPrefs.getMode(this)
-        val bodyText = if (mode == FocusBlockerPrefs.MODE_ALLOWLIST) {
+        val dndPrefix = if (dndActive) "DND ON • " else ""
+        val bodyText = if (!FocusBlockerPrefs.isEnabled(this) || !FocusBlockerPrefs.hasUsageAccess(this)) {
+            "${dndPrefix}Silencing alerts • ~${remainingMin}m left"
+        } else if (mode == FocusBlockerPrefs.MODE_ALLOWLIST) {
             val allowedCount = FocusBlockerPrefs.getAllowedPackages(this).size
-            "All apps locked except $allowedCount allowed • ~${remainingMin}m left"
+            "${dndPrefix}All apps locked except $allowedCount allowed • ~${remainingMin}m left"
         } else {
             val blockedCount = FocusBlockerPrefs.getBlockedPackages(this).size
-            "Blocking $blockedCount distracting app${if (blockedCount == 1) "" else "s"} • ~${remainingMin}m left"
+            "${dndPrefix}Blocking $blockedCount distracting app${if (blockedCount == 1) "" else "s"} • ~${remainingMin}m left"
         }
 
         val notification = buildNotification("Focus Shield Active", bodyText)
@@ -184,6 +194,7 @@ class FocusBlockerService : Service() {
     override fun onDestroy() {
         isMonitoring = false
         handler.removeCallbacks(pollRunnable)
+        FocusBlockerPrefs.restoreDndIfNeeded(this)
         super.onDestroy()
     }
 

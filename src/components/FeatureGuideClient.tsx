@@ -22,14 +22,17 @@ import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal';
  * Telegram integration, and built-in utility studios in Evolve.
  */
 export default function FeatureGuideClient() {
-  const { currentUser, isFeatureEnabled } = useNavigation();
+  const { currentUser, isFeatureEnabled, isOwner } = useNavigation();
   const [category, setCategory] = useState<FeatureCategory>('all');
   const [search, setSearch] = useState('');
   const [tourOpen, setTourOpen] = useState(false);
 
   const enabledFeatures = useMemo(
-    () => APP_FEATURES.filter((f) => !f.featureKey || isFeatureEnabled(f.featureKey)),
-    [isFeatureEnabled]
+    () =>
+      APP_FEATURES.filter(
+        (f) => (!f.ownerOnly || isOwner) && (!f.featureKey || isFeatureEnabled(f.featureKey))
+      ),
+    [isFeatureEnabled, isOwner]
   );
 
   const visibleFeatures = useMemo(() => {

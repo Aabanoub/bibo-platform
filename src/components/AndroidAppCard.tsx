@@ -25,6 +25,7 @@ import {
   APK_RELEASES_PAGE_URL,
   LATEST_APK_VERSION_NAME,
 } from '@/lib/mobile-sync';
+import { useNavigation } from '@/context/NavigationContext';
 
 interface PairedAndroidDevice {
   id: string;
@@ -39,6 +40,7 @@ interface PairedAndroidDevice {
  * with the same Supabase database.
  */
 export default function AndroidAppCard() {
+  const { isOwner } = useNavigation();
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<PairedAndroidDevice[]>([]);
   const [loadingDevices, setLoadingDevices] = useState(false);
@@ -70,10 +72,14 @@ export default function AndroidAppCard() {
   }, []);
 
   useEffect(() => {
-    if (open) {
+    if (isOwner && open) {
       void loadDevices();
     }
-  }, [open, loadDevices]);
+  }, [isOwner, open, loadDevices]);
+
+  if (!isOwner) {
+    return null;
+  }
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);

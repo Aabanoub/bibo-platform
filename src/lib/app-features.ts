@@ -13,6 +13,7 @@ export interface AppFeatureCard {
   ctaLabel: string;
   accent: 'blue' | 'purple' | 'emerald' | 'amber' | 'cyan' | 'rose';
   featureKey?: FeatureKey;
+  ownerOnly?: boolean;
 }
 
 export const FEATURE_CATEGORIES: ReadonlyArray<{ id: FeatureCategory; label: string }> = [
@@ -286,6 +287,7 @@ export const APP_FEATURES: ReadonlyArray<AppFeatureCard> = [
   {
     id: 'android-apk-widgets',
     category: 'core',
+    ownerOnly: true,
     title: 'Android APK, Widgets & App Alerts',
     tagline: 'Downloadable Android app sharing your live database with home widgets',
     description:
