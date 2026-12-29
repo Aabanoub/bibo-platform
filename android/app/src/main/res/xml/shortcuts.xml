@@ -8,7 +8,19 @@
         android:shortcutLongLabel="@string/shortcut_tasks_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="evolve://open?tab=tasks"
+            android:data="evolve://open?path=%2Ftasks"
+            android:targetPackage="com.evolve.lifeos"
+            android:targetClass="com.evolve.lifeos.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="evolve_focus"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_focus_short"
+        android:shortcutLongLabel="@string/shortcut_focus_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="evolve://open?path=%2Ffocus"
             android:targetPackage="com.evolve.lifeos"
             android:targetClass="com.evolve.lifeos.MainActivity" />
     </shortcut>
@@ -20,7 +32,7 @@
         android:shortcutLongLabel="@string/shortcut_chat_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="evolve://open?tab=chat"
+            android:data="evolve://open?path=%2Fchat"
             android:targetPackage="com.evolve.lifeos"
             android:targetClass="com.evolve.lifeos.MainActivity" />
     </shortcut>
@@ -32,7 +44,7 @@
         android:shortcutLongLabel="@string/shortcut_settings_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="evolve://open?tab=more"
+            android:data="evolve://open?path=%2Fsettings"
             android:targetPackage="com.evolve.lifeos"
             android:targetClass="com.evolve.lifeos.MainActivity" />
     </shortcut>

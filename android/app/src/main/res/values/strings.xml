@@ -13,6 +13,8 @@
     <string name="quick_bar_widget_desc">Compact dock for Tasks, Focus Mode, AI Chat, and Finance</string>
     <string name="shortcut_tasks_short">Tasks</string>
     <string name="shortcut_tasks_long">Open Tasks &amp; Curriculum</string>
+    <string name="shortcut_focus_short">Focus</string>
+    <string name="shortcut_focus_long">Start Focus Mode</string>
     <string name="shortcut_chat_short">AI Chat</string>
     <string name="shortcut_chat_long">Ask Evolve AI Coach</string>
     <string name="shortcut_settings_short">Widgets &amp; Alerts</string>

@@ -41,6 +41,7 @@ class EvolveSyncWorker(
 
             val deliveredIds = EvolvePrefs.getDeliveredNotificationIds(applicationContext)
             val newlyDelivered = mutableListOf<String>()
+            val deliveredTitles = mutableListOf<String>()
             val pendingArray = payload.optJSONArray("pendingNotifications")
             if (pendingArray != null) {
                 for (i in 0 until pendingArray.length()) {
@@ -48,16 +49,21 @@ class EvolveSyncWorker(
                     val id = item.optString("id")
                     if (id.isBlank() || deliveredIds.contains(id)) continue
 
+                    val title = item.optString("title", "Evolve Reminder")
                     EvolveNotificationHelper.showNotification(
                         context = applicationContext,
                         uniqueKey = id,
-                        title = item.optString("title", "Evolve Reminder"),
+                        title = title,
                         message = item.optString("message", ""),
                         category = item.optString("category", "reminder"),
                         actionPath = item.optString("actionUrl", "/")
                     )
                     newlyDelivered.add(id)
+                    deliveredTitles.add(title)
                 }
+            }
+            if (deliveredTitles.size >= 2) {
+                EvolveNotificationHelper.showGroupSummary(applicationContext, deliveredTitles)
             }
             EvolvePrefs.markNotificationsDelivered(applicationContext, newlyDelivered)
             WidgetUpdater.updateAllWidgets(applicationContext)

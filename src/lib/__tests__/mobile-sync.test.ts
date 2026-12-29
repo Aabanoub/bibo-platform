@@ -111,9 +111,9 @@ describe('mobile-sync', () => {
     );
   });
 
-  it('exposes native v3.2.0 APK version metadata and distinguishes user JWTs from companion tokens', () => {
-    expect(LATEST_APK_VERSION_CODE).toBeGreaterThanOrEqual(6);
-    expect(LATEST_APK_VERSION_NAME).toBe('3.2.0');
+  it('exposes native v3.3.0 APK version metadata and distinguishes user JWTs from companion tokens', () => {
+    expect(LATEST_APK_VERSION_CODE).toBeGreaterThanOrEqual(7);
+    expect(LATEST_APK_VERSION_NAME).toBe('3.3.0');
     expect(extractBearerJwt('Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig')).toBe(
       'eyJhbGciOiJIUzI1NiJ9.payload.sig'
     );
