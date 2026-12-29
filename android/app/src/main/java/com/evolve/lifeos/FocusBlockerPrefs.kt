@@ -11,9 +11,16 @@ import android.provider.Settings
 object FocusBlockerPrefs {
     private const val PREFS_NAME = "evolve_focus_blocker_prefs"
     private const val KEY_ENABLED = "blocker_enabled"
+    private const val KEY_MODE = "blocker_mode"
+    private const val KEY_ALLOWED_PACKAGES = "allowed_packages"
     private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
     private const val KEY_ACTIVE_END_MS = "active_end_ms"
     private const val KEY_ACTIVE_LABEL = "active_label"
+
+    /** Default mode: lock ALL apps except the ones the user explicitly selects. */
+    const val MODE_ALLOWLIST = "allowlist"
+    /** Optional mode: allow all apps except the ones the user explicitly blocks. */
+    const val MODE_BLOCKLIST = "blocklist"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -23,6 +30,23 @@ object FocusBlockerPrefs {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun getMode(context: Context): String =
+        prefs(context).getString(KEY_MODE, MODE_ALLOWLIST) ?: MODE_ALLOWLIST
+
+    fun setMode(context: Context, mode: String) {
+        val clean = if (mode == MODE_BLOCKLIST) MODE_BLOCKLIST else MODE_ALLOWLIST
+        prefs(context).edit().putString(KEY_MODE, clean).apply()
+    }
+
+    fun getAllowedPackages(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_ALLOWED_PACKAGES, emptySet())?.toSet() ?: emptySet()
+
+    fun setAllowedPackages(context: Context, packages: Set<String>) {
+        prefs(context).edit()
+            .putStringSet(KEY_ALLOWED_PACKAGES, packages.filter { it != context.packageName }.toSet())
+            .apply()
     }
 
     fun getBlockedPackages(context: Context): Set<String> =
@@ -87,11 +111,20 @@ object FocusBlockerPrefs {
             true
         }
 
-    fun isFullyReady(context: Context): Boolean =
-        isEnabled(context) &&
-            hasUsageAccess(context) &&
-            hasOverlayPermission(context) &&
+    /**
+     * In allowlist mode (default), locking works even with 0 allowed apps selected
+     * (strict lockdown: only Evolve + critical system apps remain accessible).
+     */
+    fun isFullyReady(context: Context): Boolean {
+        if (!isEnabled(context) || !hasUsageAccess(context) || !hasOverlayPermission(context)) {
+            return false
+        }
+        return if (getMode(context) == MODE_ALLOWLIST) {
+            true
+        } else {
             getBlockedPackages(context).isNotEmpty()
+        }
+    }
 
     fun buildUsageAccessIntent(context: Context): Intent =
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
@@ -112,8 +145,8 @@ object FocusBlockerPrefs {
             stopBlocking(context)
             return
         }
-        if (!isEnabled(context) || getBlockedPackages(context).isEmpty()) return
-        if (!hasUsageAccess(context)) return
+        if (!isEnabled(context) || !hasUsageAccess(context)) return
+        if (getMode(context) == MODE_BLOCKLIST && getBlockedPackages(context).isEmpty()) return
 
         val endMs = System.currentTimeMillis() + (durationSeconds * 1000L)
         setActiveSession(context, endMs, label)

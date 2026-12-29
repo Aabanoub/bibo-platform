@@ -292,7 +292,7 @@ export const APP_FEATURES: ReadonlyArray<AppFeatureCard> = [
       'Install the Evolve Android APK on your phone, add 5 modern dark Home Screen widgets (Exam Countdown, Tasks, Habits, Finance, and Quick Bar), lock distracting apps during Focus Mode, receive native background alerts, and update right inside the app.',
     highlights: [
       '5 Home Screen widgets: Exam Countdown, Today’s Tasks, Daily Habits, Finance Snapshot & Quick Bar',
-      'Focus App Blocker: automatically shields distracting apps during active study sessions',
+      'Focus App Shield: locks all apps except the ones you allow during Focus Mode & Task Study Lockdown',
       '1-tap task completion, habit check-in, and grouped alerts with Mark Done actions',
     ],
     href: '/settings#android-companion',

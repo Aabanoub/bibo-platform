@@ -8,12 +8,14 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.view.inputmethod.InputMethodManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -23,6 +25,7 @@ class FocusBlockerService : Service() {
     private var lastBlockedAtMs = 0L
     private var lastForegroundPkg: String? = null
     private var isMonitoring = false
+    private var systemExemptPackages: Set<String> = emptySet()
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -41,12 +44,6 @@ class FocusBlockerService : Service() {
                 return
             }
 
-            val blocked = FocusBlockerPrefs.getBlockedPackages(this@FocusBlockerService)
-            if (blocked.isEmpty()) {
-                stopSelf()
-                return
-            }
-
             val currentPkg = detectForegroundPackage(now)
             if (!currentPkg.isNullOrBlank()) {
                 lastForegroundPkg = currentPkg
@@ -55,8 +52,8 @@ class FocusBlockerService : Service() {
             if (
                 activePkg != null &&
                 activePkg != packageName &&
-                blocked.contains(activePkg) &&
-                now - lastBlockedAtMs > 1200L
+                shouldBlockPackage(activePkg) &&
+                now - lastBlockedAtMs > 1000L
             ) {
                 lastBlockedAtMs = now
                 val appLabel = resolveAppLabel(activePkg)
@@ -67,7 +64,10 @@ class FocusBlockerService : Service() {
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
                     putExtra(FocusShieldActivity.EXTRA_BLOCKED_APP_NAME, appLabel)
-                    putExtra(FocusShieldActivity.EXTRA_SESSION_LABEL, FocusBlockerPrefs.getActiveSessionLabel(this@FocusBlockerService))
+                    putExtra(
+                        FocusShieldActivity.EXTRA_SESSION_LABEL,
+                        FocusBlockerPrefs.getActiveSessionLabel(this@FocusBlockerService)
+                    )
                     putExtra(FocusShieldActivity.EXTRA_END_MS, endMs)
                 }
                 try {
@@ -80,6 +80,67 @@ class FocusBlockerService : Service() {
         }
     }
 
+    private fun shouldBlockPackage(pkg: String): Boolean {
+        if (pkg == packageName || systemExemptPackages.contains(pkg)) return false
+
+        val mode = FocusBlockerPrefs.getMode(this)
+        return if (mode == FocusBlockerPrefs.MODE_ALLOWLIST) {
+            // Lock ALL non-essential apps EXCEPT those the user explicitly allowed.
+            val allowed = FocusBlockerPrefs.getAllowedPackages(this)
+            !allowed.contains(pkg)
+        } else {
+            val blocked = FocusBlockerPrefs.getBlockedPackages(this)
+            blocked.contains(pkg)
+        }
+    }
+
+    private fun buildSystemExemptPackages(): Set<String> {
+        val exempt = mutableSetOf(
+            packageName,
+            "android",
+            "com.android.systemui",
+            "com.android.settings",
+            "com.samsung.android.settings",
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.android.incallui",
+            "com.samsung.android.incallui",
+            "com.android.server.telecom",
+            "com.samsung.android.app.telephonyui",
+            "com.android.emergency",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.samsung.android.honeyboard",
+            "com.google.android.inputmethod.latin",
+            "com.sec.android.app.launcher"
+        )
+
+        // Dynamically exempt default Home Launcher(s) so user can tap allowed apps cleanly
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolvedHomes = packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            for (ri in resolvedHomes) {
+                ri.activityInfo?.packageName?.let { exempt.add(it) }
+            }
+        } catch (_: Exception) {
+        }
+
+        // Dynamically exempt active keyboard/IME apps
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            for (ime in imm.enabledInputMethodList) {
+                exempt.add(ime.packageName)
+            }
+        } catch (_: Exception) {
+        }
+
+        return exempt
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             FocusBlockerPrefs.clearActiveSession(this)
@@ -88,13 +149,20 @@ class FocusBlockerService : Service() {
         }
 
         ensureChannel()
+        systemExemptPackages = buildSystemExemptPackages()
+
         val endMs = FocusBlockerPrefs.getActiveSessionEndMs(this)
         val remainingMin = ((endMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
-        val count = FocusBlockerPrefs.getBlockedPackages(this).size
-        val notification = buildNotification(
-            "Focus Shield Active",
-            "Blocking $count distracting app${if (count == 1) "" else "s"} • ~${remainingMin}m left"
-        )
+        val mode = FocusBlockerPrefs.getMode(this)
+        val bodyText = if (mode == FocusBlockerPrefs.MODE_ALLOWLIST) {
+            val allowedCount = FocusBlockerPrefs.getAllowedPackages(this).size
+            "All apps locked except $allowedCount allowed • ~${remainingMin}m left"
+        } else {
+            val blockedCount = FocusBlockerPrefs.getBlockedPackages(this).size
+            "Blocking $blockedCount distracting app${if (blockedCount == 1) "" else "s"} • ~${remainingMin}m left"
+        }
+
+        val notification = buildNotification("Focus Shield Active", bodyText)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(

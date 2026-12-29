@@ -28,7 +28,11 @@ import {
   type ContinuousNoiseHandle,
   type NoiseLevelEvaluation,
 } from '@/lib/noise-detector';
-import { syncAndroidFocusBlock } from '@/lib/android-focus-blocker';
+import {
+  isAndroidFocusBlockerAvailable,
+  openAndroidFocusBlocker,
+  syncAndroidFocusBlock,
+} from '@/lib/android-focus-blocker';
 import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
@@ -81,6 +85,7 @@ import {
   Bell,
   Globe,
   Brain,
+  Shield,
 } from 'lucide-react';
 import { FOLDER_COLORS } from '@/lib/folder-styles';
 
@@ -232,6 +237,11 @@ export default function DailyPlannerView({
       };
     }
   }, [activeTimerSessionId, timerRunning, isFreezeMinimized, scheduleItems]);
+
+  const [androidBlockerReady, setAndroidBlockerReady] = useState(false);
+  useEffect(() => {
+    setAndroidBlockerReady(isAndroidFocusBlockerAvailable());
+  }, []);
 
   // ── STUDY LOCKDOWN: BROADCAST FREEZE TO SIDEBAR & MOBILE BOTTOM NAV (STUDY ONLY, FREE DURING BREAKS) ──
   useEffect(() => {
@@ -1441,6 +1451,16 @@ export default function DailyPlannerView({
                     <Globe className="w-3 h-3 text-blue-400" />
                     <span>Cloud Synced</span>
                   </span>
+                  {androidBlockerReady && !isBreakSession && (
+                    <button
+                      type="button"
+                      onClick={() => openAndroidFocusBlocker()}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 flex items-center gap-1.5 font-semibold transition-colors"
+                    >
+                      <Shield className="w-3 h-3" />
+                      <span>Allowed Apps</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

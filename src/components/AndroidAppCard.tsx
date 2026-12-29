@@ -259,7 +259,7 @@ export default function AndroidAppCard() {
               className="w-full flex items-center justify-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 px-3.5 py-2.5 text-xs font-semibold text-blue-300 transition-colors"
             >
               <Shield size={15} />
-              <span>Focus App Blocker — Choose Blocked Apps</span>
+              <span>Focus App Shield — Choose Allowed Apps (Lock All Others)</span>
             </button>
           )}
 

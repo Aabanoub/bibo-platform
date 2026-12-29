@@ -580,10 +580,10 @@ export default function FocusPage() {
               type="button"
               onClick={() => openAndroidFocusBlocker()}
               className="flex items-center gap-1.5 rounded-xl border border-blue-500/40 bg-blue-500/15 px-3 py-2 text-xs font-medium text-blue-300 hover:bg-blue-500/25 transition active:scale-95"
-              title="Pick distracting apps to lock during Focus Mode"
+              title="Choose which apps stay open (all others locked) during Focus Mode"
             >
               <Shield size={15} />
-              <span>Lock Apps</span>
+              <span>Allowed Apps</span>
             </button>
           )}
 

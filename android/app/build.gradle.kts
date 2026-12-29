@@ -12,8 +12,8 @@ android {
         applicationId = "com.evolve.lifeos"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "3.4.0"
+        versionCode = 10
+        versionName = "3.5.0"
 
         buildConfigField("String", "BASE_WEB_URL", "\"https://bibo-platform.vercel.app\"")
     }

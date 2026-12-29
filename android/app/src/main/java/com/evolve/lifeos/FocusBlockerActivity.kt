@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -86,12 +87,17 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var enabled by remember { mutableStateOf(FocusBlockerPrefs.isEnabled(context)) }
+    var mode by remember { mutableStateOf(FocusBlockerPrefs.getMode(context)) }
     var hasUsage by remember { mutableStateOf(FocusBlockerPrefs.hasUsageAccess(context)) }
     var hasOverlay by remember { mutableStateOf(FocusBlockerPrefs.hasOverlayPermission(context)) }
+    var allowedSet by remember { mutableStateOf(FocusBlockerPrefs.getAllowedPackages(context)) }
     var blockedSet by remember { mutableStateOf(FocusBlockerPrefs.getBlockedPackages(context)) }
     var search by remember { mutableStateOf("") }
     var installedApps by remember { mutableStateOf<List<LaunchableAppItem>>(emptyList()) }
     var loadingApps by remember { mutableStateOf(true) }
+
+    val isAllowlist = mode == FocusBlockerPrefs.MODE_ALLOWLIST
+    val activeSet = if (isAllowlist) allowedSet else blockedSet
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -128,12 +134,29 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
         loadingApps = false
     }
 
-    val filtered = remember(installedApps, search, blockedSet) {
+    val filtered = remember(installedApps, search, activeSet) {
         val q = search.trim().lowercase()
         val list = if (q.isEmpty()) installedApps else installedApps.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
-        list.sortedWith(compareByDescending<LaunchableAppItem> { blockedSet.contains(it.packageName) }.thenBy { it.label.lowercase() })
+        list.sortedWith(
+            compareByDescending<LaunchableAppItem> { activeSet.contains(it.packageName) }
+                .thenBy { it.label.lowercase() }
+        )
+    }
+
+    fun toggleApp(pkg: String, checkedNow: Boolean) {
+        if (isAllowlist) {
+            val next = allowedSet.toMutableSet()
+            if (checkedNow) next.remove(pkg) else next.add(pkg)
+            allowedSet = next
+            FocusBlockerPrefs.setAllowedPackages(context, next)
+        } else {
+            val next = blockedSet.toMutableSet()
+            if (checkedNow) next.remove(pkg) else next.add(pkg)
+            blockedSet = next
+            FocusBlockerPrefs.setBlockedPackages(context, next)
+        }
     }
 
     Column(
@@ -157,14 +180,18 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Focus App Blocker",
+                    text = "Focus App Shield",
                     color = Color.White,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${blockedSet.size} app${if (blockedSet.size == 1) "" else "s"} selected for Focus Mode",
-                    color = Color(0xFF94A3B8),
+                    text = if (isAllowlist) {
+                        "All apps locked except ${allowedSet.size} allowed"
+                    } else {
+                        "${blockedSet.size} app${if (blockedSet.size == 1) "" else "s"} blocked during Focus"
+                    },
+                    color = if (isAllowlist) Color(0xFF6EE7B7) else Color(0xFF94A3B8),
                     fontSize = 12.sp
                 )
             }
@@ -180,7 +207,65 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Privacy Disclosure
+        // Mode switcher (default: Allow Only Selected)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(
+                        if (isAllowlist) Color(0xFF2563EB) else Color.Transparent,
+                        RoundedCornerShape(9.dp)
+                    )
+                    .clickable {
+                        mode = FocusBlockerPrefs.MODE_ALLOWLIST
+                        FocusBlockerPrefs.setMode(context, mode)
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Allow Only Selected",
+                    color = if (isAllowlist) Color.White else Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(
+                        if (!isAllowlist) Color(0xFF2563EB) else Color.Transparent,
+                        RoundedCornerShape(9.dp)
+                    )
+                    .clickable {
+                        mode = FocusBlockerPrefs.MODE_BLOCKLIST
+                        FocusBlockerPrefs.setMode(context, mode)
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Block Selected",
+                    color = if (!isAllowlist) Color.White else Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Privacy & safety note
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -197,7 +282,11 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Runs only during active Focus Mode. Evolve checks only the open app name—never messages or screen content.",
+                text = if (isAllowlist) {
+                    "Active in Focus Mode & Task Study Lockdown. Every app is locked EXCEPT the ones checked below (+ Phone, Home & Keyboard). Unlocks on breaks."
+                } else {
+                    "Active in Focus Mode & Task Study Lockdown. Only checked apps are blocked. Unlocks automatically on breaks."
+                },
                 color = Color(0xFFCBD5E1),
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp
@@ -209,7 +298,7 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
         // Permissions
         PermissionRow(
             title = "Usage Access",
-            subtitle = "Detects when a blocked app opens",
+            subtitle = "Detects the active app during Focus",
             granted = hasUsage,
             onGrant = {
                 try {
@@ -234,7 +323,7 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
             }
         )
 
-        if (hasUsage && hasOverlay && blockedSet.isNotEmpty()) {
+        if (hasUsage && hasOverlay && (isAllowlist || blockedSet.isNotEmpty())) {
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(
                 onClick = {
@@ -259,7 +348,13 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Search installed apps...", color = Color(0xFF64748B), fontSize = 13.sp) },
+            placeholder = {
+                Text(
+                    if (isAllowlist) "Search apps you want to ALLOW..." else "Search apps to BLOCK...",
+                    color = Color(0xFF64748B),
+                    fontSize = 13.sp
+                )
+            },
             leadingIcon = {
                 Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF64748B))
             },
@@ -288,25 +383,24 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(filtered, key = { it.packageName }) { app ->
-                    val checked = blockedSet.contains(app.packageName)
+                    val checked = activeSet.contains(app.packageName)
+                    val accentBg = if (checked) {
+                        if (isAllowlist) Color(0x2610B981) else Color(0x26EF4444)
+                    } else {
+                        Color(0xFF0F172A)
+                    }
+                    val accentBorder = if (checked) {
+                        if (isAllowlist) Color(0x6610B981) else Color(0x66EF4444)
+                    } else {
+                        Color(0xFF1E293B)
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                if (checked) Color(0x262563EB) else Color(0xFF0F172A),
-                                RoundedCornerShape(12.dp)
-                            )
-                            .border(
-                                1.dp,
-                                if (checked) Color(0x663B82F6) else Color(0xFF1E293B),
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable {
-                                val next = blockedSet.toMutableSet()
-                                if (checked) next.remove(app.packageName) else next.add(app.packageName)
-                                blockedSet = next
-                                FocusBlockerPrefs.setBlockedPackages(context, next)
-                            }
+                            .background(accentBg, RoundedCornerShape(12.dp))
+                            .border(1.dp, accentBorder, RoundedCornerShape(12.dp))
+                            .clickable { toggleApp(app.packageName, checked) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -333,21 +427,28 @@ private fun FocusBlockerScreen(onClose: () -> Unit) {
                                 maxLines = 1
                             )
                             Text(
-                                text = app.packageName,
-                                color = Color(0xFF64748B),
+                                text = when {
+                                    isAllowlist && checked -> "ALLOWED during Focus"
+                                    isAllowlist -> "LOCKED during Focus"
+                                    checked -> "BLOCKED during Focus"
+                                    else -> app.packageName
+                                },
+                                color = when {
+                                    isAllowlist && checked -> Color(0xFF34D399)
+                                    isAllowlist -> Color(0xFF64748B)
+                                    checked -> Color(0xFFFCA5A5)
+                                    else -> Color(0xFF64748B)
+                                },
                                 fontSize = 10.sp,
                                 maxLines = 1
                             )
                         }
                         Checkbox(
                             checked = checked,
-                            onCheckedChange = { isChecked ->
-                                val next = blockedSet.toMutableSet()
-                                if (isChecked) next.add(app.packageName) else next.remove(app.packageName)
-                                blockedSet = next
-                                FocusBlockerPrefs.setBlockedPackages(context, next)
-                            },
-                            colors = CheckboxDefaults.colors(checkedColor = Color(0xFF2563EB))
+                            onCheckedChange = { toggleApp(app.packageName, checked) },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = if (isAllowlist) Color(0xFF10B981) else Color(0xFFEF4444)
+                            )
                         )
                     }
                 }

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
+import { syncAndroidFocusBlock } from '@/lib/android-focus-blocker';
 import type { CountdownEvent, FolderType, Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import { FOLDER_COLORS, FOLDER_ICONS } from '@/lib/folder-styles';
 const TaskFolderModal = dynamic(() => import('@/components/TaskFolderModal'), {
@@ -1378,6 +1379,11 @@ export default function TasksClient({
     const existing = todaySessions.find((s) => !s.is_completed && s.task_id === task.id);
     if (existing) {
       setAutoStartSessionRequest({ session: existing, nonce: Date.now() });
+      syncAndroidFocusBlock(
+        true,
+        Math.max(15, existing.duration_minutes || task.estimated_duration || 45) * 60,
+        existing.title || task.title
+      );
       return;
     }
 
@@ -1441,6 +1447,7 @@ export default function TasksClient({
       setAllScheduleItems((prev) => [...prev, sessionItem]);
       setScheduleItems((prev) => [...prev, sessionItem]);
       setAutoStartSessionRequest({ session: sessionItem, nonce: Date.now() });
+      syncAndroidFocusBlock(true, duration * 60, sessionItem.title || task.title);
     } catch (err) {
       console.error('handleStartTaskFocus error:', err);
     }
