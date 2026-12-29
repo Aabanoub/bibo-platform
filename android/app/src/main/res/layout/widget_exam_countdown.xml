@@ -7,6 +7,7 @@
     android:orientation="vertical"
     android:padding="14dp">
 
+    <!-- Top row: badge, urgency pill, remaining time chip, sync -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -18,61 +19,145 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_badge_bg"
+            android:paddingLeft="9dp"
+            android:paddingTop="3dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="3dp"
+            android:text="NEXT EXAM"
+            android:textColor="#93C5FD"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/exam_time_chip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_btn_ghost"
             android:paddingLeft="8dp"
             android:paddingTop="3dp"
             android:paddingRight="8dp"
             android:paddingBottom="3dp"
-            android:text="EVOLVE EXAM"
-            android:textColor="#93C5FD"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:text="0m left"
+            android:textColor="#CBD5E1"
+            android:textSize="9.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:text="" />
 
         <TextView
             android:id="@+id/btn_exam_refresh"
-            android:layout_width="wrap_content"
+            android:layout_width="28dp"
+            android:layout_height="26dp"
+            android:background="@drawable/widget_btn_ghost"
+            android:gravity="center"
+            android:text="↻"
+            android:textColor="#CBD5E1"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Main title + countdown -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingTop="6dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/exam_title"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingLeft="8dp"
-            android:paddingRight="4dp"
-            android:text="↻ Sync"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Connect Evolve"
+            android:textColor="#F8FAFC"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/exam_countdown_big"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Tap to Link"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/exam_subline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Link once in Settings to sync exams live"
             android:textColor="#94A3B8"
             android:textSize="11sp" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/exam_title"
+    <!-- Lesson progress bar (swapped between blue & amber based on urgency) -->
+    <ProgressBar
+        android:id="@+id/exam_progress_blue"
+        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="Connect Evolve Widgets"
-        android:textColor="#F8FAFC"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:layout_height="5dp"
+        android:layout_marginBottom="8dp"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/widget_progress_blue" />
 
-    <TextView
-        android:id="@+id/exam_countdown_big"
+    <ProgressBar
+        android:id="@+id/exam_progress_amber"
+        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="-- left"
-        android:textColor="#F59E0B"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:layout_height="5dp"
+        android:layout_marginBottom="8dp"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/widget_progress_amber"
+        android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/exam_subline"
+    <!-- Quick action footer -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:text="Tap here to connect in Settings or open Exam Survival"
-        android:textColor="#94A3B8"
-        android:textSize="11sp" />
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btn_exam_study"
+            android:layout_width="0dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_primary"
+            android:gravity="center"
+            android:text="Study Plan"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_exam_focus"
+            android:layout_width="0dp"
+            android:layout_height="28dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_ghost"
+            android:gravity="center"
+            android:text="Focus Mode"
+            android:textColor="#E2E8F0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

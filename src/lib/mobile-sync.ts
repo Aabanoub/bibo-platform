@@ -1,16 +1,21 @@
 import { createHash, randomBytes } from 'crypto';
 import type { CountdownEvent, Task, TaskFolder } from '@/types';
 import { computeExamSurvivalState, getExamDaysLeft } from '@/lib/exam-survival';
-import { isTaskOverdue, calculateTaskScore } from '@/lib/task-utils';
+import {
+  isTaskOverdue,
+  calculateTaskScore,
+  computeFolderDurationSummary,
+  formatEstimatedMinutes,
+} from '@/lib/task-utils';
 import { toLocalDateStr } from '@/lib/date-utils';
 
 export const ANDROID_APP_PACKAGE = 'com.evolve.lifeos';
-export const LATEST_APK_VERSION_CODE = 5;
-export const LATEST_APK_VERSION_NAME = '3.1.0';
+export const LATEST_APK_VERSION_CODE = 6;
+export const LATEST_APK_VERSION_NAME = '3.2.0';
 export const APK_DOWNLOAD_URL =
   'https://github.com/Aabanoub/bibo-platform/releases/download/latest-apk/Evolve-Android.apk';
 export const APK_RELEASES_PAGE_URL =
-  'https://github.com/Abanoub/bibo-platform/releases/tag/latest-apk';
+  'https://github.com/Aabanoub/bibo-platform/releases/tag/latest-apk';
 
 export interface MobileExamSummary {
   title: string;
@@ -19,6 +24,8 @@ export interface MobileExamSummary {
   hoursLeft: number;
   remainingTasks: number;
   completedTasks: number;
+  remainingMinutes: number;
+  remainingTimeLabel: string;
   folderId: string | null;
 }
 
@@ -29,6 +36,22 @@ export interface MobileTaskSummary {
   dueDate: string | null;
   isOverdue: boolean;
   folderName: string | null;
+  estimatedMinutes: number;
+}
+
+export interface MobileHabitSummary {
+  id: string;
+  name: string;
+  frequency: string;
+  completedToday: boolean;
+}
+
+export interface MobileFinanceSummary {
+  monthIncome: number;
+  monthExpense: number;
+  netBalance: number;
+  transactionCount: number;
+  monthLabel: string;
 }
 
 export interface MobileNotificationItem {
@@ -46,6 +69,8 @@ export interface MobileSyncPayload {
   };
   primaryExam: MobileExamSummary | null;
   todayTasks: MobileTaskSummary[];
+  habits: MobileHabitSummary[];
+  finance: MobileFinanceSummary;
   stats: {
     openTasks: number;
     overdueTasks: number;
@@ -91,6 +116,8 @@ export function buildMobileSyncSummary(input: {
   countdowns: Pick<CountdownEvent, 'id' | 'title' | 'target_date' | 'category'>[];
   habitsCount: number;
   habitsDoneTodayCount: number;
+  habits?: MobileHabitSummary[];
+  finance?: Partial<MobileFinanceSummary>;
   dueNotifications?: Array<{
     id: string;
     title: string;
@@ -122,6 +149,8 @@ export function buildMobileSyncSummary(input: {
     const hoursLeft = targetIso
       ? Math.max(0, Math.round((new Date(targetIso).getTime() - now.getTime()) / 3_600_000))
       : survival.primaryExam.daysLeft * 24;
+    const folderTasks = input.tasks.filter((t) => t.folder_id === f.id);
+    const durSummary = computeFolderDurationSummary(folderTasks);
     primaryExam = {
       title: f.name,
       targetDate: targetIso,
@@ -129,6 +158,8 @@ export function buildMobileSyncSummary(input: {
       hoursLeft,
       remainingTasks: survival.primaryExam.remainingTasks.length,
       completedTasks: survival.primaryExam.completedCount,
+      remainingMinutes: durSummary.remainingMinutes,
+      remainingTimeLabel: formatEstimatedMinutes(durSummary.remainingMinutes),
       folderId: f.id,
     };
   } else {
@@ -150,6 +181,8 @@ export function buildMobileSyncSummary(input: {
         hoursLeft: Math.max(1, Math.round(diffMs / 3_600_000)),
         remainingTasks: 0,
         completedTasks: 0,
+        remainingMinutes: 0,
+        remainingTimeLabel: '0m',
         folderId: null,
       };
     }
@@ -170,7 +203,7 @@ export function buildMobileSyncSummary(input: {
       const fb = b.folder_id ? foldersMap.get(b.folder_id) : undefined;
       return calculateTaskScore(b, fb, now) - calculateTaskScore(a, fa, now);
     })
-    .slice(0, 4)
+    .slice(0, 5)
     .map((t) => {
       const folder = t.folder_id ? foldersMap.get(t.folder_id) : undefined;
       return {
@@ -180,6 +213,10 @@ export function buildMobileSyncSummary(input: {
         dueDate: t.due_date ? t.due_date.slice(0, 10) : folder?.due_date?.slice(0, 10) || null,
         isOverdue: isTaskOverdue(t, folder, now),
         folderName: folder?.name || null,
+        estimatedMinutes:
+          typeof t.estimated_duration === 'number' && t.estimated_duration > 0
+            ? Math.round(t.estimated_duration)
+            : 30,
       };
     });
 
@@ -226,12 +263,28 @@ export function buildMobileSyncSummary(input: {
     });
   }
 
+  const monthLabel = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+  const monthIncome = Number(input.finance?.monthIncome || 0);
+  const monthExpense = Number(input.finance?.monthExpense || 0);
+  const finance: MobileFinanceSummary = {
+    monthIncome,
+    monthExpense,
+    netBalance:
+      typeof input.finance?.netBalance === 'number'
+        ? input.finance.netBalance
+        : monthIncome - monthExpense,
+    transactionCount: Number(input.finance?.transactionCount || 0),
+    monthLabel: input.finance?.monthLabel || monthLabel,
+  };
+
   return {
     user: {
       name: input.userName || 'Friend',
     },
     primaryExam,
     todayTasks: topTasks,
+    habits: (input.habits || []).slice(0, 4),
+    finance,
     stats: {
       openTasks: openTasksList.length,
       overdueTasks,

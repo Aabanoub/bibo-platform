@@ -22,5 +22,26 @@ object WidgetUpdater {
         for (id in taskIds) {
             TodayTasksWidgetProvider.renderWidget(appContext, manager, id)
         }
+
+        val habitIds = manager.getAppWidgetIds(
+            ComponentName(appContext, HabitsWidgetProvider::class.java)
+        )
+        for (id in habitIds) {
+            HabitsWidgetProvider.renderWidget(appContext, manager, id)
+        }
+
+        val financeIds = manager.getAppWidgetIds(
+            ComponentName(appContext, FinanceWidgetProvider::class.java)
+        )
+        for (id in financeIds) {
+            FinanceWidgetProvider.renderWidget(appContext, manager, id)
+        }
+
+        val quickBarIds = manager.getAppWidgetIds(
+            ComponentName(appContext, QuickBarWidgetProvider::class.java)
+        )
+        for (id in quickBarIds) {
+            QuickBarWidgetProvider.renderWidget(appContext, manager, id)
+        }
     }
 }

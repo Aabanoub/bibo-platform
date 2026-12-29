@@ -246,7 +246,7 @@ export default function AndroidAppCard() {
           <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400">
             <span className="inline-flex items-center gap-1.5">
               <LayoutGrid size={13} className="text-blue-400" />
-              <span>2 Widgets: Next Exam Countdown &amp; Today&apos;s Tasks</span>
+              <span>5 Widgets: Exam Countdown, Tasks, Habits, Finance &amp; Quick Bar</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Bell size={13} className="text-amber-400" />

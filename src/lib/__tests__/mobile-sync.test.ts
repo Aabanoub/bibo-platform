@@ -111,13 +111,47 @@ describe('mobile-sync', () => {
     );
   });
 
-  it('exposes native v3.1.0 APK version metadata and distinguishes user JWTs from companion tokens', () => {
-    expect(LATEST_APK_VERSION_CODE).toBeGreaterThanOrEqual(5);
-    expect(LATEST_APK_VERSION_NAME).toBe('3.1.0');
+  it('exposes native v3.2.0 APK version metadata and distinguishes user JWTs from companion tokens', () => {
+    expect(LATEST_APK_VERSION_CODE).toBeGreaterThanOrEqual(6);
+    expect(LATEST_APK_VERSION_NAME).toBe('3.2.0');
     expect(extractBearerJwt('Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig')).toBe(
       'eyJhbGciOiJIUzI1NiJ9.payload.sig'
     );
     expect(extractBearerJwt('Bearer ev_mob_secret_device_token')).toBeNull();
     expect(extractBearerJwt(null)).toBeNull();
+  });
+
+  it('includes exam remainingMinutes, habits list, and monthly finance summary for upgraded widgets', () => {
+    const now = new Date(2026, 11, 29, 10, 0, 0);
+    const examFolder = makeFolder({
+      id: 'f-math',
+      name: 'Math',
+      folder_type: 'exam',
+      due_date: new Date(2026, 11, 30, 9, 0, 0).toISOString(),
+    });
+    const summary = buildMobileSyncSummary({
+      now,
+      userName: 'Abanoub',
+      folders: [examFolder],
+      tasks: [
+        makeTask({ id: 't1', folder_id: 'f-math', estimated_duration: 90, status: 'todo' }),
+        makeTask({ id: 't2', folder_id: 'f-math', estimated_duration: 30, status: 'done' }),
+      ],
+      countdowns: [],
+      habitsCount: 2,
+      habitsDoneTodayCount: 1,
+      habits: [
+        { id: 'h1', name: 'Read 20 pages', frequency: 'daily', completedToday: true },
+        { id: 'h2', name: 'Solve 10 problems', frequency: 'daily', completedToday: false },
+      ],
+      finance: { monthIncome: 2500, monthExpense: 850, transactionCount: 7 },
+    });
+
+    expect(summary.primaryExam?.remainingMinutes).toBe(90);
+    expect(summary.primaryExam?.remainingTimeLabel).toBe('1h 30m');
+    expect(summary.todayTasks[0]?.estimatedMinutes).toBe(90);
+    expect(summary.habits).toHaveLength(2);
+    expect(summary.finance.netBalance).toBe(1650);
+    expect(summary.finance.transactionCount).toBe(7);
   });
 });

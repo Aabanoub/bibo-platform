@@ -47,6 +47,14 @@ object EvolveApiClient {
     }
 
     fun completeTask(token: String, taskId: String): Boolean {
+        return postSyncAction(token, JSONObject().put("completeTaskId", taskId))
+    }
+
+    fun toggleHabit(token: String, habitId: String): Boolean {
+        return postSyncAction(token, JSONObject().put("toggleHabitId", habitId))
+    }
+
+    private fun postSyncAction(token: String, payloadJson: JSONObject): Boolean {
         val url = URL("${BuildConfig.BASE_WEB_URL}/api/mobile/sync")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -57,8 +65,7 @@ object EvolveApiClient {
             setRequestProperty("Content-Type", "application/json")
         }
         return try {
-            val payload = JSONObject().put("completeTaskId", taskId).toString()
-            OutputStreamWriter(conn.outputStream).use { it.write(payload) }
+            OutputStreamWriter(conn.outputStream).use { it.write(payloadJson.toString()) }
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false

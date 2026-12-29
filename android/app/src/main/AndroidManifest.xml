@@ -71,6 +71,45 @@
         </receiver>
 
         <receiver
+            android:name=".HabitsWidgetProvider"
+            android:exported="true"
+            android:label="@string/habits_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.evolve.lifeos.ACTION_REFRESH_WIDGETS" />
+                <action android:name="com.evolve.lifeos.ACTION_TOGGLE_HABIT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/habits_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".FinanceWidgetProvider"
+            android:exported="true"
+            android:label="@string/finance_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.evolve.lifeos.ACTION_REFRESH_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/finance_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".QuickBarWidgetProvider"
+            android:exported="true"
+            android:label="@string/quick_bar_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_bar_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>

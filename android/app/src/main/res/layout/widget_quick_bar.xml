@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_quick_bar_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingLeft="8dp"
+    android:paddingTop="6dp"
+    android:paddingRight="8dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/btn_quick_task"
+        android:layout_width="0dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_btn_primary"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="+ Task"
+        android:textColor="#FFFFFF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/btn_quick_focus"
+        android:layout_width="0dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_btn_ghost"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Focus"
+        android:textColor="#E2E8F0"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/btn_quick_chat"
+        android:layout_width="0dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_btn_ghost"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="AI Chat"
+        android:textColor="#93C5FD"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/btn_quick_finance"
+        android:layout_width="0dp"
+        android:layout_height="34dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_btn_ghost"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Finance"
+        android:textColor="#6EE7B7"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+</LinearLayout>

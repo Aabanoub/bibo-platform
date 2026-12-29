@@ -4,7 +4,13 @@
     <string name="exam_widget_label">Evolve Exam Countdown</string>
     <string name="exam_widget_desc">Live countdown to your next exam and remaining lessons</string>
     <string name="tasks_widget_label">Evolve Today Tasks</string>
-    <string name="tasks_widget_desc">Top pending priorities, habit progress, and quick complete</string>
+    <string name="tasks_widget_desc">Top pending priorities, duration, priority dots, and 1-tap complete</string>
+    <string name="habits_widget_label">Evolve Daily Habits</string>
+    <string name="habits_widget_desc">Track daily habit progress and check in with a single tap</string>
+    <string name="finance_widget_label">Evolve Finance Snapshot</string>
+    <string name="finance_widget_desc">Monthly net balance, income, and expenses at a glance</string>
+    <string name="quick_bar_widget_label">Evolve Quick Bar</string>
+    <string name="quick_bar_widget_desc">Compact dock for Tasks, Focus Mode, AI Chat, and Finance</string>
     <string name="shortcut_tasks_short">Tasks</string>
     <string name="shortcut_tasks_long">Open Tasks &amp; Curriculum</string>
     <string name="shortcut_chat_short">AI Chat</string>

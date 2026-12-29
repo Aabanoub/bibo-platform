@@ -50,44 +50,81 @@ export async function GET(req: NextRequest) {
     const { admin, userId } = authCtx;
     const now = new Date();
     const todayStr = toLocalDateStr(now);
+    const monthStartStr = `${todayStr.slice(0, 7)}-01`;
     const lookbackIso = new Date(now.getTime() - 24 * 3_600_000).toISOString();
 
-    const [profileRes, foldersRes, tasksRes, countdownsRes, habitsRes, habitLogsRes, notifRes] =
-      await Promise.all([
-        admin.from('profiles').select('full_name').eq('id', userId).maybeSingle(),
-        admin
-          .from('task_folders')
-          .select('id, user_id, name, description, due_date, color, icon, folder_type, affinity, is_archived, created_at, updated_at')
-          .eq('user_id', userId)
-          .eq('is_archived', false),
-        admin
-          .from('tasks')
-          .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
-          .eq('user_id', userId)
-          .limit(300),
-        admin
-          .from('countdown_events')
-          .select('id, title, target_date, category')
-          .eq('user_id', userId),
-        admin.from('habits').select('id', { count: 'exact', head: true }).eq('user_id', userId),
-        admin
-          .from('habit_logs')
-          .select('habit_id, completed_at')
-          .eq('user_id', userId)
-          .gte('completed_at', `${todayStr}T00:00:00`),
-        admin
-          .from('scheduled_notifications')
-          .select('id, title, message, category, action_url, scheduled_for')
-          .eq('user_id', userId)
-          .lte('scheduled_for', now.toISOString())
-          .gte('scheduled_for', lookbackIso)
-          .order('scheduled_for', { ascending: false })
-          .limit(8),
-      ]);
+    const [
+      profileRes,
+      foldersRes,
+      tasksRes,
+      countdownsRes,
+      habitsRes,
+      habitLogsRes,
+      txRes,
+      notifRes,
+    ] = await Promise.all([
+      admin.from('profiles').select('full_name').eq('id', userId).maybeSingle(),
+      admin
+        .from('task_folders')
+        .select('id, user_id, name, description, due_date, color, icon, folder_type, affinity, is_archived, created_at, updated_at')
+        .eq('user_id', userId)
+        .eq('is_archived', false),
+      admin
+        .from('tasks')
+        .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
+        .eq('user_id', userId)
+        .limit(300),
+      admin
+        .from('countdown_events')
+        .select('id, title, target_date, category')
+        .eq('user_id', userId),
+      admin
+        .from('habits')
+        .select('id, name, frequency')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
+        .limit(30),
+      admin
+        .from('habit_logs')
+        .select('habit_id, completed_at')
+        .eq('user_id', userId)
+        .gte('completed_at', `${todayStr}T00:00:00`),
+      admin
+        .from('transactions')
+        .select('amount, type, date')
+        .eq('user_id', userId)
+        .gte('date', monthStartStr)
+        .limit(300),
+      admin
+        .from('scheduled_notifications')
+        .select('id, title, message, category, action_url, scheduled_for')
+        .eq('user_id', userId)
+        .lte('scheduled_for', now.toISOString())
+        .gte('scheduled_for', lookbackIso)
+        .order('scheduled_for', { ascending: false })
+        .limit(8),
+    ]);
 
     const doneHabitIds = new Set(
       ((habitLogsRes.data as Array<{ habit_id: string }>) || []).map((l) => l.habit_id)
     );
+
+    const habitRows = ((habitsRes.data as Array<{ id: string; name: string; frequency: string }>) || []);
+    const habitsSummary = habitRows.map((h) => ({
+      id: h.id,
+      name: h.name,
+      frequency: h.frequency || 'daily',
+      completedToday: doneHabitIds.has(h.id),
+    }));
+
+    const txRows = ((txRes.data as Array<{ amount: number; type: string; date: string }>) || []);
+    let monthIncome = 0;
+    let monthExpense = 0;
+    for (const tx of txRows) {
+      const amt = Number(tx.amount || 0);
+      if (tx.type === 'income') monthIncome += amt;
+      else monthExpense += amt;
+    }
 
     const payload = buildMobileSyncSummary({
       userName: profileRes.data?.full_name || 'Friend',
@@ -96,8 +133,15 @@ export async function GET(req: NextRequest) {
       countdowns:
         (countdownsRes.data as Pick<CountdownEvent, 'id' | 'title' | 'target_date' | 'category'>[]) ||
         [],
-      habitsCount: habitsRes.count || 0,
+      habitsCount: habitRows.length,
       habitsDoneTodayCount: doneHabitIds.size,
+      habits: habitsSummary,
+      finance: {
+        monthIncome,
+        monthExpense,
+        netBalance: monthIncome - monthExpense,
+        transactionCount: txRows.length,
+      },
       dueNotifications: notifRes.data || [],
       now,
     });
@@ -125,6 +169,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const completeTaskId =
       typeof body?.completeTaskId === 'string' ? body.completeTaskId.trim() : '';
+    const toggleHabitId =
+      typeof body?.toggleHabitId === 'string' ? body.toggleHabitId.trim() : '';
 
     if (completeTaskId) {
       const nowIso = new Date().toISOString();
@@ -138,6 +184,51 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Could not complete task.' }, { status: 500 });
       }
       return NextResponse.json({ ok: true, completedTaskId: completeTaskId });
+    }
+
+    if (toggleHabitId) {
+      const { data: ownedHabit } = await authCtx.admin
+        .from('habits')
+        .select('id')
+        .eq('id', toggleHabitId)
+        .eq('user_id', authCtx.userId)
+        .maybeSingle();
+
+      if (!ownedHabit) {
+        return NextResponse.json({ error: 'Habit not found.' }, { status: 404 });
+      }
+
+      const todayStr = toLocalDateStr(new Date());
+      const { data: existingLogs } = await authCtx.admin
+        .from('habit_logs')
+        .select('id')
+        .eq('user_id', authCtx.userId)
+        .eq('habit_id', toggleHabitId)
+        .gte('completed_at', `${todayStr}T00:00:00`)
+        .limit(5);
+
+      if (existingLogs && existingLogs.length > 0) {
+        const { error } = await authCtx.admin
+          .from('habit_logs')
+          .delete()
+          .eq('user_id', authCtx.userId)
+          .eq('habit_id', toggleHabitId)
+          .gte('completed_at', `${todayStr}T00:00:00`);
+        if (error) {
+          return NextResponse.json({ error: 'Could not undo habit check-in.' }, { status: 500 });
+        }
+        return NextResponse.json({ ok: true, toggleHabitId, completedToday: false });
+      } else {
+        const { error } = await authCtx.admin.from('habit_logs').insert({
+          user_id: authCtx.userId,
+          habit_id: toggleHabitId,
+          completed_at: new Date().toISOString(),
+        });
+        if (error) {
+          return NextResponse.json({ error: 'Could not check in habit.' }, { status: 500 });
+        }
+        return NextResponse.json({ ok: true, toggleHabitId, completedToday: true });
+      }
     }
 
     return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });
