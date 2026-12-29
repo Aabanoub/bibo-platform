@@ -55,17 +55,22 @@ jobs:
           mkdir -p ../apk-out
           set +e
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > keystore.jks
+            echo "Signing mode: PERSISTENT RELEASE KEYSTORE"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > keystore.jks
             export ANDROID_KEYSTORE_FILE="$(pwd)/keystore.jks"
             gradle assembleRelease --no-daemon --console=plain > gradle-build.log 2>&1
             BUILD_EXIT=$?
             cat gradle-build.log
             if [ $BUILD_EXIT -eq 0 ]; then
               cp app/build/outputs/apk/release/app-release.apk ../apk-out/Evolve-Android.apk
-              keytool -list -v -keystore keystore.jks -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEY_PASSWORD" | grep "SHA256:" || true
+              APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+              if [ -x "$APKSIGNER" ]; then
+                "$APKSIGNER" verify --print-certs ../apk-out/Evolve-Android.apk | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+              fi
             fi
             rm -f keystore.jks
           else
+            echo "::warning::Release keystore secrets are not configured. Falling back to an ephemeral debug key — in-place Android updates will show 'App not installed' until ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD are set in GitHub Actions Secrets."
             gradle assembleDebug --no-daemon --console=plain > gradle-build.log 2>&1
             BUILD_EXIT=$?
             cat gradle-build.log
