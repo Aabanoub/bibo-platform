@@ -54,6 +54,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -62,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +86,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -161,9 +164,79 @@ private fun EvolveWebAppShell(
     var canGoBack by remember { mutableStateOf(false) }
     var versionInfo by remember { mutableStateOf<VersionInfo?>(null) }
     var dismissUpdateBanner by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgressPct by remember { mutableIntStateOf(0) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+    var needsInstallPermission by remember { mutableStateOf(false) }
+    var forceShowUpdateBanner by remember { mutableStateOf(false) }
     var pendingMobileTokens by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingWebPermissionReq by remember { mutableStateOf<PermissionRequest?>(null) }
     var fileChooserCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+
+    val installPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        val file = downloadedApkFile
+        if (file != null && file.exists() && InAppUpdater.canRequestPackageInstalls(context)) {
+            needsInstallPermission = false
+            updateError = null
+            InAppUpdater.launchInstaller(context, file).onFailure { err ->
+                updateError = err.message ?: "Could not open updater."
+            }
+        }
+    }
+
+    fun triggerInAppApkUpdate(explicitUrl: String? = null) {
+        if (isDownloadingUpdate) return
+        val targetUrl = explicitUrl ?: versionInfo?.apkDownloadUrl ?: return
+        forceShowUpdateBanner = true
+        dismissUpdateBanner = false
+        updateError = null
+
+        val cached = downloadedApkFile
+        if (cached != null && cached.exists() && explicitUrl == null) {
+            if (InAppUpdater.canRequestPackageInstalls(context)) {
+                needsInstallPermission = false
+                InAppUpdater.launchInstaller(context, cached).onFailure { err ->
+                    updateError = err.message ?: "Could not open Android updater."
+                }
+            } else {
+                needsInstallPermission = true
+                installPermissionLauncher.launch(InAppUpdater.buildInstallPermissionIntent(context))
+            }
+            return
+        }
+
+        isDownloadingUpdate = true
+        updateProgressPct = 0
+        needsInstallPermission = false
+
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                InAppUpdater.downloadApk(context, targetUrl) { pct, _, _ ->
+                    (context as? Activity)?.runOnUiThread {
+                        if (pct >= 0) updateProgressPct = pct
+                    }
+                }
+            }
+            isDownloadingUpdate = false
+            result.onSuccess { apkFile ->
+                downloadedApkFile = apkFile
+                updateProgressPct = 100
+                if (InAppUpdater.canRequestPackageInstalls(context)) {
+                    needsInstallPermission = false
+                    InAppUpdater.launchInstaller(context, apkFile).onFailure { err ->
+                        updateError = err.message ?: "Could not open Android updater."
+                    }
+                } else {
+                    needsInstallPermission = true
+                }
+            }.onFailure { err ->
+                updateError = err.message ?: "Update download failed."
+            }
+        }
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -346,6 +419,13 @@ private fun EvolveWebAppShell(
                     actionPath = "/tasks"
                 )
             }
+
+            @JavascriptInterface
+            fun startInAppUpdate() {
+                (context as? Activity)?.runOnUiThread {
+                    triggerInAppApkUpdate()
+                }
+            }
         }
     }
 
@@ -355,9 +435,10 @@ private fun EvolveWebAppShell(
         }
     }
 
-    val hasApkUpdate = !dismissUpdateBanner &&
-        versionInfo != null &&
-        versionInfo!!.latestApkVersionCode > BuildConfig.VERSION_CODE
+    val hasApkUpdate = !dismissUpdateBanner && (
+        forceShowUpdateBanner ||
+            (versionInfo != null && versionInfo!!.latestApkVersionCode > BuildConfig.VERSION_CODE)
+        )
 
     Box(
         modifier = Modifier
@@ -396,9 +477,13 @@ private fun EvolveWebAppShell(
                     addJavascriptInterface(bridge, "EvolveAndroid")
 
                     setDownloadListener { url, _, _, _, _ ->
-                        try {
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        } catch (_: Exception) {
+                        if (url.contains(".apk", ignoreCase = true)) {
+                            triggerInAppApkUpdate(url)
+                        } else {
+                            try {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (_: Exception) {
+                            }
                         }
                     }
 
@@ -409,6 +494,10 @@ private fun EvolveWebAppShell(
                         ): Boolean {
                             val u = request?.url ?: return false
                             val host = u.host?.lowercase() ?: ""
+                            if (u.toString().contains("Evolve-Android.apk", ignoreCase = true)) {
+                                triggerInAppApkUpdate(u.toString())
+                                return true
+                            }
                             if (host == webHost || host.endsWith(".supabase.co")) {
                                 if (u.path?.contains("/auth/v1/authorize") == true &&
                                     u.getQueryParameter("provider") == "google"
@@ -608,40 +697,108 @@ private fun EvolveWebAppShell(
             }
         }
 
-        if (hasApkUpdate && versionInfo != null) {
+        if (hasApkUpdate) {
+            val targetName = versionInfo?.latestApkVersionName ?: "latest"
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = EvolveColors.PrimarySoft,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(12.dp)
                     .fillMaxWidth()
-                    .border(1.dp, EvolveColors.Primary, RoundedCornerShape(14.dp))
-                    .clickable {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(versionInfo!!.apkDownloadUrl)))
-                    }
+                    .border(1.dp, EvolveColors.Primary, RoundedCornerShape(16.dp))
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = EvolveColors.PrimaryLight)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "App Update v${versionInfo!!.latestApkVersionName} Available",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Tap to download the latest native APK",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EvolveColors.PrimaryLight
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = EvolveColors.PrimaryLight)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    isDownloadingUpdate -> "Downloading Update v$targetName..."
+                                    needsInstallPermission -> "Allow Evolve to Install Update"
+                                    downloadedApkFile != null -> "Update v$targetName Ready"
+                                    else -> "App Update v$targetName Available"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = when {
+                                    updateError != null -> updateError!!
+                                    isDownloadingUpdate -> "$updateProgressPct% complete — stay in the app"
+                                    needsInstallPermission -> "Enable \"Install unknown apps\" once, then it updates automatically"
+                                    downloadedApkFile != null -> "Tap Install to apply the update right now"
+                                    else -> "Downloads & updates right inside Evolve"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (updateError != null) Color(0xFFFCA5A5) else EvolveColors.PrimaryLight
+                            )
+                        }
+                        if (!isDownloadingUpdate) {
+                            IconButton(
+                                onClick = {
+                                    dismissUpdateBanner = true
+                                    forceShowUpdateBanner = false
+                                    updateError = null
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = EvolveColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
-                    IconButton(onClick = { dismissUpdateBanner = true }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = EvolveColors.TextSecondary, modifier = Modifier.size(16.dp))
+
+                    if (isDownloadingUpdate) {
+                        LinearProgressIndicator(
+                            progress = { updateProgressPct / 100f },
+                            color = EvolveColors.PrimaryLight,
+                            trackColor = EvolveColors.Border,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Button(
+                                onClick = {
+                                    if (needsInstallPermission) {
+                                        installPermissionLauncher.launch(
+                                            InAppUpdater.buildInstallPermissionIntent(context)
+                                        )
+                                    } else {
+                                        triggerInAppApkUpdate()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EvolveColors.Primary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = when {
+                                        needsInstallPermission -> "Allow & Update"
+                                        downloadedApkFile != null -> "Install Update"
+                                        updateError != null -> "Retry Download"
+                                        else -> "Update Now"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
             }
