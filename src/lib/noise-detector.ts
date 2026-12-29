@@ -164,18 +164,47 @@ export function playNoiseAlertSound(sharedCtx?: AudioContext | null) {
   }
 }
 
+interface EvolveNoiseBridge {
+  startNoiseMonitor?: () => string;
+  stopNoiseMonitor?: () => void;
+  getNoiseScore?: () => number;
+  getNoiseError?: () => string;
+}
+
+let sharedUnlockedAudioCtx: AudioContext | null = null;
+
+/**
+ * Unlocks a shared Web Audio `AudioContext` synchronously inside a user tap gesture
+ * so Android WebView / iOS Safari never leave the noise analyser suspended at 0%.
+ */
+export function unlockNoiseAudioContext(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedUnlockedAudioCtx || sharedUnlockedAudioCtx.state === 'closed') {
+      sharedUnlockedAudioCtx = new AudioCtx();
+    }
+    if (sharedUnlockedAudioCtx.state === 'suspended') {
+      sharedUnlockedAudioCtx.resume().catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Starts continuous real-time ambient room noise monitoring with gradual
  * green-to-red color readings and hysteresis auto-pause / auto-resume events.
+ * Uses native Android `AudioRecord` inside Evolve APK v3.7.0+ for maximum reliability,
+ * and falls back cleanly to Web Audio API on browsers and older APKs.
  */
 export async function startContinuousNoiseMonitor(
   options: ContinuousNoiseMonitorOptions = {}
 ): Promise<ContinuousNoiseHandle | { error: 'permission_denied' | 'not_supported' | 'device_error' }> {
-  if (
-    typeof window === 'undefined' ||
-    typeof navigator === 'undefined' ||
-    !navigator.mediaDevices?.getUserMedia
-  ) {
+  if (typeof window === 'undefined') {
     return { error: 'not_supported' };
   }
 
@@ -184,24 +213,118 @@ export async function startContinuousNoiseMonitor(
   const redSustainTicks = options.redSustainTicks ?? 5; // ~0.9s sustained loud noise
   const quietSustainTicks = options.quietSustainTicks ?? 6; // ~1.1s sustained non-red quiet
 
+  // 1) Prefer hardware-level Android AudioRecord when running inside Evolve APK v3.7.0+
+  const androidBridge = (window as unknown as { EvolveAndroid?: EvolveNoiseBridge }).EvolveAndroid;
+  if (
+    androidBridge &&
+    typeof androidBridge.startNoiseMonitor === 'function' &&
+    typeof androidBridge.getNoiseScore === 'function'
+  ) {
+    const startStatus = androidBridge.startNoiseMonitor();
+    if (startStatus === 'ok' || startStatus === 'permission_requested') {
+      let redStreak = 0;
+      let quietStreak = 0;
+      let inRedState = Boolean(options.initialPausedByNoise);
+      let alarmEchoMuteUntilMs = 0;
+      let stopped = false;
+
+      const timer = setInterval(() => {
+        if (stopped) return;
+        if (Date.now() < alarmEchoMuteUntilMs) return;
+
+        const nativeErr = androidBridge.getNoiseError?.() || '';
+        if (nativeErr === 'permission_denied' || nativeErr === 'device_error') {
+          return;
+        }
+
+        const rawScore = Number(androidBridge.getNoiseScore?.() ?? 0);
+        const roundedScore = Math.max(0, Math.min(100, Math.round(rawScore)));
+        const evaluation = evaluateNoiseLevel(roundedScore, threshold);
+        options.onReading?.(evaluation);
+
+        if (evaluation.isRed) {
+          redStreak += 1;
+          quietStreak = 0;
+          if (!inRedState && redStreak >= redSustainTicks) {
+            inRedState = true;
+            alarmEchoMuteUntilMs = Date.now() + 2300;
+            options.onEnterRed?.(evaluation, sharedUnlockedAudioCtx);
+          }
+        } else {
+          redStreak = 0;
+          const resumeCeiling = Math.max(1, Math.round(threshold * 0.85));
+          if (inRedState && roundedScore <= resumeCeiling) {
+            quietStreak += 1;
+            if (quietStreak >= quietSustainTicks) {
+              inRedState = false;
+              quietStreak = 0;
+              options.onExitRed?.(evaluation);
+            }
+          } else if (!inRedState) {
+            quietStreak = 0;
+          }
+        }
+      }, sampleIntervalMs);
+
+      return {
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          clearInterval(timer);
+          try {
+            androidBridge.stopNoiseMonitor?.();
+          } catch {
+            // ignore
+          }
+        },
+        updateThreshold: (nextThreshold: number) => {
+          threshold = Math.max(5, Math.min(100, Math.round(nextThreshold || 32)));
+        },
+      };
+    }
+    if (startStatus === 'permission_denied') {
+      return { error: 'permission_denied' };
+    }
+    // Otherwise fall through to Web Audio fallback below
+  }
+
+  // 2) Web Audio API fallback (desktop/mobile browsers & older APKs)
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    return { error: 'not_supported' };
+  }
+
   let stream: MediaStream | null = null;
   let audioCtx: AudioContext | null = null;
 
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-    });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+    } catch (constraintErr: unknown) {
+      const name = (constraintErr as { name?: string })?.name;
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        throw constraintErr;
+      }
+      // Samsung / Android WebView HALs often reject disabled DSP flags — retry with plain `{ audio: true }`
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
 
     const AudioContextClass =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    audioCtx = new AudioContextClass();
+    if (sharedUnlockedAudioCtx && sharedUnlockedAudioCtx.state !== 'closed') {
+      audioCtx = sharedUnlockedAudioCtx;
+    } else {
+      audioCtx = new AudioContextClass();
+      sharedUnlockedAudioCtx = audioCtx;
+    }
     if (audioCtx.state === 'suspended') {
-      await audioCtx.resume();
+      await audioCtx.resume().catch(() => {});
     }
 
     const source = audioCtx.createMediaStreamSource(stream);
@@ -220,6 +343,10 @@ export async function startContinuousNoiseMonitor(
 
     const timer = setInterval(() => {
       if (stopped) return;
+
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
 
       // Avoid feeding the laptop speaker's own 2.2s Red alarm burst back into quiet hysteresis
       if (Date.now() < alarmEchoMuteUntilMs) {
@@ -273,8 +400,12 @@ export async function startContinuousNoiseMonitor(
         stopped = true;
         clearInterval(timer);
         try {
+          source.disconnect();
+        } catch {
+          // ignore
+        }
+        try {
           stream?.getTracks().forEach((track) => track.stop());
-          audioCtx?.close().catch(() => {});
         } catch {
           // ignore cleanup failure
         }
@@ -286,7 +417,6 @@ export async function startContinuousNoiseMonitor(
   } catch (err: unknown) {
     try {
       stream?.getTracks().forEach((track) => track.stop());
-      audioCtx?.close().catch(() => {});
     } catch {
       // ignore
     }

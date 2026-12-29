@@ -25,6 +25,7 @@ import {
   evaluateNoiseLevel,
   playNoiseAlertSound,
   startContinuousNoiseMonitor,
+  unlockNoiseAudioContext,
   type ContinuousNoiseHandle,
   type NoiseLevelEvaluation,
 } from '@/lib/noise-detector';
@@ -183,6 +184,8 @@ export default function DailyPlannerView({
 
   // Live Continuous Noise Guard State (Green -> Red meter during active study timer)
   const [isCheckingNoise, setIsCheckingNoise] = useState(false);
+  const [noiseMonitorError, setNoiseMonitorError] = useState<string | null>(null);
+  const [noiseMonitorRetryNonce, setNoiseMonitorRetryNonce] = useState(0);
   const [isNoisyAlertOpen, setIsNoisyAlertOpen] = useState(false);
   const [detectedNoiseScore, setDetectedNoiseScore] = useState<number>(0);
   const [liveNoiseEval, setLiveNoiseEval] = useState<NoiseLevelEvaluation>(() =>
@@ -699,6 +702,9 @@ export default function DailyPlannerView({
     }
 
     const isBreak = session.session_type === 'break';
+    if (!isBreak) {
+      unlockNoiseAudioContext();
+    }
     pausedByNoiseRef.current = false;
     setPausedByNoise(false);
     // Keep breaks un-locked & non-blocking so user moves freely in and out of the app
@@ -930,6 +936,7 @@ export default function DailyPlannerView({
     let cancelled = false;
     const threshold = getThresholdForSensitivity(preferences.noiseSensitivity);
     setIsCheckingNoise(true);
+    setNoiseMonitorError(null);
 
     startContinuousNoiseMonitor({
       thresholdScore: threshold,
@@ -1005,10 +1012,16 @@ export default function DailyPlannerView({
         if (result.error === 'permission_denied') {
           setMicPermissionState('denied');
           setLastNoiseCheckStatus('Mic blocked');
+          setNoiseMonitorError('Microphone permission is blocked. Allow mic access to enable Live Noise Guard.');
+        } else if (result.error === 'not_supported') {
+          setNoiseMonitorError('Live microphone monitoring is unavailable in this browser/app view.');
+        } else {
+          setNoiseMonitorError('Could not read the microphone right now. Tap Retry to restart.');
         }
         return;
       }
       setMicPermissionState('granted');
+      setNoiseMonitorError(null);
       noiseMonitorRef.current = result;
     });
 
@@ -1018,7 +1031,7 @@ export default function DailyPlannerView({
       noiseMonitorRef.current = null;
       setIsCheckingNoise(false);
     };
-  }, [shouldMonitorNoise, preferences.noiseSensitivity, getThresholdForSensitivity, supabase]);
+  }, [shouldMonitorNoise, preferences.noiseSensitivity, getThresholdForSensitivity, supabase, noiseMonitorRetryNonce]);
 
   // Timer Tick handler (1s interval)
   useEffect(() => {
@@ -1586,12 +1599,24 @@ export default function DailyPlannerView({
                 {/* Live Continuous Green-to-Red Noise Guard (During Study Sessions) */}
                 {!isBreakSession && preferences.noiseGuardEnabled !== false && (
                   <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2.5">
-                    {micPermissionState === 'denied' ? (
-                      <div className="flex items-center justify-center">
+                    {micPermissionState === 'denied' || noiseMonitorError ? (
+                      <div className="flex flex-wrap items-center justify-center gap-2">
                         <span className="text-xs font-medium px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1.5">
-                          <MicOff className="w-3.5 h-3.5 text-rose-400" />
-                          <span>Mic Blocked • Noise Guard unavailable</span>
+                          <MicOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          <span>{noiseMonitorError || 'Mic Blocked • Noise Guard unavailable'}</span>
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            unlockNoiseAudioContext();
+                            setMicPermissionState('prompt');
+                            setNoiseMonitorError(null);
+                            setNoiseMonitorRetryNonce((n) => n + 1);
+                          }}
+                          className="text-xs font-semibold px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white transition"
+                        >
+                          Retry Mic
+                        </button>
                       </div>
                     ) : (
                       <div
@@ -1666,6 +1691,9 @@ export default function DailyPlannerView({
                   onClick={() => {
                     if (isCompletingSession) return;
                     const nextRunning = !timerRunning;
+                    if (nextRunning) {
+                      unlockNoiseAudioContext();
+                    }
                     // Manual click clears automatic noise-pause state cleanly
                     pausedByNoiseRef.current = false;
                     setPausedByNoise(false);
@@ -1874,6 +1902,7 @@ export default function DailyPlannerView({
                   disabled={isCompletingSession}
                   onClick={() => {
                     if (isCompletingSession) return;
+                    unlockNoiseAudioContext();
                     pausedByNoiseRef.current = false;
                     setPausedByNoise(false);
                     setTimerRunning(true);

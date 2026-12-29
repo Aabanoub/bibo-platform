@@ -270,7 +270,20 @@ private fun EvolveWebAppShell(
         pendingWebPermissionReq = null
         if (req != null) {
             val anyGranted = grants.values.any { it }
-            if (anyGranted) req.grant(req.resources) else req.deny()
+            (context as? Activity)?.runOnUiThread {
+                try {
+                    if (anyGranted) req.grant(req.resources) else req.deny()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    val noiseMicPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            NativeNoiseMonitor.start(context)
         }
     }
 
@@ -480,11 +493,38 @@ private fun EvolveWebAppShell(
             fun stopFocusBlock() {
                 FocusBlockerPrefs.stopBlocking(context)
             }
+
+            @JavascriptInterface
+            fun startNoiseMonitor(): String {
+                if (!NativeNoiseMonitor.hasMicPermission(context)) {
+                    (context as? Activity)?.runOnUiThread {
+                        noiseMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                    return "permission_requested"
+                }
+                return if (NativeNoiseMonitor.start(context)) {
+                    "ok"
+                } else {
+                    NativeNoiseMonitor.getError() ?: "device_error"
+                }
+            }
+
+            @JavascriptInterface
+            fun stopNoiseMonitor() {
+                NativeNoiseMonitor.stop()
+            }
+
+            @JavascriptInterface
+            fun getNoiseScore(): Int = NativeNoiseMonitor.getScore()
+
+            @JavascriptInterface
+            fun getNoiseError(): String = NativeNoiseMonitor.getError() ?: ""
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            NativeNoiseMonitor.stop()
             webViewRef?.destroy()
         }
     }
@@ -634,6 +674,11 @@ private fun EvolveWebAppShell(
 
                         override fun onPermissionRequest(request: PermissionRequest?) {
                             val req = request ?: return
+                            val originHost = req.origin?.host?.lowercase() ?: ""
+                            if (originHost.isNotEmpty() && originHost != webHost) {
+                                req.deny()
+                                return
+                            }
                             val needed = mutableListOf<String>()
                             if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
                                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
@@ -645,11 +690,26 @@ private fun EvolveWebAppShell(
                             ) {
                                 needed.add(Manifest.permission.CAMERA)
                             }
-                            if (needed.isEmpty()) {
-                                req.grant(req.resources)
-                            } else {
-                                pendingWebPermissionReq = req
-                                mediaPermissionLauncher.launch(needed.toTypedArray())
+                            (context as? Activity)?.runOnUiThread {
+                                try {
+                                    if (needed.isEmpty()) {
+                                        req.grant(req.resources)
+                                    } else {
+                                        pendingWebPermissionReq = req
+                                        mediaPermissionLauncher.launch(needed.toTypedArray())
+                                    }
+                                } catch (_: Exception) {
+                                    try {
+                                        req.deny()
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }
+                        }
+
+                        override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                            if (pendingWebPermissionReq == request) {
+                                pendingWebPermissionReq = null
                             }
                         }
                     }
