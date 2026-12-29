@@ -25,7 +25,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,17 +46,16 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,7 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -233,6 +237,17 @@ private fun EvolveWebAppShell(
         requestNotificationsIfNeeded()
         val info = withContext(Dispatchers.IO) { EvolveApiClient.getVersionModel(context) }
         if (info != null) versionInfo = info
+    }
+
+    var isSlowLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(isInitialLoading) {
+        if (isInitialLoading) {
+            isSlowLoading = false
+            delay(7_000L)
+            if (isInitialLoading) isSlowLoading = true
+        } else {
+            isSlowLoading = false
+        }
     }
 
     LaunchedEffect(pendingUri) {
@@ -504,6 +519,11 @@ private fun EvolveWebAppShell(
         )
 
         if (isInitialLoading) {
+            val appLogoBitmap = remember {
+                AppCompatResources.getDrawable(context, R.mipmap.ic_launcher)
+                    ?.toBitmap(192, 192)
+                    ?.asImageBitmap()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -511,33 +531,35 @@ private fun EvolveWebAppShell(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(EvolveColors.PrimarySoft)
-                            .border(1.dp, EvolveColors.Primary.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                    if (appLogoBitmap != null) {
+                        Image(
+                            bitmap = appLogoBitmap,
                             contentDescription = "Evolve",
-                            tint = EvolveColors.PrimaryLight,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                        )
+                    } else {
+                        Text(
+                            text = "Evolve",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = EvolveColors.TextPrimary
                         )
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Evolve",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = EvolveColors.TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = EvolveColors.Primary,
-                        strokeWidth = 2.5.dp
-                    )
+
+                    if (isSlowLoading) {
+                        Spacer(modifier = Modifier.height(20.dp))
+                        OutlinedButton(
+                            onClick = {
+                                isSlowLoading = false
+                                webViewRef?.reload()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reload")
+                        }
+                    }
                 }
             }
         }

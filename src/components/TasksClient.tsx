@@ -3314,120 +3314,145 @@ export default function TasksClient({
                           <div className={`h-1 w-full bg-gradient-to-r ${colorCfg.gradient} opacity-85`} />
 
                           {/* Folder Header */}
-                          <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-3">
-                            <div className="flex items-start justify-between gap-2.5">
-                              <div
-                                onClick={() => toggleExpandFolder(folder.id)}
-                                className="flex items-center gap-3 cursor-pointer select-none group min-w-0 flex-1"
-                              >
+                          <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-2.5 sm:gap-3">
+                            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+                              <div className="flex flex-col gap-2 min-w-0 flex-1">
+                                {/* Top row: Icon + full-width Title + Mobile Expand Chevron */}
                                 <div
-                                  className={`p-2.5 rounded-xl border shrink-0 transition-transform group-hover:scale-105 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
+                                  onClick={() => toggleExpandFolder(folder.id)}
+                                  className="flex items-center gap-3 cursor-pointer select-none group min-w-0"
                                 >
-                                  <IconComp className="w-4 h-4 sm:w-5 sm:h-5" />
-                                </div>
+                                  <div
+                                    className={`p-2 sm:p-2.5 rounded-xl border shrink-0 transition-transform group-hover:scale-105 ${colorCfg.bg} ${colorCfg.border} ${colorCfg.text}`}
+                                  >
+                                    <IconComp className="w-4 h-4 sm:w-5 sm:h-5" />
+                                  </div>
 
-                                <div className="min-w-0 flex-1">
-                                  <h3 className="font-bold text-sm sm:text-base text-white truncate group-hover:text-blue-300 transition-colors">
+                                  <h3 className="font-bold text-sm sm:text-base text-white truncate flex-1 min-w-0 group-hover:text-blue-300 transition-colors">
                                     {folder.name}
                                   </h3>
-                                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                                    {countdown && (
-                                      <span
-                                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                                          countdown.isOverdue
-                                            ? 'bg-red-500/15 text-red-300 border-red-500/30'
-                                            : countdown.isToday
-                                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse'
-                                            : 'bg-blue-500/15 text-blue-200 border-blue-500/30'
-                                        }`}
-                                      >
-                                        <Calendar className="w-3 h-3 shrink-0" />
-                                        <span>{countdown.formattedDate}</span>
-                                        <span className="text-[10px] opacity-80">({countdown.label})</span>
-                                      </span>
-                                    )}
 
-                                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60 font-medium font-mono">
-                                      {completedCount}/{totalCount} ({progressPct}%)
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleExpandFolder(folder.id);
+                                    }}
+                                    aria-label={isCollapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
+                                    className="sm:hidden p-1.5 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+                                    title={isCollapsed ? 'Expand folder' : 'Collapse folder'}
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronDown className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronUp className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
+
+                                {/* Full-width single-line badges row */}
+                                <div
+                                  onClick={() => toggleExpandFolder(folder.id)}
+                                  className="flex items-center gap-1.5 flex-wrap cursor-pointer select-none"
+                                >
+                                  {countdown && (
+                                    <span
+                                      className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                                        countdown.isOverdue
+                                          ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                                          : countdown.isToday
+                                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse'
+                                          : 'bg-blue-500/15 text-blue-200 border-blue-500/30'
+                                      }`}
+                                    >
+                                      <Calendar className="w-3 h-3 shrink-0" />
+                                      <span>{countdown.formattedDate}</span>
+                                      <span className="text-[10px] opacity-80">({countdown.label})</span>
                                     </span>
+                                  )}
 
-                                    {totalCount > 0 && folderDuration.remainingMinutes > 0 && (
-                                      <span
-                                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono"
-                                        title={`Total estimated time to finish remaining tasks in ${folder.name}`}
-                                      >
-                                        <Clock className="w-3 h-3 shrink-0 text-amber-400" />
-                                        <span>{formatEstimatedMinutes(folderDuration.remainingMinutes)} left</span>
-                                      </span>
-                                    )}
+                                  <span className="whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60 font-medium font-mono">
+                                    {completedCount}/{totalCount} ({progressPct}%)
+                                  </span>
 
-                                    {totalCount > 0 && folderDuration.remainingMinutes === 0 && (
-                                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium font-mono">
-                                        <Clock className="w-3 h-3 shrink-0" />
-                                        <span>Done ({formatEstimatedMinutes(folderDuration.totalMinutes)})</span>
-                                      </span>
-                                    )}
-                                  </div>
+                                  {totalCount > 0 && folderDuration.remainingMinutes > 0 && (
+                                    <span
+                                      className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono"
+                                      title={`Total estimated time to finish remaining tasks in ${folder.name}`}
+                                    >
+                                      <Clock className="w-3 h-3 shrink-0 text-amber-400" />
+                                      <span>{formatEstimatedMinutes(folderDuration.remainingMinutes)} left</span>
+                                    </span>
+                                  )}
+
+                                  {totalCount > 0 && folderDuration.remainingMinutes === 0 && (
+                                    <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium font-mono">
+                                      <Clock className="w-3 h-3 shrink-0" />
+                                      <span>Done ({formatEstimatedMinutes(folderDuration.totalMinutes)})</span>
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 
-                              {/* Touch-Friendly Controls */}
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => setCurriculumFolder(folder)}
-                                  className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
-                                  title={`Curriculum files for ${folder.name}`}
-                                >
-                                  <BookOpen className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">
-                                    {matCount > 0 ? `Files (${matCount})` : 'Curriculum'}
-                                  </span>
-                                </button>
+                              {/* Touch-Friendly Action Controls (bottom row on mobile, right-aligned on desktop) */}
+                              <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 border-t border-slate-800/60 pt-2.5 sm:border-t-0 sm:pt-0">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setCurriculumFolder(folder)}
+                                    className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all active:scale-95"
+                                    title={`Curriculum files for ${folder.name}`}
+                                  >
+                                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{matCount > 0 ? `Files (${matCount})` : 'Curriculum'}</span>
+                                  </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => openCreateTaskModal(folder.id)}
-                                  className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
-                                  title={`Add task to ${folder.name}`}
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Add</span>
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openCreateTaskModal(folder.id)}
+                                    className="px-2.5 py-1.5 min-h-[34px] lg:min-h-[30px] rounded-xl bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all active:scale-95"
+                                    title={`Add task to ${folder.name}`}
+                                  >
+                                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Add</span>
+                                  </button>
+                                </div>
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleOpenEditFolder(folder, e)}
-                                  aria-label={`Edit folder ${folder.name}`}
-                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                                  title="Edit folder"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenEditFolder(folder, e)}
+                                    aria-label={`Edit folder ${folder.name}`}
+                                    className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                                    title="Edit folder"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleOpenDeleteFolder(folder, e)}
-                                  aria-label={`Delete folder ${folder.name}`}
-                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
-                                  title="Delete folder"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenDeleteFolder(folder, e)}
+                                    aria-label={`Delete folder ${folder.name}`}
+                                    className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
+                                    title="Delete folder"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => toggleExpandFolder(folder.id)}
-                                  aria-label={isCollapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
-                                  className="p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                                  title={isCollapsed ? 'Expand folder' : 'Collapse folder'}
-                                >
-                                  {isCollapsed ? (
-                                    <ChevronDown className="w-4 h-4" />
-                                  ) : (
-                                    <ChevronUp className="w-4 h-4" />
-                                  )}
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExpandFolder(folder.id)}
+                                    aria-label={isCollapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
+                                    className="hidden sm:flex p-1.5 min-w-[34px] min-h-[34px] lg:min-w-[28px] lg:min-h-[28px] items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                                    title={isCollapsed ? 'Expand folder' : 'Collapse folder'}
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronDown className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronUp className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
                               </div>
                             </div>
 
@@ -3561,11 +3586,11 @@ export default function TasksClient({
                                     General Tasks
                                   </h3>
                                   <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
+                                    <span className="whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
                                       {completedCount}/{totalCount} ({progressPct}%)
                                     </span>
                                     {totalCount > 0 && unfiledDuration.remainingMinutes > 0 && (
-                                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono">
+                                      <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono">
                                         <Clock className="w-3 h-3 shrink-0 text-amber-400" />
                                         <span>{formatEstimatedMinutes(unfiledDuration.remainingMinutes)} left</span>
                                       </span>

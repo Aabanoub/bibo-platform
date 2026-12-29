@@ -5,8 +5,8 @@ import { isTaskOverdue, calculateTaskScore } from '@/lib/task-utils';
 import { toLocalDateStr } from '@/lib/date-utils';
 
 export const ANDROID_APP_PACKAGE = 'com.evolve.lifeos';
-export const LATEST_APK_VERSION_CODE = 3;
-export const LATEST_APK_VERSION_NAME = '3.0.0';
+export const LATEST_APK_VERSION_CODE = 4;
+export const LATEST_APK_VERSION_NAME = '3.0.1';
 export const APK_DOWNLOAD_URL =
   'https://github.com/Aabanoub/bibo-platform/releases/download/latest-apk/Evolve-Android.apk';
 export const APK_RELEASES_PAGE_URL =
