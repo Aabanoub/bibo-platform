@@ -16,6 +16,8 @@ import {
   PRIORITIES,
   PRIORITY_CONFIG,
   compareTasksByCustomOrder,
+  computeFolderDurationSummary,
+  formatEstimatedMinutes,
   type SortOption,
   type TabOption,
   calculateTaskScore,
@@ -2187,13 +2189,23 @@ export default function TasksClient({
   }, [folders]);
 
   const folderStatsMap = useMemo(() => {
-    const map = new Map<string, { total: number; done: number; percent: number }>();
+    const map = new Map<
+      string,
+      { total: number; done: number; percent: number; remainingMinutes: number; totalMinutes: number }
+    >();
     for (const f of folders) {
       const inFolder = tasks.filter((t) => t.folder_id === f.id);
       const done = inFolder.filter((t) => t.status === 'done').length;
       const total = inFolder.length;
       const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-      map.set(f.id, { total, done, percent });
+      const durationSummary = computeFolderDurationSummary(inFolder);
+      map.set(f.id, {
+        total,
+        done,
+        percent,
+        remainingMinutes: durationSummary.remainingMinutes,
+        totalMinutes: durationSummary.totalMinutes,
+      });
     }
     return map;
   }, [folders, tasks]);
@@ -2985,6 +2997,21 @@ export default function TasksClient({
                     <option value="urgent">Urgent</option>
                   </select>
 
+                  <select
+                    aria-label="Estimated duration for quick-added task"
+                    value={quickEstimatedDuration}
+                    onChange={(e) => setQuickEstimatedDuration(Number(e.target.value))}
+                    className="rounded-xl bg-slate-950/80 border border-slate-800 px-2.5 py-2 text-xs text-slate-300 focus:outline-none focus:border-blue-500/60"
+                    title="Estimated time needed"
+                  >
+                    <option value={15}>15m</option>
+                    <option value={30}>30m</option>
+                    <option value={45}>45m</option>
+                    <option value={60}>1h</option>
+                    <option value={90}>1.5h</option>
+                    <option value={120}>2h</option>
+                  </select>
+
                   <button
                     type="submit"
                     disabled={!quickTitle.trim() || submittingQuick}
@@ -3234,6 +3261,7 @@ export default function TasksClient({
                       const completedCount = folderTasks.filter((t) => t.status === 'done').length;
                       const totalCount = folderTasks.length;
                       const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+                      const folderDuration = computeFolderDurationSummary(folderTasks);
                       const colorCfg = FOLDER_COLORS[folder.color] || FOLDER_COLORS.blue;
                       const countdown = folder.due_date
                         ? getFolderCountdown(
@@ -3322,6 +3350,23 @@ export default function TasksClient({
                                     <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60 font-medium font-mono">
                                       {completedCount}/{totalCount} ({progressPct}%)
                                     </span>
+
+                                    {totalCount > 0 && folderDuration.remainingMinutes > 0 && (
+                                      <span
+                                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono"
+                                        title={`Total estimated time to finish remaining tasks in ${folder.name}`}
+                                      >
+                                        <Clock className="w-3 h-3 shrink-0 text-amber-400" />
+                                        <span>{formatEstimatedMinutes(folderDuration.remainingMinutes)} left</span>
+                                      </span>
+                                    )}
+
+                                    {totalCount > 0 && folderDuration.remainingMinutes === 0 && (
+                                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium font-mono">
+                                        <Clock className="w-3 h-3 shrink-0" />
+                                        <span>Done ({formatEstimatedMinutes(folderDuration.totalMinutes)})</span>
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -3488,6 +3533,7 @@ export default function TasksClient({
                       const completedCount = unfiledTasks.filter((t) => t.status === 'done').length;
                       const totalCount = unfiledTasks.length;
                       const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+                      const unfiledDuration = computeFolderDurationSummary(unfiledTasks);
                       const isExpanded = Boolean(expandedFolders['unfiled']);
                       const isCollapsed = !isExpanded;
 
@@ -3518,6 +3564,12 @@ export default function TasksClient({
                                     <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 font-medium font-mono">
                                       {completedCount}/{totalCount} ({progressPct}%)
                                     </span>
+                                    {totalCount > 0 && unfiledDuration.remainingMinutes > 0 && (
+                                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono">
+                                        <Clock className="w-3 h-3 shrink-0 text-amber-400" />
+                                        <span>{formatEstimatedMinutes(unfiledDuration.remainingMinutes)} left</span>
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -3688,7 +3740,13 @@ export default function TasksClient({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {folders.map((folder) => {
-                  const stats = folderStatsMap.get(folder.id) || { total: 0, done: 0, percent: 0 };
+                  const stats = folderStatsMap.get(folder.id) || {
+                    total: 0,
+                    done: 0,
+                    percent: 0,
+                    remainingMinutes: 0,
+                    totalMinutes: 0,
+                  };
                   const isSelected = selectedFolderId === folder.id;
                   return (
                     <TaskFolderCard
@@ -3696,6 +3754,8 @@ export default function TasksClient({
                       folder={folder}
                       totalTasks={stats.total}
                       completedTasks={stats.done}
+                      remainingMinutes={stats.remainingMinutes}
+                      totalMinutes={stats.totalMinutes}
                       curriculumCount={curriculumCountsByFolder[folder.id] || 0}
                       isSelected={isSelected}
                       onSelect={(fId) => {

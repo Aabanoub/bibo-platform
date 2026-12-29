@@ -15,7 +15,7 @@ export default function AppSplashLoader() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const alreadyShown = sessionStorage.getItem('evolve_intro_shown');
-      if (alreadyShown === 'true') {
+      if (alreadyShown === 'true' || Boolean((window as any).EvolveAndroid)) {
         setMounted(false);
         return;
       }

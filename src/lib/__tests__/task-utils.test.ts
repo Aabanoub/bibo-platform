@@ -3,6 +3,8 @@ import type { Task, TaskFolder } from '@/types';
 import {
   calculateTaskScore,
   compareTasksByCustomOrder,
+  computeFolderDurationSummary,
+  formatEstimatedMinutes,
   getDaysOverdue,
   getEffectiveDueDate,
   isTaskDueToday,
@@ -92,5 +94,19 @@ describe('task-utils', () => {
 
     const sorted = [unnumbered, second, first].sort(compareTasksByCustomOrder);
     expect(sorted.map((t) => t.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('sums remaining estimated duration needed to finish unfinished tasks in a folder', () => {
+    const t1 = makeTask({ id: 't1', status: 'todo', estimated_duration: 45 });
+    const t2 = makeTask({ id: 't2', status: 'in_progress', estimated_duration: 120 });
+    const t3Done = makeTask({ id: 't3', status: 'done', estimated_duration: 60 });
+
+    const summary = computeFolderDurationSummary([t1, t2, t3Done]);
+    expect(summary.remainingMinutes).toBe(165);
+    expect(summary.totalMinutes).toBe(225);
+    expect(summary.remainingCount).toBe(2);
+    expect(formatEstimatedMinutes(summary.remainingMinutes)).toBe('2h 45m');
+    expect(formatEstimatedMinutes(60)).toBe('1h');
+    expect(formatEstimatedMinutes(45)).toBe('45m');
   });
 });

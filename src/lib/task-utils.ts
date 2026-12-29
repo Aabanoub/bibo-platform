@@ -15,6 +15,47 @@ export function compareTasksByCustomOrder(a: Task, b: Task): number {
   return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 }
 
+/**
+ * Sums remaining (unfinished) and total estimated study duration in minutes
+ * for a folder's tasks, defaulting unspecified durations to 30 minutes.
+ */
+export function computeFolderDurationSummary(
+  folderTasks: Pick<Task, 'status' | 'estimated_duration'>[]
+): {
+  remainingMinutes: number;
+  totalMinutes: number;
+  remainingCount: number;
+} {
+  let remainingMinutes = 0;
+  let totalMinutes = 0;
+  let remainingCount = 0;
+
+  for (const t of folderTasks) {
+    const mins =
+      typeof t.estimated_duration === 'number' && t.estimated_duration > 0
+        ? Math.round(t.estimated_duration)
+        : 30;
+    totalMinutes += mins;
+    if (t.status !== 'done') {
+      remainingMinutes += mins;
+      remainingCount += 1;
+    }
+  }
+
+  return { remainingMinutes, totalMinutes, remainingCount };
+}
+
+/**
+ * Formats a minute count into a concise duration label (e.g. `45m`, `2h`, `1h 30m`).
+ */
+export function formatEstimatedMinutes(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  if (safe < 60) return `${safe}m`;
+  const hrs = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return rem === 0 ? `${hrs}h` : `${hrs}h ${rem}m`;
+}
+
 export const PRIORITIES: TaskPriority[] = ['urgent', 'high', 'medium', 'low'];
 
 export const PRIORITY_CONFIG: Record<

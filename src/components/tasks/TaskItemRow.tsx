@@ -51,9 +51,9 @@ export interface TaskItemProps {
 }
 
 /**
- * Renders a minimalist task/lesson row with 1-tap completion, manual Up/Down &
- * drag-and-drop ordering, and 1-tap Focus Lockdown launch (freezing navigation
- * and enabling Noise Guard mic monitoring).
+ * Renders a responsive task/lesson card with full-width title and metadata on mobile,
+ * manual Up/Down & drag-and-drop ordering, and 1-tap Focus Lockdown launch
+ * without horizontal squeezing or overlapping pills.
  */
 export default function TaskItem({
   task,
@@ -93,7 +93,7 @@ export default function TaskItem({
       onDrop={() => onDrop?.()}
       onDragEnd={() => onDragEnd?.()}
       onClick={(e) => onEdit(task, e)}
-      className={`group relative flex items-start sm:items-center justify-between gap-2.5 sm:gap-3 p-3.5 sm:px-4 rounded-xl border transition-colors cursor-pointer ${
+      className={`group relative flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 p-3.5 sm:px-4 rounded-xl border transition-colors cursor-pointer ${
         isDragging
           ? 'opacity-40 border-dashed border-blue-500'
           : isDragTarget
@@ -107,8 +107,8 @@ export default function TaskItem({
                   : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60'
       }`}
     >
-      {/* LEFT: Reorder Controls + 1-Tap Checkbox & Content */}
-      <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+      {/* TOP / LEFT: Reorder Controls + 1-Tap Checkbox & Full-Width Task Details */}
+      <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 w-full sm:flex-1">
         {canReorder && !isDone && (
           <div
             onClick={(e) => e.stopPropagation()}
@@ -120,7 +120,7 @@ export default function TaskItem({
               onClick={(e) => onMoveUp?.(e)}
               aria-label="Move task up"
               title="Move up"
-              className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white disabled:opacity-20 disabled:pointer-events-none transition"
+              className="p-1 sm:p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white disabled:opacity-20 disabled:pointer-events-none transition"
             >
               <ChevronUp className="w-3.5 h-3.5" />
             </button>
@@ -136,7 +136,7 @@ export default function TaskItem({
               onClick={(e) => onMoveDown?.(e)}
               aria-label="Move task down"
               title="Move down"
-              className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white disabled:opacity-20 disabled:pointer-events-none transition"
+              className="p-1 sm:p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white disabled:opacity-20 disabled:pointer-events-none transition"
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </button>
@@ -151,7 +151,7 @@ export default function TaskItem({
             onToggleDone(task);
           }}
           aria-label={isDone ? 'Mark task as incomplete' : 'Mark task as done'}
-          className="shrink-0 -m-1.5 flex h-9 w-9 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
+          className="shrink-0 -m-1 flex h-9 w-9 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
           title={isDone ? 'Mark as incomplete' : 'Mark as done'}
         >
           <span
@@ -167,7 +167,7 @@ export default function TaskItem({
           </span>
         </button>
 
-        {/* Task Details */}
+        {/* Task Title + Metadata Chips (Full Width on Mobile) */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span
@@ -183,7 +183,7 @@ export default function TaskItem({
             </span>
 
             {isInProgress && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">
+              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium whitespace-nowrap">
                 In Progress
               </span>
             )}
@@ -193,7 +193,7 @@ export default function TaskItem({
             <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{task.description}</p>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
             {folder && (
               <button
                 type="button"
@@ -201,7 +201,7 @@ export default function TaskItem({
                   e.stopPropagation();
                   onSelectFolder?.(folder.id);
                 }}
-                className={`inline-flex items-center gap-1 min-h-[24px] text-[10px] font-semibold px-2 py-1 rounded-md border transition-all hover:scale-105 ${
+                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md border transition-all max-w-full ${
                   FOLDER_COLORS[folder.color]?.bg || 'bg-blue-500/15'
                 } ${FOLDER_COLORS[folder.color]?.text || 'text-blue-300'} ${
                   FOLDER_COLORS[folder.color]?.border || 'border-blue-500/30'
@@ -210,14 +210,14 @@ export default function TaskItem({
               >
                 {(() => {
                   const IconComp = FOLDER_ICONS[folder.icon]?.icon || Folder;
-                  return <IconComp className="w-2.5 h-2.5" />;
+                  return <IconComp className="w-2.5 h-2.5 shrink-0" />;
                 })()}
-                <span className="truncate max-w-[120px]">{folder.name}</span>
+                <span className="truncate max-w-[160px]">{folder.name}</span>
               </button>
             )}
 
             <span
-              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md whitespace-nowrap ${
                 PRIORITY_CONFIG[task.priority].badge
               }`}
             >
@@ -226,7 +226,7 @@ export default function TaskItem({
 
             {task.due_date && (
               <span
-                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md ${
+                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap ${
                   overdue
                     ? 'bg-red-500/20 text-red-300 border border-red-500/30 font-semibold'
                     : dueToday
@@ -235,27 +235,29 @@ export default function TaskItem({
                 }`}
               >
                 <Calendar className="w-3 h-3 shrink-0" />
-                {overdue
-                  ? `Overdue (${daysOverdue}d ago)`
-                  : dueToday
-                    ? 'Due Today'
-                    : parseLocalDate(task.due_date.slice(0, 10)).toLocaleDateString([], {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                <span>
+                  {overdue
+                    ? `Overdue (${daysOverdue}d)`
+                    : dueToday
+                      ? 'Due Today'
+                      : parseLocalDate(task.due_date.slice(0, 10)).toLocaleDateString([], {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                </span>
               </span>
             )}
 
             {task.estimated_duration && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/40">
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-800/70 text-slate-300 border border-slate-700/40 whitespace-nowrap">
                 <Clock className="w-2.5 h-2.5 shrink-0" />
-                {task.estimated_duration}m
+                <span>{task.estimated_duration}m</span>
               </span>
             )}
 
             {!task.due_date && folder?.due_date && folderCountdown && (
               <span
-                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border ${
+                className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md border whitespace-nowrap ${
                   folderCountdown.isOverdue
                     ? 'bg-red-500/15 text-red-300 border-red-500/30'
                     : folderCountdown.isToday
@@ -266,21 +268,22 @@ export default function TaskItem({
               >
                 <Calendar className="w-3 h-3 text-blue-400 shrink-0" />
                 <span>
-                  {folderType === 'regular' ? 'Due' : 'Exam'}: {folderCountdown.formattedDate}
+                  {folderType === 'regular' ? 'Due' : 'Exam'}: {folderCountdown.formattedDate} · {folderCountdown.label}
                 </span>
-                <span className="text-[10px] opacity-80">({folderCountdown.label})</span>
               </span>
             )}
 
             {task.reminder_at && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 font-medium px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20">
+              <span className="inline-flex items-center gap-1 text-[10px] text-amber-400 font-medium px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 whitespace-nowrap">
                 <Bell className="w-3 h-3 shrink-0" />
-                {new Date(task.reminder_at).toLocaleString([], {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}
+                <span>
+                  {new Date(task.reminder_at).toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </span>
                 {task.reminder_sent && (
                   <span className="text-[9px] text-slate-300 bg-slate-800 px-1 py-0.5 rounded border border-slate-700 ml-0.5">
                     Sent
@@ -292,8 +295,8 @@ export default function TaskItem({
         </div>
       </div>
 
-      {/* RIGHT: Focus Lockdown + Quick Action Buttons */}
-      <div className="flex items-center gap-1 shrink-0">
+      {/* BOTTOM (mobile) / RIGHT (sm+): Focus Lockdown + Action Buttons cleanly separated */}
+      <div className="flex items-center justify-between sm:justify-end gap-1.5 pt-2 sm:pt-0 border-t border-slate-800/70 sm:border-t-0 shrink-0 w-full sm:w-auto pl-7 sm:pl-0">
         {!isDone && onStartFocus && (
           <button
             type="button"
@@ -303,20 +306,20 @@ export default function TaskItem({
             }}
             aria-label={`Start Focus Lockdown for ${task.title}`}
             title="Start Focus Lockdown + Noise Guard sound test"
-            className="px-2.5 py-1.5 min-h-[34px] flex items-center gap-1 rounded-lg bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/35 text-[11px] font-semibold transition-colors"
+            className="px-2.5 py-1.5 min-h-[32px] flex items-center gap-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/35 text-[11px] font-semibold transition-colors whitespace-nowrap"
           >
-            <Lock className="w-3 h-3" aria-hidden="true" />
-            <span className="hidden xs:inline sm:inline">Focus</span>
+            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>Focus</span>
           </button>
         )}
 
-        <div className="flex items-center gap-0.5 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1 ml-auto sm:ml-0 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity">
           {!isDone && (
             <button
               type="button"
               onClick={(e) => onToggleInProgress(task, e)}
               aria-label={isInProgress ? 'Set back to To Do' : 'Mark as In Progress'}
-              className={`p-1.5 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-xs transition-colors ${
+              className={`p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-xs transition-colors ${
                 isInProgress
                   ? 'bg-blue-600/30 text-blue-300 hover:bg-blue-600/50'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -331,7 +334,7 @@ export default function TaskItem({
             type="button"
             onClick={(e) => onEdit(task, e)}
             aria-label="Edit task"
-            className="p-1.5 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             title="Edit task"
           >
             <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -342,7 +345,7 @@ export default function TaskItem({
             disabled={isDeleting}
             onClick={(e) => onDelete(task.id, e)}
             aria-label="Delete task"
-            className="p-1.5 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+            className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
             title="Delete task"
           >
             {isDeleting ? (

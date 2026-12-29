@@ -3,6 +3,7 @@
 import React from 'react';
 import type { TaskFolder } from '@/types';
 import { parseLocalDate } from '@/lib/date-utils';
+import { formatEstimatedMinutes } from '@/lib/task-utils';
 import {
   FOLDER_COLORS,
   FOLDER_ICONS,
@@ -94,6 +95,8 @@ interface TaskFolderCardProps {
   folder: TaskFolder;
   totalTasks: number;
   completedTasks: number;
+  remainingMinutes?: number;
+  totalMinutes?: number;
   curriculumCount?: number;
   isSelected: boolean;
   onSelect: (folderId: string) => void;
@@ -112,6 +115,8 @@ export default function TaskFolderCard({
   folder,
   totalTasks,
   completedTasks,
+  remainingMinutes = 0,
+  totalMinutes = 0,
   curriculumCount = 0,
   isSelected,
   onSelect,
@@ -225,15 +230,29 @@ export default function TaskFolderCard({
       <div className="mt-2 pt-2.5 border-t border-slate-800/80 space-y-2">
         {/* Progress Bar & Ratio */}
         <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-[11px] gap-2 flex-wrap">
             <span className="text-slate-400">
               {totalTasks === 0
                 ? 'No lessons yet'
                 : `${completedTasks} of ${totalTasks} lesson${totalTasks === 1 ? '' : 's'} done`}
             </span>
-            <span className="font-semibold text-slate-300 font-mono text-[11px]">
-              {percent}%
-            </span>
+            <div className="flex items-center gap-2 ml-auto">
+              {totalTasks > 0 && remainingMinutes > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-mono">
+                  <Clock className="w-2.5 h-2.5 shrink-0" />
+                  <span>{formatEstimatedMinutes(remainingMinutes)} left</span>
+                </span>
+              )}
+              {totalTasks > 0 && remainingMinutes === 0 && totalMinutes > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded-md font-mono">
+                  <Clock className="w-2.5 h-2.5 shrink-0" />
+                  <span>Done ({formatEstimatedMinutes(totalMinutes)})</span>
+                </span>
+              )}
+              <span className="font-semibold text-slate-300 font-mono text-[11px]">
+                {percent}%
+              </span>
+            </div>
           </div>
 
           <div className="h-1.5 w-full bg-[var(--bg-elevated)] rounded-full overflow-hidden">
