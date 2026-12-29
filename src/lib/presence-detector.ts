@@ -65,10 +65,11 @@ export function extractCenterSignature(
   width: number = FRAME_W,
   height: number = FRAME_H
 ): Uint8Array {
-  const x0 = Math.floor(width * 0.18);
-  const x1 = Math.floor(width * 0.82);
-  const y0 = Math.floor(height * 0.1);
-  const y1 = Math.floor(height * 0.92);
+  // Tightly frame head & upper torso so side walls don't dilute leaving-the-desk drops
+  const x0 = Math.floor(width * 0.24);
+  const x1 = Math.floor(width * 0.76);
+  const y0 = Math.floor(height * 0.12);
+  const y1 = Math.floor(height * 0.88);
 
   // Downsample into an 8x8 cell grid (64 cells * 3 channels = 192 bytes)
   const cols = 8;
@@ -120,7 +121,7 @@ export function computeSilhouetteSimilarity(
   const len = Math.min(baseline.length, current.length);
   if (len === 0) return 0;
 
-  // Mean luminance offset compensates for subtle auto-exposure or screen brightness shifts
+  // Mildly compensate tiny exposure flicker (±10 max) WITHOUT erasing a real person leaving!
   let meanBase = 0;
   let meanCurr = 0;
   for (let i = 0; i < len; i++) {
@@ -129,7 +130,8 @@ export function computeSilhouetteSimilarity(
   }
   meanBase /= len;
   meanCurr /= len;
-  const lumShift = meanCurr - meanBase;
+  const rawShift = meanCurr - meanBase;
+  const lumShift = Math.max(-10, Math.min(10, rawShift * 0.35));
 
   let matchingCells = 0;
   const totalCells = Math.floor(len / 3);
@@ -141,13 +143,13 @@ export function computeSilhouetteSimilarity(
     const db = Math.abs(current[i + 2] - lumShift - baseline[i + 2]);
     const cellDiff = (dr + dg + db) / 3;
     totalDist += cellDiff;
-    if (cellDiff < 32) {
+    if (cellDiff < 14) {
       matchingCells += 1;
     }
   }
 
   const avgDiff = totalDist / Math.max(1, totalCells);
-  const diffScore = Math.max(0, 100 - avgDiff * 1.65);
+  const diffScore = Math.max(0, 100 - avgDiff * 3.0);
   const cellRatioScore = (matchingCells / Math.max(1, totalCells)) * 100;
 
   return Math.max(0, Math.min(100, Math.round(diffScore * 0.55 + cellRatioScore * 0.45)));
@@ -167,11 +169,11 @@ export async function startPresenceMonitor(
     return { error: 'not_supported' };
   }
 
-  const sampleIntervalMs = options.sampleIntervalMs ?? 550;
-  const awaySustainTicks = options.awaySustainTicks ?? 5; // ~2.75s away -> auto-pause
-  const returnSustainTicks = options.returnSustainTicks ?? 3; // ~1.65s back -> auto-resume
-  const presenceThreshold = Math.max(30, Math.min(85, options.presenceThreshold ?? 56));
-  const resumeThreshold = Math.min(90, presenceThreshold + 8);
+  const sampleIntervalMs = options.sampleIntervalMs ?? 500;
+  const awaySustainTicks = options.awaySustainTicks ?? 4; // ~2.0s away -> auto-pause
+  const returnSustainTicks = options.returnSustainTicks ?? 3; // ~1.5s back -> auto-resume
+  const presenceThreshold = Math.max(35, Math.min(92, options.presenceThreshold ?? 72));
+  const resumeThreshold = Math.min(96, presenceThreshold + 6);
 
   let stream: MediaStream | null = null;
   let videoEl: HTMLVideoElement | null = null;
@@ -223,6 +225,7 @@ export async function startPresenceMonitor(
     }
 
     let baseline: Uint8Array | null = null;
+    let warmupTicks = 0;
     let calibrationSamples = 0;
     const calibrationAccumulator = new Float32Array(8 * 8 * 3);
     let awayStreak = 0;
@@ -263,6 +266,17 @@ export async function startPresenceMonitor(
         const sig = extractCenterSignature(frame, FRAME_W, FRAME_H);
 
         if (!baseline) {
+          // Skip first 2 frames so webcam auto-exposure settles before locking seated baseline
+          if (warmupTicks < 2) {
+            warmupTicks += 1;
+            options.onReading?.({
+              zone: 'calibrating',
+              confidence: warmupTicks * 20,
+              method: 'silhouette',
+              isPresent: true,
+            });
+            return;
+          }
           for (let i = 0; i < sig.length; i++) {
             calibrationAccumulator[i] += sig[i];
           }
@@ -275,7 +289,7 @@ export async function startPresenceMonitor(
           }
           options.onReading?.({
             zone: 'calibrating',
-            confidence: Math.round((calibrationSamples / 3) * 100),
+            confidence: 40 + Math.round((calibrationSamples / 3) * 60),
             method: 'silhouette',
             isPresent: true,
           });
@@ -333,6 +347,7 @@ export async function startPresenceMonitor(
       },
       recalibrate: () => {
         baseline = null;
+        warmupTicks = 0;
         calibrationSamples = 0;
         calibrationAccumulator.fill(0);
         awayStreak = 0;

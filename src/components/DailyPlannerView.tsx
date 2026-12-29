@@ -203,6 +203,7 @@ export default function DailyPlannerView({
   const pausedByCameraRef = useRef<boolean>(false);
   const [presenceReading, setPresenceReading] = useState<PresenceReading | null>(null);
   const [presenceError, setPresenceError] = useState<string | null>(null);
+  const [cameraThreshold, setCameraThreshold] = useState(72);
   const [presenceRetryNonce, setPresenceRetryNonce] = useState(0);
   const presenceMonitorRef = useRef<PresenceMonitorHandle | null>(null);
   const presenceVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -1091,6 +1092,7 @@ export default function DailyPlannerView({
     startPresenceMonitor({
       previewVideoEl: presenceVideoRef.current,
       initialAway: pausedByCameraRef.current,
+      presenceThreshold: cameraThreshold,
       onReading: (reading) => {
         if (cancelled) return;
         setPresenceReading(reading);
@@ -1168,7 +1170,7 @@ export default function DailyPlannerView({
       presenceMonitorRef.current?.stop();
       presenceMonitorRef.current = null;
     };
-  }, [shouldMonitorPresence, supabase, presenceRetryNonce]);
+  }, [shouldMonitorPresence, supabase, presenceRetryNonce, cameraThreshold]);
 
   // Timer Tick handler (1s interval)
   useEffect(() => {
@@ -1890,20 +1892,32 @@ export default function DailyPlannerView({
                                 : presenceReading?.zone === 'calibrating'
                                 ? 'Calibrating Camera Presence...'
                                 : presenceReading?.zone === 'away'
-                                ? 'Checking presence...'
-                                : 'Camera Presence • In Frame'}
+                                ? `Away detected (${presenceReading.confidence}%)`
+                                : presenceReading
+                                ? `In Frame • ${presenceReading.confidence}%`
+                                : 'Camera Presence Active'}
                             </span>
                           </div>
                           <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            On-device only • pauses when you leave &amp; resumes on return
+                            Trigger: below {cameraThreshold}% • On-device only
                           </p>
-                          <div className="flex items-center gap-2 mt-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                             <button
                               type="button"
                               onClick={() => presenceMonitorRef.current?.recalibrate()}
                               className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
                             >
                               Recalibrate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCameraThreshold((prev) => (prev === 72 ? 80 : prev === 80 ? 60 : 72))
+                              }
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700"
+                              title="Cycle sensitivity: Normal (72%), Strict (80%), Relaxed (60%)"
+                            >
+                              Sens: {cameraThreshold >= 80 ? 'High' : cameraThreshold <= 60 ? 'Low' : 'Med'}
                             </button>
                             <button
                               type="button"

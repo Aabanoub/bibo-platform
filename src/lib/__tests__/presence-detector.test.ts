@@ -16,21 +16,39 @@ function makeSolidFrame(r: number, g: number, b: number, width = 64, height = 48
 }
 
 describe('presence-detector', () => {
-  it('scores identical and brightness-shifted seated frames as high similarity', () => {
+  it('scores identical and slight exposure-flicker seated frames as present (>= 72)', () => {
     const baseFrame = makeSolidFrame(80, 100, 130);
-    // Simulate room slightly brightening by +20 while user sits still
-    const brighterFrame = makeSolidFrame(100, 120, 150);
+    // Subtle exposure flicker (+6 RGB) while sitting still reading
+    const flickerFrame = makeSolidFrame(86, 106, 136);
 
     const baseSig = extractCenterSignature(baseFrame);
-    const brightSig = extractCenterSignature(brighterFrame);
+    const flickerSig = extractCenterSignature(flickerFrame);
 
     expect(computeSilhouetteSimilarity(baseSig, baseSig)).toBe(100);
-    expect(computeSilhouetteSimilarity(baseSig, brightSig)).toBeGreaterThanOrEqual(90);
+    expect(computeSilhouetteSimilarity(baseSig, flickerSig)).toBeGreaterThanOrEqual(85);
   });
 
-  it('drops similarity sharply when user leaves center frame (empty chair/background)', () => {
+  it('drops sharply below 72 when user leaves a similarly-toned chair/room', () => {
+    // Subtle real-world case: user wearing dark neutral shirt in front of grey wall
+    const seatedFrame = makeSolidFrame(90, 92, 96);
+    for (let y = 10; y < 44; y++) {
+      for (let x = 22; x < 42; x++) {
+        const idx = (y * 64 + x) * 4;
+        seatedFrame[idx] = 62;
+        seatedFrame[idx + 1] = 65;
+        seatedFrame[idx + 2] = 72;
+      }
+    }
+    const emptyChairFrame = makeSolidFrame(90, 92, 96);
+
+    const seatedSig = extractCenterSignature(seatedFrame);
+    const emptySig = extractCenterSignature(emptyChairFrame);
+
+    expect(computeSilhouetteSimilarity(seatedSig, emptySig)).toBeLessThan(65);
+  });
+
+  it('drops well below 72 when user with bright shirt/face leaves frame', () => {
     const seatedFrame = makeSolidFrame(40, 45, 55);
-    // Paint bright skin/shirt silhouette in upper/lower center
     for (let y = 10; y < 44; y++) {
       for (let x = 20; x < 44; x++) {
         const idx = (y * 64 + x) * 4;
@@ -44,6 +62,6 @@ describe('presence-detector', () => {
     const seatedSig = extractCenterSignature(seatedFrame);
     const emptySig = extractCenterSignature(emptyChairFrame);
 
-    expect(computeSilhouetteSimilarity(seatedSig, emptySig)).toBeLessThan(40);
+    expect(computeSilhouetteSimilarity(seatedSig, emptySig)).toBeLessThan(35);
   });
 });
