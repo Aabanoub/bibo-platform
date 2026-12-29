@@ -37,9 +37,6 @@ const WeeklyForecastView = dynamic(() => import('@/components/WeeklyForecastView
 const SyllabusImportModal = dynamic(() => import('@/components/SyllabusImportModal'), {
   ssr: false,
 });
-const CurriculumBuilderModal = dynamic(() => import('@/components/CurriculumBuilderModal'), {
-  ssr: false,
-});
 const DeleteFolderDialog = dynamic(() => import('@/components/DeleteFolderDialog'), {
   ssr: false,
 });
@@ -88,7 +85,6 @@ import {
   FolderPlus,
   FolderOpen,
   BookOpen,
-  GraduationCap,
   Layers,
   BarChart2,
   FileDown,
@@ -145,7 +141,6 @@ export default function TasksClient({
   const [editingFolder, setEditingFolder] = useState<TaskFolder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<TaskFolder | null>(null);
   const [isSyllabusModalOpen, setIsSyllabusModalOpen] = useState(false);
-  const [isCurriculumModalOpen, setIsCurriculumModalOpen] = useState(false);
   const [dailyMood, setDailyMood] = useState<'great' | 'normal' | 'low'>('normal');
   const [dailyHoursAvailable, setDailyHoursAvailable] = useState<number>(4);
   const [isCheckInExpanded, setIsCheckInExpanded] = useState<boolean>(false);
@@ -2458,24 +2453,6 @@ export default function TasksClient({
                     role="menuitem"
                     onClick={() => {
                       setIsToolsMenuOpen(false);
-                      setIsCurriculumModalOpen(true);
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl hover:bg-cyan-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-cyan-200 transition-colors"
-                  >
-                    <GraduationCap className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <div>
-                      <p className="leading-tight">AI Course Builder</p>
-                      <p className="text-[10px] font-normal text-slate-400">
-                        Generate full study curriculum
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsToolsMenuOpen(false);
                       setIsSyllabusModalOpen(true);
                     }}
                     className="w-full px-3 py-2.5 rounded-xl hover:bg-purple-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-purple-200 transition-colors"
@@ -2487,19 +2464,6 @@ export default function TasksClient({
                         Turn notes or PDFs into lessons
                       </p>
                     </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsToolsMenuOpen(false);
-                      handleOpenCreateFolder();
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl hover:bg-blue-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-200 transition-colors"
-                  >
-                    <FolderPlus className="w-4 h-4 text-blue-400 shrink-0" />
-                    <span>New Subject Folder</span>
                   </button>
 
                   <button
@@ -3202,14 +3166,6 @@ export default function TasksClient({
                     </p>
                   </div>
                   <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setIsCurriculumModalOpen(true)}
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-cyan-500/30 shadow-sm active:scale-95"
-                    >
-                      <GraduationCap className="w-4 h-4 text-cyan-300" />
-                      <span>AI Course Builder</span>
-                    </button>
                     <button
                       type="button"
                       onClick={handleOpenCreateFolder}
@@ -4606,19 +4562,6 @@ export default function TasksClient({
               return [...uniqueNew, ...prev];
             });
             setExpandedFolders((prev) => ({ ...prev, [newFolder.id]: true }));
-          }}
-        />
-      )}
-
-      {isCurriculumModalOpen && (
-        <CurriculumBuilderModal
-          isOpen={isCurriculumModalOpen}
-          onClose={() => setIsCurriculumModalOpen(false)}
-          onCommitted={({ folder }) => {
-            setFolders((prev) => (prev.some((f) => f.id === folder.id) ? prev : [folder, ...prev]));
-            setExpandedFolders((prev) => ({ ...prev, [folder.id]: true }));
-            fetchTasks();
-            fetchScheduleAndProfile(plannerDate, { fullLookback: true });
           }}
         />
       )}
