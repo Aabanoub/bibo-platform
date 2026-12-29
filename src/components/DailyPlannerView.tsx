@@ -43,6 +43,12 @@ import {
   type PersistedTimerPause,
 } from '@/lib/timer-pause';
 import {
+  isLikelyDesktopOrLaptop,
+  startPresenceMonitor,
+  type PresenceMonitorHandle,
+  type PresenceReading,
+} from '@/lib/presence-detector';
+import {
   playStudyFinishedAlarm,
   playBreakFinishedAlarm,
 } from '@/lib/study-sound';
@@ -87,6 +93,8 @@ import {
   Loader2,
   Mic,
   MicOff,
+  Camera,
+  CameraOff,
   Volume2,
   VolumeX,
   AlertOctagon,
@@ -187,6 +195,27 @@ export default function DailyPlannerView({
   const [noiseMonitorError, setNoiseMonitorError] = useState<string | null>(null);
   const [noiseMonitorRetryNonce, setNoiseMonitorRetryNonce] = useState(0);
   const [isNoisyAlertOpen, setIsNoisyAlertOpen] = useState(false);
+
+  // Laptop Webcam Presence Guard State (auto-pauses when user leaves frame on laptop/desktop)
+  const [isLaptopDevice, setIsLaptopDevice] = useState(false);
+  const [cameraPresenceEnabled, setCameraPresenceEnabled] = useState(true);
+  const [pausedByCamera, setPausedByCamera] = useState(false);
+  const pausedByCameraRef = useRef<boolean>(false);
+  const [presenceReading, setPresenceReading] = useState<PresenceReading | null>(null);
+  const [presenceError, setPresenceError] = useState<string | null>(null);
+  const [presenceRetryNonce, setPresenceRetryNonce] = useState(0);
+  const presenceMonitorRef = useRef<PresenceMonitorHandle | null>(null);
+  const presenceVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    setIsLaptopDevice(isLikelyDesktopOrLaptop());
+    try {
+      const saved = window.localStorage.getItem('evolve_camera_presence_enabled');
+      if (saved === 'false') setCameraPresenceEnabled(false);
+    } catch {
+      // ignore
+    }
+  }, []);
   const [detectedNoiseScore, setDetectedNoiseScore] = useState<number>(0);
   const [liveNoiseEval, setLiveNoiseEval] = useState<NoiseLevelEvaluation>(() =>
     evaluateNoiseLevel(0, 32)
@@ -707,6 +736,8 @@ export default function DailyPlannerView({
     }
     pausedByNoiseRef.current = false;
     setPausedByNoise(false);
+    pausedByCameraRef.current = false;
+    setPausedByCamera(false);
     // Keep breaks un-locked & non-blocking so user moves freely in and out of the app
     setIsFreezeMinimized(isBreak);
     setActiveTimerSessionId(session.id);
@@ -844,6 +875,10 @@ export default function DailyPlannerView({
     if (isCompletingSession) return;
     pausedByNoiseRef.current = false;
     setPausedByNoise(false);
+    pausedByCameraRef.current = false;
+    setPausedByCamera(false);
+    setPresenceReading(null);
+    setPresenceError(null);
     setIsNoisyAlertOpen(false);
     setTimerRunning(false);
     setIsFreezeMinimized(false);
@@ -1032,6 +1067,108 @@ export default function DailyPlannerView({
       setIsCheckingNoise(false);
     };
   }, [shouldMonitorNoise, preferences.noiseSensitivity, getThresholdForSensitivity, supabase, noiseMonitorRetryNonce]);
+
+  // ── LAPTOP WEBCAM PRESENCE GUARD (on-device only; pauses when leaving frame, resumes on return) ──
+  const shouldMonitorPresence = Boolean(
+    activeTimerSessionId &&
+      activeNoiseSession?.session_type !== 'break' &&
+      isLaptopDevice &&
+      cameraPresenceEnabled &&
+      (timerRunning || pausedByCamera)
+  );
+
+  useEffect(() => {
+    if (!shouldMonitorPresence) {
+      presenceMonitorRef.current?.stop();
+      presenceMonitorRef.current = null;
+      setPresenceReading(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPresenceError(null);
+
+    startPresenceMonitor({
+      previewVideoEl: presenceVideoRef.current,
+      initialAway: pausedByCameraRef.current,
+      onReading: (reading) => {
+        if (cancelled) return;
+        setPresenceReading(reading);
+      },
+      onLeaveFrame: (reading) => {
+        if (cancelled) return;
+        pausedByCameraRef.current = true;
+        setPausedByCamera(true);
+        setPresenceReading(reading);
+        setTimerRunning(false);
+
+        const snap = timerSnapshotRef.current;
+        lockScreenTimerWidget.update(snap.timerSecondsLeft, false);
+        if (snap.userId && snap.activeTimerSessionId) {
+          const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
+          if (s) {
+            saveActiveTimerToDb(supabase, snap.userId, {
+              sessionId: s.id,
+              sessionType: s.session_type,
+              title: s.title,
+              durationMinutes: s.duration_minutes,
+              totalSeconds: snap.timerTotalDuration,
+              secondsLeft: snap.timerSecondsLeft,
+              isRunning: false,
+            });
+          }
+        }
+      },
+      onReturnFrame: (reading) => {
+        if (cancelled || !pausedByCameraRef.current) return;
+        pausedByCameraRef.current = false;
+        setPausedByCamera(false);
+        setPresenceReading(reading);
+        setTimerRunning(true);
+        setIsFreezeMinimized(false);
+
+        const snap = timerSnapshotRef.current;
+        lockScreenTimerWidget.update(snap.timerSecondsLeft, true);
+        if (snap.userId && snap.activeTimerSessionId) {
+          const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
+          if (s) {
+            saveActiveTimerToDb(supabase, snap.userId, {
+              sessionId: s.id,
+              sessionType: s.session_type,
+              title: s.title,
+              durationMinutes: s.duration_minutes,
+              totalSeconds: snap.timerTotalDuration,
+              secondsLeft: snap.timerSecondsLeft,
+              isRunning: true,
+            });
+          }
+        }
+      },
+    }).then((res) => {
+      if (cancelled) {
+        if ('stop' in res) res.stop();
+        return;
+      }
+      if ('error' in res) {
+        if (res.error === 'permission_denied') {
+          setPresenceError('Camera permission blocked. Allow webcam access to auto-pause when away.');
+        } else if (res.error === 'not_supported') {
+          setPresenceError('No webcam API available in this browser.');
+        } else {
+          setPresenceError('Could not access webcam right now.');
+        }
+        return;
+      }
+      setPresenceError(null);
+      presenceMonitorRef.current = res;
+    });
+
+    return () => {
+      cancelled = true;
+      presenceMonitorRef.current?.stop();
+      presenceMonitorRef.current = null;
+    };
+  }, [shouldMonitorPresence, supabase, presenceRetryNonce]);
 
   // Timer Tick handler (1s interval)
   useEffect(() => {
@@ -1680,6 +1817,116 @@ export default function DailyPlannerView({
                     )}
                   </div>
                 )}
+
+                {/* Laptop Webcam Presence Guard (desktop/laptop only, 100% on-device) */}
+                {!isBreakSession && isLaptopDevice && (
+                  <div className="mt-4 pt-4 border-t border-slate-800/80">
+                    {!cameraPresenceEnabled ? (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
+                        <span className="flex items-center gap-2 text-slate-400">
+                          <CameraOff className="w-3.5 h-3.5" />
+                          <span>Camera Presence Guard is off</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCameraPresenceEnabled(true);
+                            try {
+                              window.localStorage.setItem('evolve_camera_presence_enabled', 'true');
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="text-[11px] font-semibold text-blue-400 hover:text-blue-300"
+                        >
+                          Enable
+                        </button>
+                      </div>
+                    ) : presenceError ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-950/25 px-3 py-2 text-xs">
+                        <span className="flex items-center gap-2 text-rose-300">
+                          <CameraOff className="w-3.5 h-3.5 shrink-0" />
+                          <span>{presenceError}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPresenceError(null);
+                            setPresenceRetryNonce((n) => n + 1);
+                          }}
+                          className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
+                        >
+                          Retry Camera
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        className={`flex items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors ${
+                          pausedByCamera || presenceReading?.zone === 'away'
+                            ? 'bg-amber-950/35 border-amber-500/45'
+                            : 'bg-slate-950/60 border-slate-800/80'
+                        }`}
+                      >
+                        <video
+                          ref={presenceVideoRef}
+                          muted
+                          playsInline
+                          className="w-[68px] h-[51px] rounded-lg object-cover bg-slate-900 border border-slate-700 shrink-0 -scale-x-100"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                            <Camera
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                pausedByCamera || presenceReading?.zone === 'away'
+                                  ? 'text-amber-400'
+                                  : presenceReading?.zone === 'calibrating'
+                                  ? 'text-blue-400'
+                                  : 'text-emerald-400'
+                              }`}
+                            />
+                            <span className="truncate">
+                              {pausedByCamera
+                                ? 'Out of Frame — Timer Paused'
+                                : presenceReading?.zone === 'calibrating'
+                                ? 'Calibrating Camera Presence...'
+                                : presenceReading?.zone === 'away'
+                                ? 'Checking presence...'
+                                : 'Camera Presence • In Frame'}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                            On-device only • pauses when you leave &amp; resumes on return
+                          </p>
+                          <div className="flex items-center gap-2 mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => presenceMonitorRef.current?.recalibrate()}
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                            >
+                              Recalibrate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCameraPresenceEnabled(false);
+                                pausedByCameraRef.current = false;
+                                setPausedByCamera(false);
+                                try {
+                                  window.localStorage.setItem('evolve_camera_presence_enabled', 'false');
+                                } catch {
+                                  // ignore
+                                }
+                              }}
+                              className="text-[10px] font-medium text-slate-400 hover:text-slate-200"
+                            >
+                              Turn Off
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* ── THE ONLY WORKING BUTTONS: (PAUSE , COMPLETE SESSION) ── */}
@@ -1694,9 +1941,11 @@ export default function DailyPlannerView({
                     if (nextRunning) {
                       unlockNoiseAudioContext();
                     }
-                    // Manual click clears automatic noise-pause state cleanly
+                    // Manual click clears automatic noise/camera-pause state cleanly
                     pausedByNoiseRef.current = false;
                     setPausedByNoise(false);
+                    pausedByCameraRef.current = false;
+                    setPausedByCamera(false);
                     setTimerRunning(nextRunning);
                     lockScreenTimerWidget.update(timerSecondsLeft, nextRunning);
                     if (nextRunning) {
@@ -1905,6 +2154,8 @@ export default function DailyPlannerView({
                     unlockNoiseAudioContext();
                     pausedByNoiseRef.current = false;
                     setPausedByNoise(false);
+                    pausedByCameraRef.current = false;
+                    setPausedByCamera(false);
                     setTimerRunning(true);
                     setIsFreezeMinimized(false);
                     lockScreenTimerWidget.update(timerSecondsLeft, true);
