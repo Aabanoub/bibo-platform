@@ -1991,18 +1991,20 @@ export default function DailyPlannerView({
                             />
                             <span className="truncate">
                               {pausedByCamera
-                                ? 'Out of Frame — Timer Paused'
+                                ? 'Stood Up / Away — Timer Paused'
                                 : presenceReading?.zone === 'calibrating'
-                                ? 'Calibrating Camera Presence...'
+                                ? 'Calibrating Desk Presence...'
+                                : presenceReading?.zone === 'writing'
+                                ? `Writing / Head Down • ${presenceReading.torsoMatch}%`
                                 : presenceReading?.zone === 'away'
-                                ? `Away detected (${presenceReading.confidence}%)`
+                                ? `Leaving desk? (${presenceReading.confidence}%)`
                                 : presenceReading
                                 ? `In Frame • ${presenceReading.confidence}%`
-                                : 'Camera Presence Active'}
+                                : 'Desk Presence Active'}
                             </span>
                           </div>
                           <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            Trigger: below {cameraThreshold}% • On-device only
+                            Head-down OK • pauses only when you stand up &amp; leave (~3s)
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                             <button

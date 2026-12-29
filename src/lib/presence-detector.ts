@@ -1,19 +1,24 @@
 // ============================================================================
-// On-Device Laptop Webcam Presence Detector
-// Privacy-first: runs 100% locally in browser RAM on a tiny 96x72 canvas.
+// On-Device Smart Desk Presence Detector (2-Zone Head + Torso Engine)
+// Privacy-first: runs 100% locally in browser RAM on a tiny 64x48 canvas.
 // Zero frames are ever uploaded, recorded, or stored.
-// Uses native FaceDetector when available, with a universal baseline-silhouette
-// similarity fallback so sitting still to read still counts as PRESENT while
-// leaving the desk/frame reliably triggers auto-pause and auto-resume.
+//
+// Human-logic design:
+//   - Looking DOWN to write in a notebook hides the face, BUT shoulders/torso
+//     remain in the chair -> treated as PRESENT ("Writing / Head Down").
+//   - Standing up and leaving the desk vacates BOTH head AND torso zones ->
+//     triggers auto-pause cleanly after a ~3s grace period.
 // ============================================================================
 
-export type PresenceZone = 'present' | 'calibrating' | 'away';
+export type PresenceZone = 'present' | 'writing' | 'calibrating' | 'away';
 
 export interface PresenceReading {
   zone: PresenceZone;
-  /** 0..100 similarity/confidence that the user is seated in frame */
+  /** 0..100 torso-weighted confidence that the student is still at their desk */
   confidence: number;
-  method: 'face_api' | 'silhouette';
+  headMatch: number;
+  torsoMatch: number;
+  method: 'hybrid' | 'silhouette';
   isPresent: boolean;
 }
 
@@ -21,7 +26,7 @@ export interface PresenceMonitorOptions {
   sampleIntervalMs?: number;
   awaySustainTicks?: number;
   returnSustainTicks?: number;
-  /** Center-frame similarity threshold (0..100). Below this counts as away. */
+  /** Torso/combined similarity threshold (0..100). Below this counts as away. */
   presenceThreshold?: number;
   previewVideoEl?: HTMLVideoElement | null;
   onReading?: (reading: PresenceReading) => void;
@@ -34,6 +39,11 @@ export interface PresenceMonitorHandle {
   stop: () => void;
   recalibrate: () => void;
   getStream: () => MediaStream | null;
+}
+
+export interface TwoZoneSignature {
+  head: Uint8Array;
+  torso: Uint8Array;
 }
 
 const FRAME_W = 64;
@@ -56,24 +66,21 @@ export function isLikelyDesktopOrLaptop(): boolean {
   return window.innerWidth >= 768;
 }
 
-/**
- * Extracts average RGB triplets across the center region of an RGBA pixel buffer
- * (`x: 18%..82%, y: 10%..92%`) where a seated student's head & shoulders appear.
- */
-export function extractCenterSignature(
+function extractRegionGrid(
   rgba: Uint8ClampedArray,
-  width: number = FRAME_W,
-  height: number = FRAME_H
+  width: number,
+  height: number,
+  x0Frac: number,
+  x1Frac: number,
+  y0Frac: number,
+  y1Frac: number,
+  cols = 8,
+  rows = 4
 ): Uint8Array {
-  // Tightly frame head & upper torso so side walls don't dilute leaving-the-desk drops
-  const x0 = Math.floor(width * 0.24);
-  const x1 = Math.floor(width * 0.76);
-  const y0 = Math.floor(height * 0.12);
-  const y1 = Math.floor(height * 0.88);
-
-  // Downsample into an 8x8 cell grid (64 cells * 3 channels = 192 bytes)
-  const cols = 8;
-  const rows = 8;
+  const x0 = Math.floor(width * x0Frac);
+  const x1 = Math.floor(width * x1Frac);
+  const y0 = Math.floor(height * y0Frac);
+  const y1 = Math.floor(height * y1Frac);
   const sig = new Uint8Array(cols * rows * 3);
   const cellW = (x1 - x0) / cols;
   const cellH = (y1 - y0) / rows;
@@ -110,9 +117,34 @@ export function extractCenterSignature(
 }
 
 /**
- * Computes a brightness-compensated similarity score (0..100) between a baseline
- * seated silhouette and the current center-frame signature.
- * Small shifts in room lighting or posture still score high; walking away drops sharply.
+ * Extracts separate Head (upper center) and Torso/Shoulders (wider lower center)
+ * signatures so bowing the head to write never looks like leaving the desk.
+ */
+export function extractTwoZoneSignature(
+  rgba: Uint8ClampedArray,
+  width: number = FRAME_W,
+  height: number = FRAME_H
+): TwoZoneSignature {
+  return {
+    head: extractRegionGrid(rgba, width, height, 0.28, 0.72, 0.1, 0.48, 8, 4),
+    torso: extractRegionGrid(rgba, width, height, 0.16, 0.84, 0.48, 0.92, 8, 4),
+  };
+}
+
+/**
+ * Backwards-compatible center signature helper (returns torso+head merged grid).
+ */
+export function extractCenterSignature(
+  rgba: Uint8ClampedArray,
+  width: number = FRAME_W,
+  height: number = FRAME_H
+): Uint8Array {
+  return extractRegionGrid(rgba, width, height, 0.24, 0.76, 0.12, 0.88, 8, 8);
+}
+
+/**
+ * Computes a mildly brightness-compensated similarity score (0..100) between a
+ * baseline region signature and the current region signature.
  */
 export function computeSilhouetteSimilarity(
   baseline: Uint8Array,
@@ -121,7 +153,6 @@ export function computeSilhouetteSimilarity(
   const len = Math.min(baseline.length, current.length);
   if (len === 0) return 0;
 
-  // Mildly compensate tiny exposure flicker (±10 max) WITHOUT erasing a real person leaving!
   let meanBase = 0;
   let meanCurr = 0;
   for (let i = 0; i < len; i++) {
@@ -130,8 +161,7 @@ export function computeSilhouetteSimilarity(
   }
   meanBase /= len;
   meanCurr /= len;
-  const rawShift = meanCurr - meanBase;
-  const lumShift = Math.max(-10, Math.min(10, rawShift * 0.35));
+  const lumShift = Math.max(-10, Math.min(10, (meanCurr - meanBase) * 0.35));
 
   let matchingCells = 0;
   const totalCells = Math.floor(len / 3);
@@ -156,7 +186,70 @@ export function computeSilhouetteSimilarity(
 }
 
 /**
- * Starts on-device webcam presence monitoring for laptop/desktop Focus & Task timers.
+ * Evaluates smart desk presence from head + torso match scores and optional face API.
+ * Looking down to write keeps torso match high -> PRESENT (`'writing'`).
+ * Standing up and leaving empties both head & torso -> AWAY (`'away'`).
+ */
+export function evaluateDeskPresence(input: {
+  headMatch: number;
+  torsoMatch: number;
+  faceVisible: boolean;
+  threshold: number;
+  wasAway: boolean;
+}): PresenceReading {
+  const { headMatch, torsoMatch, faceVisible, threshold, wasAway } = input;
+  const cutoff = wasAway ? Math.min(95, threshold + 6) : threshold;
+  // Heavily weight shoulders/torso so leaning down to write stays PRESENT
+  const combined = Math.round(headMatch * 0.32 + torsoMatch * 0.68);
+  const method: PresenceReading['method'] = faceVisible ? 'hybrid' : 'silhouette';
+
+  if (faceVisible) {
+    return {
+      zone: 'present',
+      confidence: Math.max(90, combined),
+      headMatch,
+      torsoMatch,
+      method,
+      isPresent: true,
+    };
+  }
+
+  const torsoStillSeated = torsoMatch >= Math.max(45, cutoff - 6);
+  if (torsoStillSeated && headMatch < cutoff - 8) {
+    // Student's face/head tilted down (writing/reading notebook) while body is still at desk
+    return {
+      zone: 'writing',
+      confidence: Math.max(torsoMatch, combined),
+      headMatch,
+      torsoMatch,
+      method: 'silhouette',
+      isPresent: true,
+    };
+  }
+
+  if (torsoStillSeated || combined >= cutoff) {
+    return {
+      zone: 'present',
+      confidence: Math.max(torsoMatch, combined),
+      headMatch,
+      torsoMatch,
+      method: 'silhouette',
+      isPresent: true,
+    };
+  }
+
+  return {
+    zone: 'away',
+    confidence: combined,
+    headMatch,
+    torsoMatch,
+    method: 'silhouette',
+    isPresent: false,
+  };
+}
+
+/**
+ * Starts on-device smart webcam presence monitoring for laptop/desktop Focus & Task timers.
  */
 export async function startPresenceMonitor(
   options: PresenceMonitorOptions = {}
@@ -170,10 +263,9 @@ export async function startPresenceMonitor(
   }
 
   const sampleIntervalMs = options.sampleIntervalMs ?? 500;
-  const awaySustainTicks = options.awaySustainTicks ?? 4; // ~2.0s away -> auto-pause
+  const awaySustainTicks = options.awaySustainTicks ?? 6; // ~3.0s truly gone -> auto-pause
   const returnSustainTicks = options.returnSustainTicks ?? 3; // ~1.5s back -> auto-resume
-  const presenceThreshold = Math.max(35, Math.min(92, options.presenceThreshold ?? 72));
-  const resumeThreshold = Math.min(96, presenceThreshold + 6);
+  const presenceThreshold = Math.max(40, Math.min(92, options.presenceThreshold ?? 72));
 
   let stream: MediaStream | null = null;
   let videoEl: HTMLVideoElement | null = null;
@@ -209,7 +301,6 @@ export async function startPresenceMonitor(
       return { error: 'device_error' };
     }
 
-    // Optional Chrome/Edge hardware FaceDetector API if available
     let faceDetector: { detect: (img: HTMLVideoElement | HTMLCanvasElement) => Promise<unknown[]> } | null = null;
     const FaceDetectorCtor = (window as unknown as {
       FaceDetector?: new (opts?: { fastMode?: boolean; maxDetectedFaces?: number }) => {
@@ -224,10 +315,11 @@ export async function startPresenceMonitor(
       }
     }
 
-    let baseline: Uint8Array | null = null;
+    let baseline: TwoZoneSignature | null = null;
     let warmupTicks = 0;
     let calibrationSamples = 0;
-    const calibrationAccumulator = new Float32Array(8 * 8 * 3);
+    const headAcc = new Float32Array(8 * 4 * 3);
+    const torsoAcc = new Float32Array(8 * 4 * 3);
     let awayStreak = 0;
     let presentStreak = 0;
     let isAway = Boolean(options.initialAway);
@@ -243,68 +335,66 @@ export async function startPresenceMonitor(
         return;
       }
 
-      // 1) Try native FaceDetector first if supported and working
-      let reading: PresenceReading | null = null;
-      if (faceDetector && !faceApiBroken) {
-        try {
-          const faces = await faceDetector.detect(canvas);
-          const hasFace = Array.isArray(faces) && faces.length > 0;
-          reading = {
-            zone: hasFace ? 'present' : 'away',
-            confidence: hasFace ? 95 : 10,
-            method: 'face_api',
-            isPresent: hasFace,
-          };
-        } catch {
-          faceApiBroken = true;
-        }
-      }
+      const frame = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
+      const sig = extractTwoZoneSignature(frame, FRAME_W, FRAME_H);
 
-      // 2) Universal seated-silhouette similarity fallback
-      if (!reading) {
-        const frame = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
-        const sig = extractCenterSignature(frame, FRAME_W, FRAME_H);
-
-        if (!baseline) {
-          // Skip first 2 frames so webcam auto-exposure settles before locking seated baseline
-          if (warmupTicks < 2) {
-            warmupTicks += 1;
-            options.onReading?.({
-              zone: 'calibrating',
-              confidence: warmupTicks * 20,
-              method: 'silhouette',
-              isPresent: true,
-            });
-            return;
-          }
-          for (let i = 0; i < sig.length; i++) {
-            calibrationAccumulator[i] += sig[i];
-          }
-          calibrationSamples += 1;
-          if (calibrationSamples >= 3) {
-            baseline = new Uint8Array(sig.length);
-            for (let i = 0; i < sig.length; i++) {
-              baseline[i] = Math.round(calibrationAccumulator[i] / calibrationSamples);
-            }
-          }
+      if (!baseline) {
+        if (warmupTicks < 2) {
+          warmupTicks += 1;
           options.onReading?.({
             zone: 'calibrating',
-            confidence: 40 + Math.round((calibrationSamples / 3) * 60),
+            confidence: warmupTicks * 20,
+            headMatch: 0,
+            torsoMatch: 0,
             method: 'silhouette',
             isPresent: true,
           });
           return;
         }
-
-        const sim = computeSilhouetteSimilarity(baseline, sig);
-        const present = isAway ? sim >= resumeThreshold : sim >= presenceThreshold;
-        reading = {
-          zone: present ? 'present' : 'away',
-          confidence: sim,
+        for (let i = 0; i < sig.head.length; i++) {
+          headAcc[i] += sig.head[i];
+          torsoAcc[i] += sig.torso[i];
+        }
+        calibrationSamples += 1;
+        if (calibrationSamples >= 3) {
+          const head = new Uint8Array(sig.head.length);
+          const torso = new Uint8Array(sig.torso.length);
+          for (let i = 0; i < head.length; i++) {
+            head[i] = Math.round(headAcc[i] / calibrationSamples);
+            torso[i] = Math.round(torsoAcc[i] / calibrationSamples);
+          }
+          baseline = { head, torso };
+        }
+        options.onReading?.({
+          zone: 'calibrating',
+          confidence: 40 + Math.round((calibrationSamples / 3) * 60),
+          headMatch: 0,
+          torsoMatch: 0,
           method: 'silhouette',
-          isPresent: present,
-        };
+          isPresent: true,
+        });
+        return;
       }
+
+      let faceVisible = false;
+      if (faceDetector && !faceApiBroken) {
+        try {
+          const faces = await faceDetector.detect(canvas);
+          faceVisible = Array.isArray(faces) && faces.length > 0;
+        } catch {
+          faceApiBroken = true;
+        }
+      }
+
+      const headMatch = computeSilhouetteSimilarity(baseline.head, sig.head);
+      const torsoMatch = computeSilhouetteSimilarity(baseline.torso, sig.torso);
+      const reading = evaluateDeskPresence({
+        headMatch,
+        torsoMatch,
+        faceVisible,
+        threshold: presenceThreshold,
+        wasAway: isAway,
+      });
 
       options.onReading?.(reading);
 
@@ -349,7 +439,8 @@ export async function startPresenceMonitor(
         baseline = null;
         warmupTicks = 0;
         calibrationSamples = 0;
-        calibrationAccumulator.fill(0);
+        headAcc.fill(0);
+        torsoAcc.fill(0);
         awayStreak = 0;
         presentStreak = 0;
       },
