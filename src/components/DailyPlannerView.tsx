@@ -98,6 +98,8 @@ interface DailyPlannerViewProps {
   onSavePreferences?: (prefs: SchedulingPreferences) => Promise<void>;
   dailyMood?: 'great' | 'normal' | 'low';
   availableHoursToday?: number | null;
+  autoStartSessionRequest?: { session: DailyScheduleItem; nonce: number } | null;
+  onClearAutoStartSession?: () => void;
 }
 
 /**
@@ -121,6 +123,8 @@ export default function DailyPlannerView({
   onSavePreferences,
   dailyMood = 'normal',
   availableHoursToday = null,
+  autoStartSessionRequest = null,
+  onClearAutoStartSession,
 }: DailyPlannerViewProps) {
   const [preferences, setPreferences] = useState<SchedulingPreferences>({
     ...DEFAULT_PREFERENCES,
@@ -454,7 +458,7 @@ export default function DailyPlannerView({
    * Runs the deterministic daily planner over current tasks and preferences,
    * updates overload/deferral notices, and persists the generated sessions.
    */
-  const handleGeneratePlan = async () => {
+  const handleGeneratePlan = async (respectCustomOrder = false) => {
     if (isSaving) return;
 
     // Check if there are active tasks
@@ -474,6 +478,7 @@ export default function DailyPlannerView({
         preferences,
         mood: dailyMood,
         availableHoursToday,
+        respectCustomOrder,
       });
 
       setOverloadNotice(plan.overloadNotice || null);
@@ -659,6 +664,15 @@ export default function DailyPlannerView({
       },
     });
   };
+
+  const handledAutoStartNonceRef = useRef<number>(0);
+  useEffect(() => {
+    if (!autoStartSessionRequest) return;
+    if (handledAutoStartNonceRef.current === autoStartSessionRequest.nonce) return;
+    handledAutoStartNonceRef.current = autoStartSessionRequest.nonce;
+    handleStartTimer(autoStartSessionRequest.session);
+    onClearAutoStartSession?.();
+  });
 
   // Finish study timer early or on time and log actual duration
   /**
@@ -1200,7 +1214,18 @@ export default function DailyPlannerView({
 
           <button
             type="button"
-            onClick={handleGeneratePlan}
+            onClick={() => void handleGeneratePlan(true)}
+            disabled={isSaving}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium disabled:opacity-50 disabled:pointer-events-none transition-colors flex items-center gap-1.5"
+            title="Build day schedule following the exact task order you arranged"
+          >
+            <GripVertical className="w-3.5 h-3.5 text-emerald-400" />
+            <span>My Order</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleGeneratePlan(false)}
             disabled={isSaving}
             className="px-4 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
           >
@@ -1813,24 +1838,36 @@ export default function DailyPlannerView({
                 The AI Daily Planner will automatically analyze your pending tasks, deadlines, and working hours to generate a balanced timeline.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleGeneratePlan}
-              disabled={isSaving}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-blue-500/20 transition-all flex items-center justify-center gap-2 mx-auto"
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Generating AI Daily Plan...</span>
-                </>
-              ) : (
-                <span className="inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Generate AI Daily Plan</span>
-                </span>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleGeneratePlan(false)}
+                disabled={isSaving}
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-blue-500/20 transition-all flex items-center justify-center gap-2"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Generating AI Daily Plan...</span>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Generate AI Daily Plan</span>
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleGeneratePlan(true)}
+                disabled={isSaving}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
+              >
+                <GripVertical className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Plan in My Custom Order</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -2241,7 +2278,7 @@ export default function DailyPlannerView({
                   if (isSaving) return;
                   if (onSavePreferences) await onSavePreferences(preferences);
                   setIsPreferencesOpen(false);
-                  await handleGeneratePlan();
+                  await handleGeneratePlan(false);
                 }}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:pointer-events-none text-white flex items-center gap-1.5"
               >
@@ -2362,7 +2399,7 @@ export default function DailyPlannerView({
                 disabled={isSaving}
                 onClick={() => {
                   setIsNoScheduleAlertOpen(false);
-                  handleGeneratePlan();
+                  handleGeneratePlan(false);
                 }}
                 className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 disabled:pointer-events-none text-white font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
               >

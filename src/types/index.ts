@@ -114,6 +114,7 @@ export interface Task {
   due_date: string | null;
   reminder_at?: string | null;
   reminder_sent?: boolean;
+  sort_order?: number | null;
   completed_at?: string | null;
   created_at: string;
   updated_at: string;

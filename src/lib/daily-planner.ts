@@ -49,6 +49,7 @@ export interface DailyPlannerInput {
   aiGeneratedInsights?: boolean;
   mood?: DailyMood | null;
   availableHoursToday?: number | null;
+  respectCustomOrder?: boolean;
 }
 
 export interface GeneratedDailyPlan {
@@ -408,16 +409,25 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
 
   const scoredTasks = schedulableCandidates;
 
-  // Sort candidate tasks: Highest urgency first
-  scoredTasks.sort(
-    /**
-     * Orders scored tasks by descending urgency score.
-     * @param a - First scored task.
-     * @param b - Second scored task.
-     * @returns Positive if `b` is more urgent than `a`.
-     */
-    (a, b) => b.urgencyScore - a.urgencyScore
-  );
+  // Sort candidate tasks: user's manual custom order when requested, otherwise highest AI urgency first
+  if (input.respectCustomOrder) {
+    scoredTasks.sort((a, b) => {
+      const orderA = typeof a.task.sort_order === 'number' ? a.task.sort_order : Number.MAX_SAFE_INTEGER;
+      const orderB = typeof b.task.sort_order === 'number' ? b.task.sort_order : Number.MAX_SAFE_INTEGER;
+      if (orderA !== orderB) return orderA - orderB;
+      return b.urgencyScore - a.urgencyScore;
+    });
+  } else {
+    scoredTasks.sort(
+      /**
+       * Orders scored tasks by descending urgency score.
+       * @param a - First scored task.
+       * @param b - Second scored task.
+       * @returns Positive if `b` is more urgent than `a`.
+       */
+      (a, b) => b.urgencyScore - a.urgencyScore
+    );
+  }
 
   // Compute available time window
   const rawStartMin = timeToMinutes(prefs.startTime);
@@ -491,40 +501,42 @@ export function generateDeterministicDailyPlan(input: DailyPlannerInput): Genera
     })
   );
 
-  enrichedScoredTasks.sort(
-    /**
-     * Compares two enriched tasks, enforcing lesson sequence order within the same subject series
-     * before falling back to urgency deltas (>300 pts) and task difficulty weight.
-     *
-     * @param a - First candidate task.
-     * @param b - Second candidate task.
-     * @returns Sort comparator result (`<0` places `a` first, `>0` places `b` first).
-     */
-    (a, b) => {
-      // 1. Same subject/series pedagogical ordering
-      if (a.lessonInfo.seriesKey === b.lessonInfo.seriesKey) {
-        if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber !== null) {
-          if (a.lessonInfo.sequenceNumber !== b.lessonInfo.sequenceNumber) {
-            return a.lessonInfo.sequenceNumber - b.lessonInfo.sequenceNumber;
+  if (!input.respectCustomOrder) {
+    enrichedScoredTasks.sort(
+      /**
+       * Compares two enriched tasks, enforcing lesson sequence order within the same subject series
+       * before falling back to urgency deltas (>300 pts) and task difficulty weight.
+       *
+       * @param a - First candidate task.
+       * @param b - Second candidate task.
+       * @returns Sort comparator result (`<0` places `a` first, `>0` places `b` first).
+       */
+      (a, b) => {
+        // 1. Same subject/series pedagogical ordering
+        if (a.lessonInfo.seriesKey === b.lessonInfo.seriesKey) {
+          if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber !== null) {
+            if (a.lessonInfo.sequenceNumber !== b.lessonInfo.sequenceNumber) {
+              return a.lessonInfo.sequenceNumber - b.lessonInfo.sequenceNumber;
+            }
+          } else if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber === null) {
+            return -1;
+          } else if (a.lessonInfo.sequenceNumber === null && b.lessonInfo.sequenceNumber !== null) {
+            return 1;
           }
-        } else if (a.lessonInfo.sequenceNumber !== null && b.lessonInfo.sequenceNumber === null) {
-          return -1;
-        } else if (a.lessonInfo.sequenceNumber === null && b.lessonInfo.sequenceNumber !== null) {
-          return 1;
         }
-      }
 
-      // 2. Between different subjects or non-series tasks:
-      // Significant urgency / imminent deadline differences take precedence
-      if (Math.abs(b.urgencyScore - a.urgencyScore) > 300) {
-        return b.urgencyScore - a.urgencyScore;
-      }
+        // 2. Between different subjects or non-series tasks:
+        // Significant urgency / imminent deadline differences take precedence
+        if (Math.abs(b.urgencyScore - a.urgencyScore) > 300) {
+          return b.urgencyScore - a.urgencyScore;
+        }
 
-      // 3. Secondary preference: Hard difficulty placed earlier in the day
-      const diffWeight: Record<string, number> = { hard: 3, medium: 2, easy: 1 };
-      return (diffWeight[b.difficulty] || 2) - (diffWeight[a.difficulty] || 2);
-    }
-  );
+        // 3. Secondary preference: Hard difficulty placed earlier in the day
+        const diffWeight: Record<string, number> = { hard: 3, medium: 2, easy: 1 };
+        return (diffWeight[b.difficulty] || 2) - (diffWeight[a.difficulty] || 2);
+      }
+    );
+  }
 
   const orderedQueue = enrichedScoredTasks;
 

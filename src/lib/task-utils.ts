@@ -1,8 +1,19 @@
 import type { Task, TaskFolder, TaskPriority } from '@/types';
 import { parseLocalDate, toLocalDateStr } from '@/lib/date-utils';
 
-export type SortOption = 'smart' | 'due_date' | 'priority' | 'newest';
+export type SortOption = 'smart' | 'custom' | 'due_date' | 'priority' | 'newest';
 export type TabOption = 'all' | 'today' | 'upcoming' | 'done';
+
+/**
+ * Compares two tasks according to user-defined `sort_order` (ascending), falling
+ * back cleanly to creation order so un-numbered tasks append predictably.
+ */
+export function compareTasksByCustomOrder(a: Task, b: Task): number {
+  const orderA = typeof a.sort_order === 'number' ? a.sort_order : Number.MAX_SAFE_INTEGER;
+  const orderB = typeof b.sort_order === 'number' ? b.sort_order : Number.MAX_SAFE_INTEGER;
+  if (orderA !== orderB) return orderA - orderB;
+  return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+}
 
 export const PRIORITIES: TaskPriority[] = ['urgent', 'high', 'medium', 'low'];
 

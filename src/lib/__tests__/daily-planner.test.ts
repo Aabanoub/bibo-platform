@@ -38,4 +38,20 @@ describe('daily-planner capacity & grammar', () => {
     expect(plan.overloadNotice).not.toContain('1 tasks were');
     expect(plan.overview.workloadStatus).toBe('overloaded');
   });
+
+  it('respects user custom sort_order when respectCustomOrder is true', () => {
+    const plan = generateDeterministicDailyPlan({
+      targetDate: '2099-05-01',
+      preferences: { startTime: '09:00', endTime: '18:00', preferredBreakDuration: 15 },
+      respectCustomOrder: true,
+      tasks: [
+        makeTask({ id: 'urgent-later', title: 'Urgent Second', priority: 'urgent', sort_order: 20, estimated_duration: 30 }),
+        makeTask({ id: 'custom-first', title: 'User First Choice', priority: 'low', sort_order: 10, estimated_duration: 30 }),
+      ],
+      folders: [],
+    });
+
+    const taskSessions = plan.sessions.filter((s) => s.session_type === 'task');
+    expect(taskSessions.map((s) => s.task_id)).toEqual(['custom-first', 'urgent-later']);
+  });
 });

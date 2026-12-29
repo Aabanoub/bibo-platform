@@ -15,6 +15,7 @@ import TaskItem from '@/components/tasks/TaskItemRow';
 import {
   PRIORITIES,
   PRIORITY_CONFIG,
+  compareTasksByCustomOrder,
   type SortOption,
   type TabOption,
   calculateTaskScore,
@@ -160,8 +161,8 @@ export default function TasksClient({
   const [filterPriority, setFilterPriority] = useState<TaskPriority | ''>('');
   const [showCompletedSection, setShowCompletedSection] = useState(false);
 
-  // Main View Mode (Tasks & Folders vs AI Daily Planner vs Weekly Forecast)
-  const [activeMainTab, setActiveMainTab] = useState<'tasks' | 'planner' | 'forecast'>('tasks');
+  // Main View Mode (defaults to AI Daily Planner for Option 1; classic falls back to 'tasks' in effect)
+  const [activeMainTab, setActiveMainTab] = useState<'tasks' | 'planner' | 'forecast'>('planner');
   const [plannerDate, setPlannerDate] = useState<string>(() => toLocalDateStr(new Date()));
   const [scheduleItems, setScheduleItems] = useState<DailyScheduleItem[]>([]);
   const [allScheduleItems, setAllScheduleItems] = useState<DailyScheduleItem[]>([]);
@@ -170,7 +171,28 @@ export default function TasksClient({
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [aiFolderFilter, setAiFolderFilter] = useState<'all' | 'active' | 'done'>('all');
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+  const [autoStartSessionRequest, setAutoStartSessionRequest] = useState<{
+    session: DailyScheduleItem;
+    nonce: number;
+  } | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const savedSort = localStorage.getItem('tasks_sort_by') as SortOption | null;
+    if (savedSort && ['smart', 'custom', 'due_date', 'priority', 'newest'].includes(savedSort)) {
+      setSortBy(savedSort);
+    }
+  }, []);
+
+  const handleSortChange = (nextSort: SortOption) => {
+    setSortBy(nextSort);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('tasks_sort_by', nextSort);
+    }
+  };
 
   useEffect(() => {
     if (!isToolsMenuOpen) return;
@@ -399,7 +421,7 @@ export default function TasksClient({
       const [tasksRes, foldersRes, countdownsRes, curriculumRes] = await Promise.all([
         supabase
           .from('tasks')
-          .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, completed_at, created_at, updated_at')
+          .select('id, user_id, folder_id, title, description, priority, difficulty, estimated_duration, status, due_date, reminder_at, reminder_sent, sort_order, completed_at, created_at, updated_at')
           .eq('user_id', uid)
           .order('created_at', { ascending: false })
           .limit(1500),
@@ -1278,6 +1300,150 @@ export default function TasksClient({
     }
   };
 
+  /**
+   * Reorders tasks inside a visible active group according to user choice,
+   * automatically switches sorting to `custom`, updates UI optimistically, and
+   * persists `sort_order` to Supabase.
+   */
+  const handleReorderTasks = async (subset: Task[], fromIndex: number, toIndex: number) => {
+    const activeSubset = subset.filter((t) => t.status !== 'done');
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= activeSubset.length ||
+      toIndex >= activeSubset.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+
+    handleSortChange('custom');
+
+    const reordered = [...activeSubset];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+
+    const newOrderMap = new Map<string, number>();
+    reordered.forEach((item, idx) => {
+      newOrderMap.set(item.id, (idx + 1) * 10);
+    });
+
+    const nowIso = new Date().toISOString();
+    setTasks((prev) =>
+      prev.map((t) =>
+        newOrderMap.has(t.id) ? { ...t, sort_order: newOrderMap.get(t.id)!, updated_at: nowIso } : t
+      )
+    );
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      await Promise.all(
+        Array.from(newOrderMap.entries()).map(([taskId, orderVal]) =>
+          supabase
+            .from('tasks')
+            .update({ sort_order: orderVal, updated_at: nowIso })
+            .eq('id', taskId)
+            .eq('user_id', user.id)
+        )
+      );
+    } catch (e) {
+      console.error('handleReorderTasks error:', e);
+    }
+  };
+
+  /**
+   * Launches full-screen Deep Study Lockdown + Noise Guard mic testing directly
+   * for any task card by ensuring a today schedule block exists and immediately
+   * starting its lockdown timer inside AI Daily Planner.
+   */
+  const handleStartTaskFocus = async (task: Task, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const todayStr = toLocalDateStr(new Date());
+    setPlannerDate(todayStr);
+    if (tasksViewMode === 'classic') {
+      setTasksViewMode('ai_folders');
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('tasks_view_mode', 'ai_folders');
+        window.dispatchEvent(new CustomEvent('tasks_view_mode_changed', { detail: 'ai_folders' }));
+      }
+    }
+    setActiveMainTab('planner');
+
+    const todaySessions = allScheduleItems.filter((s) => s.date === todayStr);
+    const existing = todaySessions.find((s) => !s.is_completed && s.task_id === task.id);
+    if (existing) {
+      setAutoStartSessionRequest({ session: existing, nonce: Date.now() });
+      return;
+    }
+
+    const duration = Math.max(15, task.estimated_duration || 45);
+    const now = new Date();
+    const startMin = now.getHours() * 60 + now.getMinutes();
+    const endMin = startMin + duration;
+    const fmt = (m: number) => {
+      const n = ((m % 1440) + 1440) % 1440;
+      return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+    };
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      let sessionItem: DailyScheduleItem = {
+        id: crypto.randomUUID(),
+        user_id: user?.id || activeUserId || 'local',
+        task_id: task.id,
+        date: todayStr,
+        start_time: fmt(startMin),
+        end_time: fmt(endMin),
+        duration_minutes: duration,
+        session_type: 'task',
+        title: task.title,
+        difficulty: task.difficulty || 'medium',
+        is_completed: false,
+        is_locked: false,
+        actual_duration_minutes: 0,
+        sort_order: todaySessions.length,
+        task,
+      };
+
+      if (user) {
+        const { data: inserted } = await supabase
+          .from('daily_schedule_items')
+          .insert({
+            user_id: user.id,
+            date: todayStr,
+            task_id: task.id,
+            session_type: 'task',
+            start_time: sessionItem.start_time,
+            end_time: sessionItem.end_time,
+            duration_minutes: duration,
+            title: task.title,
+            difficulty: sessionItem.difficulty,
+            is_locked: false,
+            is_completed: false,
+            actual_duration_minutes: 0,
+            sort_order: todaySessions.length,
+          })
+          .select()
+          .single();
+
+        if (inserted) {
+          sessionItem = { ...(inserted as DailyScheduleItem), task };
+        }
+      }
+
+      setAllScheduleItems((prev) => [...prev, sessionItem]);
+      setScheduleItems((prev) => [...prev, sessionItem]);
+      setAutoStartSessionRequest({ session: sessionItem, nonce: Date.now() });
+    } catch (err) {
+      console.error('handleStartTaskFocus error:', err);
+    }
+  };
+
   // ---------------------------------------------------------------------------
   // Folder Handlers (Create, Edit, Delete, Select)
   // ---------------------------------------------------------------------------
@@ -2112,6 +2278,10 @@ export default function TasksClient({
 
       // PEDAGOGICAL LESSON SEQUENCING:
       // If both tasks belong to the same subject or study folder:
+      if (sortBy === 'custom') {
+        return compareTasksByCustomOrder(a, b);
+      }
+
       // Earlier lessons MUST strictly precede later lessons (Lesson 1 < Lesson 2 < Lesson 5)
       const lessonA = extractLessonSequence(a.title, folderA?.name);
       const lessonB = extractLessonSequence(b.title, folderB?.name);
@@ -2679,6 +2849,8 @@ export default function TasksClient({
           onToggleSessionComplete={handleToggleSessionComplete}
           dailyMood={dailyMood}
           availableHoursToday={dailyHoursAvailable}
+          autoStartSessionRequest={autoStartSessionRequest}
+          onClearAutoStartSession={() => setAutoStartSessionRequest(null)}
           onCreateQuickTask={async (title) => {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) return;
@@ -2923,6 +3095,17 @@ export default function TasksClient({
                               )}
                             </div>
                           </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => void handleStartTaskFocus(task, e)}
+                            title="Start Focus Lockdown + Noise Guard"
+                            aria-label={`Start Focus Lockdown for ${task.title}`}
+                            className="shrink-0 px-2 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-[10px] font-semibold flex items-center gap-1 transition-colors"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>Focus</span>
+                          </button>
                         </div>
                       );
                     })}
@@ -2954,6 +3137,22 @@ export default function TasksClient({
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
+                  <div className="relative">
+                    <select
+                      value={sortBy}
+                      onChange={(e) => handleSortChange(e.target.value as SortOption)}
+                      className="bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 text-xs rounded-xl px-2.5 py-1.5 outline-none focus:border-blue-500 cursor-pointer pr-7 appearance-none font-medium"
+                      title="Arrange folder tasks"
+                    >
+                      <option value="smart">Smart order</option>
+                      <option value="custom">My Custom Order</option>
+                      <option value="due_date">Due date</option>
+                      <option value="priority">Priority</option>
+                      <option value="newest">Newest</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500" />
+                  </div>
+
                   <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-900 border border-slate-800">
                     {([
                       { id: 'all' as const, label: 'All' },
@@ -3050,6 +3249,10 @@ export default function TasksClient({
                       const sortedFolderTasks = [...filteredFolderTasks].sort((a, b) => {
                         if (a.status === 'done' && b.status !== 'done') return 1;
                         if (a.status !== 'done' && b.status === 'done') return -1;
+
+                        if (sortBy === 'custom') {
+                          return compareTasksByCustomOrder(a, b);
+                        }
 
                         const lessonA = extractLessonSequence(a.title, folder.name);
                         const lessonB = extractLessonSequence(b.title, folder.name);
@@ -3222,18 +3425,49 @@ export default function TasksClient({
                                   )}
                                 </div>
                               ) : (
-                                sortedFolderTasks.map((task) => (
-                                  <TaskItem
-                                    key={task.id}
-                                    task={task}
-                                    folder={folder}
-                                    isDeleting={deletingTaskId === task.id}
-                                    onToggleDone={toggleTaskDone}
-                                    onToggleInProgress={toggleInProgress}
-                                    onEdit={openEditModal}
-                                    onDelete={deleteTask}
-                                  />
-                                ))
+                                (() => {
+                                  const activeInFolder = sortedFolderTasks.filter((t) => t.status !== 'done');
+                                  return sortedFolderTasks.map((task) => {
+                                    const activeIdx = activeInFolder.findIndex((t) => t.id === task.id);
+                                    return (
+                                      <TaskItem
+                                        key={task.id}
+                                        task={task}
+                                        folder={folder}
+                                        isDeleting={deletingTaskId === task.id}
+                                        canReorder={activeInFolder.length > 1}
+                                        canMoveUp={activeIdx > 0}
+                                        canMoveDown={activeIdx >= 0 && activeIdx < activeInFolder.length - 1}
+                                        isDragging={draggedTaskId === task.id}
+                                        isDragTarget={dragOverTaskId === task.id}
+                                        onToggleDone={toggleTaskDone}
+                                        onToggleInProgress={toggleInProgress}
+                                        onStartFocus={handleStartTaskFocus}
+                                        onMoveUp={() => void handleReorderTasks(activeInFolder, activeIdx, activeIdx - 1)}
+                                        onMoveDown={() => void handleReorderTasks(activeInFolder, activeIdx, activeIdx + 1)}
+                                        onDragStart={() => setDraggedTaskId(task.id)}
+                                        onDragOver={(e) => {
+                                          e.preventDefault();
+                                          if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
+                                        }}
+                                        onDrop={() => {
+                                          const fromIdx = activeInFolder.findIndex((t) => t.id === draggedTaskId);
+                                          setDraggedTaskId(null);
+                                          setDragOverTaskId(null);
+                                          if (fromIdx >= 0 && activeIdx >= 0) {
+                                            void handleReorderTasks(activeInFolder, fromIdx, activeIdx);
+                                          }
+                                        }}
+                                        onDragEnd={() => {
+                                          setDraggedTaskId(null);
+                                          setDragOverTaskId(null);
+                                        }}
+                                        onEdit={openEditModal}
+                                        onDelete={deleteTask}
+                                      />
+                                    );
+                                  });
+                                })()
                               )}
                             </div>
                           )}
@@ -3332,17 +3566,54 @@ export default function TasksClient({
                                   </p>
                                 </div>
                               ) : (
-                                filteredUnfiled.map((task) => (
-                                  <TaskItem
-                                    key={task.id}
-                                    task={task}
-                                    isDeleting={deletingTaskId === task.id}
-                                    onToggleDone={toggleTaskDone}
-                                    onToggleInProgress={toggleInProgress}
-                                    onEdit={openEditModal}
-                                    onDelete={deleteTask}
-                                  />
-                                ))
+                                (() => {
+                                  const sortedUnfiled = [...filteredUnfiled].sort((a, b) => {
+                                    if (a.status === 'done' && b.status !== 'done') return 1;
+                                    if (a.status !== 'done' && b.status === 'done') return -1;
+                                    if (sortBy === 'custom') return compareTasksByCustomOrder(a, b);
+                                    return 0;
+                                  });
+                                  const activeUnfiled = sortedUnfiled.filter((t) => t.status !== 'done');
+                                  return sortedUnfiled.map((task) => {
+                                    const activeIdx = activeUnfiled.findIndex((t) => t.id === task.id);
+                                    return (
+                                      <TaskItem
+                                        key={task.id}
+                                        task={task}
+                                        isDeleting={deletingTaskId === task.id}
+                                        canReorder={activeUnfiled.length > 1}
+                                        canMoveUp={activeIdx > 0}
+                                        canMoveDown={activeIdx >= 0 && activeIdx < activeUnfiled.length - 1}
+                                        isDragging={draggedTaskId === task.id}
+                                        isDragTarget={dragOverTaskId === task.id}
+                                        onToggleDone={toggleTaskDone}
+                                        onToggleInProgress={toggleInProgress}
+                                        onStartFocus={handleStartTaskFocus}
+                                        onMoveUp={() => void handleReorderTasks(activeUnfiled, activeIdx, activeIdx - 1)}
+                                        onMoveDown={() => void handleReorderTasks(activeUnfiled, activeIdx, activeIdx + 1)}
+                                        onDragStart={() => setDraggedTaskId(task.id)}
+                                        onDragOver={(e) => {
+                                          e.preventDefault();
+                                          if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
+                                        }}
+                                        onDrop={() => {
+                                          const fromIdx = activeUnfiled.findIndex((t) => t.id === draggedTaskId);
+                                          setDraggedTaskId(null);
+                                          setDragOverTaskId(null);
+                                          if (fromIdx >= 0 && activeIdx >= 0) {
+                                            void handleReorderTasks(activeUnfiled, fromIdx, activeIdx);
+                                          }
+                                        }}
+                                        onDragEnd={() => {
+                                          setDraggedTaskId(null);
+                                          setDragOverTaskId(null);
+                                        }}
+                                        onEdit={openEditModal}
+                                        onDelete={deleteTask}
+                                      />
+                                    );
+                                  });
+                                })()
                               )}
                             </div>
                           )}
@@ -3780,11 +4051,12 @@ export default function TasksClient({
           <div className="relative">
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => handleSortChange(e.target.value as SortOption)}
               className="bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 text-xs rounded-xl px-2.5 py-1.5 outline-none focus:border-blue-500 cursor-pointer pr-7 appearance-none font-medium"
               title="Change task sorting algorithm"
             >
               <option value="smart">Smart order</option>
+              <option value="custom">My Custom Order</option>
               <option value="due_date">Due date</option>
               <option value="priority">Priority (Urgent first)</option>
               <option value="newest">Newest first</option>
@@ -3881,14 +4153,20 @@ export default function TasksClient({
                 <span>Overdue ({overdueList.length})</span>
               </div>
               <div className="space-y-2">
-                {overdueList.map((task) => (
+                {overdueList.map((task, idx) => (
                   <TaskItem
                     key={task.id}
                     task={task}
                     folder={task.folder_id ? foldersMap.get(task.folder_id) : undefined}
                     isDeleting={deletingTaskId === task.id}
+                    canReorder={overdueList.length > 1}
+                    canMoveUp={idx > 0}
+                    canMoveDown={idx < overdueList.length - 1}
                     onToggleDone={toggleTaskDone}
                     onToggleInProgress={toggleInProgress}
+                    onStartFocus={handleStartTaskFocus}
+                    onMoveUp={() => void handleReorderTasks(overdueList, idx, idx - 1)}
+                    onMoveDown={() => void handleReorderTasks(overdueList, idx, idx + 1)}
                     onEdit={openEditModal}
                     onDelete={deleteTask}
                     onSelectFolder={(fId) => setSelectedFolderId(fId)}
@@ -3908,14 +4186,20 @@ export default function TasksClient({
                     <span>Up Next</span>
                   </div>
                 )}
-                {nonOverdueList.map((task) => (
+                {nonOverdueList.map((task, idx) => (
                   <TaskItem
                     key={task.id}
                     task={task}
                     folder={task.folder_id ? foldersMap.get(task.folder_id) : undefined}
                     isDeleting={deletingTaskId === task.id}
+                    canReorder={nonOverdueList.length > 1}
+                    canMoveUp={idx > 0}
+                    canMoveDown={idx < nonOverdueList.length - 1}
                     onToggleDone={toggleTaskDone}
                     onToggleInProgress={toggleInProgress}
+                    onStartFocus={handleStartTaskFocus}
+                    onMoveUp={() => void handleReorderTasks(nonOverdueList, idx, idx - 1)}
+                    onMoveDown={() => void handleReorderTasks(nonOverdueList, idx, idx + 1)}
                     onEdit={openEditModal}
                     onDelete={deleteTask}
                     onSelectFolder={(fId) => setSelectedFolderId(fId)}
@@ -3925,19 +4209,29 @@ export default function TasksClient({
             )
           ) : (
             <div className="space-y-2">
-              {displayedTasks.map((task) => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  folder={task.folder_id ? foldersMap.get(task.folder_id) : undefined}
-                  isDeleting={deletingTaskId === task.id}
-                  onToggleDone={toggleTaskDone}
-                  onToggleInProgress={toggleInProgress}
-                  onEdit={openEditModal}
-                  onDelete={deleteTask}
-                  onSelectFolder={(fId) => setSelectedFolderId(fId)}
-                />
-              ))}
+              {displayedTasks.map((task) => {
+                const activeSubset = displayedTasks.filter((t) => t.status !== 'done');
+                const activeIdx = activeSubset.findIndex((t) => t.id === task.id);
+                return (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    folder={task.folder_id ? foldersMap.get(task.folder_id) : undefined}
+                    isDeleting={deletingTaskId === task.id}
+                    canReorder={activeSubset.length > 1}
+                    canMoveUp={activeIdx > 0}
+                    canMoveDown={activeIdx >= 0 && activeIdx < activeSubset.length - 1}
+                    onToggleDone={toggleTaskDone}
+                    onToggleInProgress={toggleInProgress}
+                    onStartFocus={handleStartTaskFocus}
+                    onMoveUp={() => void handleReorderTasks(activeSubset, activeIdx, activeIdx - 1)}
+                    onMoveDown={() => void handleReorderTasks(activeSubset, activeIdx, activeIdx + 1)}
+                    onEdit={openEditModal}
+                    onDelete={deleteTask}
+                    onSelectFolder={(fId) => setSelectedFolderId(fId)}
+                  />
+                );
+              })}
             </div>
           )}
 

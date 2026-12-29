@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Task, TaskFolder } from '@/types';
 import {
   calculateTaskScore,
+  compareTasksByCustomOrder,
   getDaysOverdue,
   getEffectiveDueDate,
   isTaskDueToday,
@@ -82,5 +83,14 @@ describe('task-utils', () => {
       calculateTaskScore(unscheduledUrgent, undefined, now)
     );
     expect(calculateTaskScore(doneUrgent, undefined, now)).toBe(-1);
+  });
+
+  it('orders tasks strictly by user custom sort_order with un-numbered items appended after', () => {
+    const first = makeTask({ id: 'a', priority: 'low', sort_order: 10, created_at: '2026-01-03T00:00:00Z' });
+    const second = makeTask({ id: 'b', priority: 'urgent', sort_order: 20, created_at: '2026-01-01T00:00:00Z' });
+    const unnumbered = makeTask({ id: 'c', priority: 'urgent', sort_order: null, created_at: '2026-01-02T00:00:00Z' });
+
+    const sorted = [unnumbered, second, first].sort(compareTasksByCustomOrder);
+    expect(sorted.map((t) => t.id)).toEqual(['a', 'b', 'c']);
   });
 });
