@@ -71,24 +71,37 @@ jobs:
               exit 1
             fi
             export ANDROID_KEYSTORE_FILE="$(pwd)/keystore.jks"
-            gradle assembleRelease --no-daemon --console=plain > gradle-build.log 2>&1
+            gradle assembleSideloadRelease assembleGalaxyRelease --no-daemon --console=plain > gradle-build.log 2>&1
             BUILD_EXIT=$?
             cat gradle-build.log
             if [ $BUILD_EXIT -eq 0 ]; then
-              cp app/build/outputs/apk/release/app-release.apk ../apk-out/Evolve-Android.apk
+              cp app/build/outputs/apk/sideload/release/app-sideload-release.apk ../apk-out/Evolve-Android.apk
+              cp app/build/outputs/apk/galaxy/release/app-galaxy-release.apk ../apk-out/Evolve-GalaxyStore.apk
               APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
               if [ -x "$APKSIGNER" ]; then
+                echo "=== Sideload APK cert ==="
                 "$APKSIGNER" verify --print-certs ../apk-out/Evolve-Android.apk | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+                echo "=== Galaxy Store APK cert ==="
+                "$APKSIGNER" verify --print-certs ../apk-out/Evolve-GalaxyStore.apk | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+              fi
+              AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+              if [ -x "$AAPT2" ]; then
+                echo "=== Galaxy Store APK permissions ==="
+                "$AAPT2" dump permissions ../apk-out/Evolve-GalaxyStore.apk
+                if "$AAPT2" dump permissions ../apk-out/Evolve-GalaxyStore.apk | grep -q "REQUEST_INSTALL_PACKAGES"; then
+                  echo "::error::Galaxy Store APK must not include REQUEST_INSTALL_PACKAGES!"
+                  exit 1
+                fi
               fi
             fi
             rm -f keystore.jks
           else
             echo "::warning::Release keystore secrets are not configured. Falling back to an ephemeral debug key — in-place Android updates will show 'App not installed' until ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD are set in GitHub Actions Secrets."
-            gradle assembleDebug --no-daemon --console=plain > gradle-build.log 2>&1
+            gradle assembleSideloadDebug --no-daemon --console=plain > gradle-build.log 2>&1
             BUILD_EXIT=$?
             cat gradle-build.log
             if [ $BUILD_EXIT -eq 0 ]; then
-              cp app/build/outputs/apk/debug/app-debug.apk ../apk-out/Evolve-Android.apk
+              cp app/build/outputs/apk/sideload/debug/app-sideload-debug.apk ../apk-out/Evolve-Android.apk
             fi
           fi
           if [ $BUILD_EXIT -ne 0 ]; then
@@ -100,19 +113,19 @@ jobs:
       - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Evolve-Android-APK
-          path: apk-out/Evolve-Android.apk
+          name: Evolve-Android-APKs
+          path: apk-out/*.apk
           retention-days: 90
 
-      - name: Publish Evolve-Android.apk to latest-apk GitHub Release
+      - name: Publish APKs to latest-apk GitHub Release
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk apk-out/Evolve-Android.apk --clobber
+            gh release upload latest-apk apk-out/*.apk --clobber
           else
-            gh release create latest-apk apk-out/Evolve-Android.apk \
+            gh release create latest-apk apk-out/*.apk \
               --title "Evolve Android App (Latest APK)" \
-              --notes "Download Evolve-Android.apk to install Evolve with Home Screen Widgets (Exam Countdown & Today's Tasks), native Android Notifications, and live web sync."
+              --notes "Download Evolve-Android.apk for direct install or Evolve-GalaxyStore.apk for Samsung Galaxy Store submission."
           fi

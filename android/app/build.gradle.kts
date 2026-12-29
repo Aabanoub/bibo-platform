@@ -18,6 +18,18 @@ android {
         buildConfigField("String", "BASE_WEB_URL", "\"https://bibo-platform.vercel.app\"")
     }
 
+    flavorDimensions += "channel"
+    productFlavors {
+        create("sideload") {
+            dimension = "channel"
+            buildConfigField("boolean", "IS_STORE_BUILD", "false")
+        }
+        create("galaxy") {
+            dimension = "channel"
+            buildConfigField("boolean", "IS_STORE_BUILD", "true")
+        }
+    }
+
     signingConfigs {
         create("release") {
             val ksPath = System.getenv("ANDROID_KEYSTORE_FILE")

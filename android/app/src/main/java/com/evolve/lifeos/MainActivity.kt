@@ -188,6 +188,27 @@ private fun EvolveWebAppShell(
     }
 
     fun triggerInAppApkUpdate(explicitUrl: String? = null) {
+        if (BuildConfig.IS_STORE_BUILD) {
+            try {
+                context.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("samsungapps://ProductDetail/${BuildConfig.APPLICATION_ID}")
+                    )
+                )
+            } catch (_: Exception) {
+                try {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://galaxystore.samsung.com/detail/${BuildConfig.APPLICATION_ID}")
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            return
+        }
         if (isDownloadingUpdate) return
         val targetUrl = explicitUrl ?: versionInfo?.apkDownloadUrl ?: return
         forceShowUpdateBanner = true
@@ -435,7 +456,7 @@ private fun EvolveWebAppShell(
         }
     }
 
-    val hasApkUpdate = !dismissUpdateBanner && (
+    val hasApkUpdate = !BuildConfig.IS_STORE_BUILD && !dismissUpdateBanner && (
         forceShowUpdateBanner ||
             (versionInfo != null && versionInfo!!.latestApkVersionCode > BuildConfig.VERSION_CODE)
         )
