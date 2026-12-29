@@ -163,6 +163,56 @@ export default function DailyPlannerView({
   const pauseStateRef = useRef<PersistedTimerPause>({ bankedSeconds: 0, pausedSinceMs: null });
   const pauseSessionIdRef = useRef<string | null>(null);
   const [displayPausedSeconds, setDisplayPausedSeconds] = useState<number>(0);
+
+  const applyRemotePause = useCallback(
+    (sessionId: string, pausedSeconds: number, pausedAtIso: string | null, isRunning: boolean) => {
+      const parsedMs = !isRunning && pausedAtIso ? new Date(pausedAtIso).getTime() : NaN;
+      const next: PersistedTimerPause = {
+        bankedSeconds: Math.max(0, Math.floor(pausedSeconds || 0)),
+        pausedSinceMs: !isRunning
+          ? Number.isFinite(parsedMs)
+            ? parsedMs
+            : Date.now()
+          : null,
+      };
+      pauseSessionIdRef.current = sessionId;
+      pauseStateRef.current = next;
+      savePersistedPause(sessionId, next);
+      setDisplayPausedSeconds(computeTotalPausedSeconds(next, Date.now()));
+    },
+    []
+  );
+
+  const computePauseForSave = useCallback((sessionId: string, nextRunning: boolean, isNew = false) => {
+    const now = Date.now();
+    if (isNew) {
+      const fresh: PersistedTimerPause = { bankedSeconds: 0, pausedSinceMs: null };
+      pauseSessionIdRef.current = sessionId;
+      pauseStateRef.current = fresh;
+      savePersistedPause(sessionId, fresh);
+      setDisplayPausedSeconds(0);
+      return { pausedSeconds: 0, pausedAt: null as string | null };
+    }
+    if (!nextRunning) {
+      const startMs = pauseStateRef.current.pausedSinceMs ?? now;
+      const next: PersistedTimerPause = {
+        bankedSeconds: pauseStateRef.current.bankedSeconds,
+        pausedSinceMs: startMs,
+      };
+      pauseSessionIdRef.current = sessionId;
+      pauseStateRef.current = next;
+      savePersistedPause(sessionId, next);
+      setDisplayPausedSeconds(computeTotalPausedSeconds(next, now));
+      return { pausedSeconds: next.bankedSeconds, pausedAt: new Date(startMs).toISOString() };
+    }
+    const total = computeTotalPausedSeconds(pauseStateRef.current, now);
+    const next: PersistedTimerPause = { bankedSeconds: total, pausedSinceMs: null };
+    pauseSessionIdRef.current = sessionId;
+    pauseStateRef.current = next;
+    savePersistedPause(sessionId, next);
+    setDisplayPausedSeconds(total);
+    return { pausedSeconds: total, pausedAt: null as string | null };
+  }, []);
   const [isFreezeMinimized, setIsFreezeMinimized] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCompletingSession, setIsCompletingSession] = useState(false);
@@ -400,7 +450,13 @@ export default function DailyPlannerView({
             }
             await clearActiveTimerFromDb(supabase, user.id);
           } else {
-            // Restore active timer from synchronized wall-clock state
+            // Restore active timer + exact cross-device paused time from Supabase
+            applyRemotePause(
+              remoteTimer.sessionId,
+              remoteTimer.pausedSeconds,
+              remoteTimer.pausedAt,
+              remoteTimer.isRunning
+            );
             setActiveTimerSessionId(remoteTimer.sessionId);
             setTimerTotalDuration(remoteTimer.totalSeconds);
             setTimerSecondsLeft(remoteTimer.secondsLeft);
@@ -416,7 +472,7 @@ export default function DailyPlannerView({
     }
 
     initAuthAndTimer();
-  }, [supabase]);
+  }, [supabase, applyRemotePause]);
 
   // Realtime Broadcast across other open devices
   useEffect(() => {
@@ -455,6 +511,12 @@ export default function DailyPlannerView({
               setActiveTimerSessionId(null);
               setTimerRunning(false);
             } else {
+              applyRemotePause(
+                adjusted.sessionId,
+                adjusted.pausedSeconds,
+                adjusted.pausedAt,
+                adjusted.isRunning
+              );
               setActiveTimerSessionId(adjusted.sessionId);
               setTimerTotalDuration(adjusted.totalSeconds);
               setTimerSecondsLeft(adjusted.secondsLeft);
@@ -471,7 +533,7 @@ export default function DailyPlannerView({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [userId, supabase]);
+  }, [userId, supabase, applyRemotePause]);
 
   /**
    * Maps the user's selected noise sensitivity preset to a numeric ambient
@@ -718,6 +780,7 @@ export default function DailyPlannerView({
       setPausedByNoise(false);
       setTimerRunning(false);
       if (userId) {
+        const p = computePauseForSave(session.id, false);
         saveActiveTimerToDb(supabase, userId, {
           sessionId: session.id,
           sessionType: session.session_type,
@@ -726,6 +789,8 @@ export default function DailyPlannerView({
           totalSeconds: timerTotalDuration,
           secondsLeft: timerSecondsLeft,
           isRunning: false,
+          pausedSeconds: p.pausedSeconds,
+          pausedAt: p.pausedAt,
         });
       }
       return;
@@ -754,6 +819,7 @@ export default function DailyPlannerView({
     lastNoiseCheckedSecondRef.current = 0;
 
     if (userId) {
+      const p = computePauseForSave(session.id, true, true);
       saveActiveTimerToDb(supabase, userId, {
         sessionId: session.id,
         sessionType: session.session_type,
@@ -762,6 +828,8 @@ export default function DailyPlannerView({
         totalSeconds: initialSeconds,
         secondsLeft: initialSeconds,
         isRunning: true,
+        pausedSeconds: p.pausedSeconds,
+        pausedAt: p.pausedAt,
       });
     }
 
@@ -1000,6 +1068,7 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            const p = computePauseForSave(s.id, false);
             saveActiveTimerToDb(supabase, snap.userId, {
               sessionId: s.id,
               sessionType: s.session_type,
@@ -1008,6 +1077,8 @@ export default function DailyPlannerView({
               totalSeconds: snap.timerTotalDuration,
               secondsLeft: snap.timerSecondsLeft,
               isRunning: false,
+              pausedSeconds: p.pausedSeconds,
+              pausedAt: p.pausedAt,
             });
           }
         }
@@ -1026,6 +1097,7 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            const p = computePauseForSave(s.id, true);
             saveActiveTimerToDb(supabase, snap.userId, {
               sessionId: s.id,
               sessionType: s.session_type,
@@ -1034,6 +1106,8 @@ export default function DailyPlannerView({
               totalSeconds: snap.timerTotalDuration,
               secondsLeft: snap.timerSecondsLeft,
               isRunning: true,
+              pausedSeconds: p.pausedSeconds,
+              pausedAt: p.pausedAt,
             });
           }
         }
@@ -1109,6 +1183,7 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            const p = computePauseForSave(s.id, false);
             saveActiveTimerToDb(supabase, snap.userId, {
               sessionId: s.id,
               sessionType: s.session_type,
@@ -1117,6 +1192,8 @@ export default function DailyPlannerView({
               totalSeconds: snap.timerTotalDuration,
               secondsLeft: snap.timerSecondsLeft,
               isRunning: false,
+              pausedSeconds: p.pausedSeconds,
+              pausedAt: p.pausedAt,
             });
           }
         }
@@ -1134,6 +1211,7 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            const p = computePauseForSave(s.id, true);
             saveActiveTimerToDb(supabase, snap.userId, {
               sessionId: s.id,
               sessionType: s.session_type,
@@ -1142,6 +1220,8 @@ export default function DailyPlannerView({
               totalSeconds: snap.timerTotalDuration,
               secondsLeft: snap.timerSecondsLeft,
               isRunning: true,
+              pausedSeconds: p.pausedSeconds,
+              pausedAt: p.pausedAt,
             });
           }
         }
@@ -1966,6 +2046,7 @@ export default function DailyPlannerView({
                       setIsFreezeMinimized(false);
                     }
                     if (userId && activeSession) {
+                      const p = computePauseForSave(activeSession.id, nextRunning);
                       saveActiveTimerToDb(supabase, userId, {
                         sessionId: activeSession.id,
                         sessionType: activeSession.session_type,
@@ -1974,6 +2055,8 @@ export default function DailyPlannerView({
                         totalSeconds: timerTotalDuration,
                         secondsLeft: timerSecondsLeft,
                         isRunning: nextRunning,
+                        pausedSeconds: p.pausedSeconds,
+                        pausedAt: p.pausedAt,
                       });
                     }
                   }}
@@ -2143,6 +2226,7 @@ export default function DailyPlannerView({
                     setTimerRunning(nextRunning);
                     lockScreenTimerWidget.update(timerSecondsLeft, nextRunning);
                     if (userId && activeSession) {
+                      const p = computePauseForSave(activeSession.id, nextRunning);
                       saveActiveTimerToDb(supabase, userId, {
                         sessionId: activeSession.id,
                         sessionType: activeSession.session_type,
@@ -2151,6 +2235,8 @@ export default function DailyPlannerView({
                         totalSeconds: timerTotalDuration,
                         secondsLeft: timerSecondsLeft,
                         isRunning: nextRunning,
+                        pausedSeconds: p.pausedSeconds,
+                        pausedAt: p.pausedAt,
                       });
                     }
                   }}
@@ -2174,6 +2260,7 @@ export default function DailyPlannerView({
                     setIsFreezeMinimized(false);
                     lockScreenTimerWidget.update(timerSecondsLeft, true);
                     if (userId && activeSession) {
+                      const p = computePauseForSave(activeSession.id, true);
                       saveActiveTimerToDb(supabase, userId, {
                         sessionId: activeSession.id,
                         sessionType: activeSession.session_type,
@@ -2182,6 +2269,8 @@ export default function DailyPlannerView({
                         totalSeconds: timerTotalDuration,
                         secondsLeft: timerSecondsLeft,
                         isRunning: true,
+                        pausedSeconds: p.pausedSeconds,
+                        pausedAt: p.pausedAt,
                       });
                     }
                   }}
@@ -2945,6 +3034,7 @@ export default function DailyPlannerView({
                   if (userId && activeTimerSessionId) {
                     const s = currentDaySessions.find((item) => item.id === activeTimerSessionId);
                     if (s) {
+                      const p = computePauseForSave(s.id, true);
                       saveActiveTimerToDb(supabase, userId, {
                         sessionId: s.id,
                         sessionType: s.session_type,
@@ -2953,6 +3043,8 @@ export default function DailyPlannerView({
                         totalSeconds: timerTotalDuration,
                         secondsLeft: timerSecondsLeft,
                         isRunning: true,
+                        pausedSeconds: p.pausedSeconds,
+                        pausedAt: p.pausedAt,
                       });
                     }
                   }

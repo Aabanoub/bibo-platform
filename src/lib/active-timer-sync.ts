@@ -16,15 +16,23 @@ export interface AdjustedTimerState {
   secondsLeft: number;
   isRunning: boolean;
   isFinished: boolean;
+  /** Total banked seconds spent paused in earlier pauses for this session */
+  pausedSeconds: number;
+  /** ISO timestamp when the current pause started (null while running) */
+  pausedAt: string | null;
 }
 
 /**
- * Calculates current seconds left based on elapsed real-world wall-clock time
+ * Calculates current seconds left and synchronized pause state based on
+ * elapsed real-world wall-clock time.
  */
 export function computeAdjustedTimerState(
   saved: ActiveStudyTimerState
 ): AdjustedTimerState {
+  const pausedSeconds = Math.max(0, Math.floor(Number(saved.paused_seconds) || 0));
+
   if (!saved.is_running) {
+    const pausedAt = saved.paused_at || saved.updated_at || null;
     return {
       sessionId: saved.session_id,
       sessionType: saved.session_type || 'task',
@@ -34,6 +42,8 @@ export function computeAdjustedTimerState(
       secondsLeft: saved.seconds_left,
       isRunning: false,
       isFinished: saved.seconds_left <= 0,
+      pausedSeconds,
+      pausedAt,
     };
   }
 
@@ -50,6 +60,8 @@ export function computeAdjustedTimerState(
       secondsLeft: safeLeft,
       isRunning: false,
       isFinished: safeLeft <= 0,
+      pausedSeconds,
+      pausedAt: saved.paused_at || saved.updated_at || null,
     };
   }
   const nowMs = Date.now();
@@ -65,11 +77,14 @@ export function computeAdjustedTimerState(
     secondsLeft: adjustedLeft,
     isRunning: adjustedLeft > 0,
     isFinished: adjustedLeft <= 0,
+    pausedSeconds,
+    pausedAt: null,
   };
 }
 
 /**
- * Saves or updates the active study timer in Supabase for cross-device sync
+ * Saves or updates the active study timer (including cross-device paused time)
+ * in Supabase for real-time sync across phone, tablet, and laptop.
  */
 export async function saveActiveTimerToDb(
   supabase: SupabaseClient,
@@ -82,9 +97,14 @@ export async function saveActiveTimerToDb(
     totalSeconds: number;
     secondsLeft: number;
     isRunning: boolean;
+    pausedSeconds?: number;
+    pausedAt?: string | null;
   }
 ): Promise<void> {
   const nowIso = new Date().toISOString();
+  const safePausedSeconds = Math.max(0, Math.floor(Number(state.pausedSeconds) || 0));
+  const safePausedAt = state.isRunning ? null : state.pausedAt || nowIso;
+
   const payload: ActiveStudyTimerState = {
     session_id: state.sessionId,
     session_type: state.sessionType,
@@ -95,6 +115,8 @@ export async function saveActiveTimerToDb(
     is_running: state.isRunning,
     started_at: nowIso,
     updated_at: nowIso,
+    paused_seconds: safePausedSeconds,
+    paused_at: safePausedAt,
   };
 
   try {
@@ -156,7 +178,7 @@ export async function loadActiveTimerFromDb(
     // 1. Check active_study_timers table
     const { data: tableData, error: tableErr } = await supabase
       .from('active_study_timers')
-      .select('session_id, session_type, title, duration_minutes, total_seconds, total_duration_seconds, seconds_left, is_running, started_at, updated_at')
+      .select('session_id, session_type, title, duration_minutes, total_seconds, total_duration_seconds, seconds_left, is_running, started_at, updated_at, paused_seconds, paused_at')
       .eq('user_id', userId)
       .maybeSingle();
 

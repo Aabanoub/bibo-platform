@@ -3,6 +3,7 @@ import {
   computeTotalPausedSeconds,
   formatPausedDuration,
 } from '@/lib/timer-pause';
+import { computeAdjustedTimerState } from '@/lib/active-timer-sync';
 
 describe('timer-pause', () => {
   it('computes accurate wall-clock total paused seconds across active and banked pauses', () => {
@@ -33,5 +34,39 @@ describe('timer-pause', () => {
     expect(formatPausedDuration(600)).toBe('10m 00s');
     expect(formatPausedDuration(615)).toBe('10m 15s');
     expect(formatPausedDuration(3725)).toBe('1h 02m 05s');
+  });
+
+  it('preserves paused_seconds and paused_at for cross-device sync', () => {
+    const paused = computeAdjustedTimerState({
+      session_id: 's-1',
+      session_type: 'task',
+      title: 'English AL',
+      duration_minutes: 120,
+      total_seconds: 7200,
+      seconds_left: 5400,
+      is_running: false,
+      started_at: '2026-12-29T17:00:00Z',
+      updated_at: '2026-12-29T17:30:00Z',
+      paused_seconds: 120,
+      paused_at: '2026-12-29T17:28:00Z',
+    });
+    expect(paused.pausedSeconds).toBe(120);
+    expect(paused.pausedAt).toBe('2026-12-29T17:28:00Z');
+
+    const running = computeAdjustedTimerState({
+      session_id: 's-1',
+      session_type: 'task',
+      title: 'English AL',
+      duration_minutes: 120,
+      total_seconds: 7200,
+      seconds_left: 5400,
+      is_running: true,
+      started_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      paused_seconds: 264,
+      paused_at: '2026-12-29T17:28:00Z',
+    });
+    expect(running.pausedSeconds).toBe(264);
+    expect(running.pausedAt).toBeNull();
   });
 });

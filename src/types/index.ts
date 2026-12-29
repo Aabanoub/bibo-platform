@@ -57,6 +57,10 @@ export interface ActiveStudyTimerState {
   is_running: boolean;
   started_at: string; // ISO timestamp
   updated_at: string; // ISO timestamp
+  /** Total banked seconds already spent paused across all devices */
+  paused_seconds?: number;
+  /** ISO timestamp when the current pause began (null while running) */
+  paused_at?: string | null;
 }
 
 export interface Note {
