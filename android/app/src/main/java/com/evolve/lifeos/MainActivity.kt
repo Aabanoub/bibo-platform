@@ -398,6 +398,10 @@ private fun EvolveWebAppShell(
                     context.startActivity(Intent(context, FocusBlockerActivity::class.java))
                     return@LaunchedEffect
                 }
+                "reset" -> {
+                    context.startActivity(Intent(context, ResetModeActivity::class.java))
+                    return@LaunchedEffect
+                }
             }
         }
 
@@ -519,6 +523,13 @@ private fun EvolveWebAppShell(
 
             @JavascriptInterface
             fun getNoiseError(): String = NativeNoiseMonitor.getError() ?: ""
+
+            @JavascriptInterface
+            fun openResetMode() {
+                (context as? Activity)?.runOnUiThread {
+                    context.startActivity(Intent(context, ResetModeActivity::class.java))
+                }
+            }
         }
     }
 
