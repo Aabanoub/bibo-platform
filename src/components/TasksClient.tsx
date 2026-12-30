@@ -3129,7 +3129,7 @@ export default function TasksClient({
 
               {/* ── BENTO FOLDERS GRID (1-COL MOBILE, 2-COL TABLET/DESKTOP, FULL-SPAN WHEN OPEN) ── */}
               {(folders.length > 0 || tasks.some((t) => !t.folder_id)) && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
                   {folders
                     .filter((folder) => !selectedFolderId || folder.id === selectedFolderId)
                     .map((folder) => {
@@ -3185,17 +3185,19 @@ export default function TasksClient({
                       return (
                         <div
                           key={folder.id}
-                          className={`group/folder rounded-2xl bg-slate-900/85 border overflow-hidden shadow-sm transition-all duration-200 ${
+                          className={`group/folder rounded-2xl bg-slate-900/85 border overflow-hidden shadow-sm transition-all duration-200 flex flex-col ${
                             isExpanded
                               ? 'md:col-span-2 border-slate-700/90 shadow-lg'
-                              : 'border-slate-800/90 hover:border-slate-700 hover:-translate-y-0.5'
+                              : 'h-full md:min-h-[156px] border-slate-800/90 hover:border-slate-700 hover:-translate-y-0.5'
                           }`}
                         >
                           {/* Top Colored Accent Hairline */}
-                          <div className={`h-1 w-full bg-gradient-to-r ${colorCfg.gradient} opacity-85`} />
+                          <div className={`h-1 w-full bg-gradient-to-r ${colorCfg.gradient} opacity-85 shrink-0`} />
 
                           {/* Folder Header */}
-                          <div className="p-3.5 sm:p-4 bg-slate-900/90 border-b border-slate-800/70 flex flex-col gap-2.5 sm:gap-3">
+                          <div className={`p-3.5 sm:p-4 bg-slate-900/90 flex flex-col justify-between gap-2.5 sm:gap-3 ${
+                            isCollapsed ? 'flex-1' : 'border-b border-slate-800/70'
+                          }`}>
                             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
                               <div className="flex flex-col gap-2 min-w-0 flex-1">
                                 {/* Top row: Icon + full-width Title + Mobile Expand Chevron */}
