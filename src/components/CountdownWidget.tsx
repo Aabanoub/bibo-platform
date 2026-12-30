@@ -35,7 +35,9 @@ import {
 } from '@/lib/exam-cleanup';
 import {
   computeWakingHoursRemaining,
+  formatCountdownClockTime,
   getCountdownUrgencyGuidance,
+  getSameDayCountdowns,
   matchCountdownFolderWorkload,
   pickNextActiveCountdownId,
   splitExpiredAndUpcomingCountdowns,
@@ -1004,6 +1006,12 @@ export default function CountdownWidget() {
     [activeEvent, folders, pendingTasks]
   );
 
+  const sameDayEvents = useMemo(
+    () => getSameDayCountdowns(events, activeEvent),
+    [events, activeEvent]
+  );
+  const hasSameDayMulti = sameDayEvents.length >= 2;
+
   const transitionWorkload = useMemo(
     () =>
       pendingTransition?.nextTitle
@@ -1132,6 +1140,12 @@ export default function CountdownWidget() {
                 >
                   {activeEvent.category}
                 </span>
+                {hasSameDayMulti && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+                    <AlertCircle size={10} className="text-amber-400" />
+                    <span>{sameDayEvents.length} Exams Same Day</span>
+                  </span>
+                )}
                 {clearedCount > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                     <CheckCircle2 size={10} />
@@ -1246,6 +1260,57 @@ export default function CountdownWidget() {
             </button>
           </div>
         </div>
+
+        {/* Split Same-Day Exams Strip — ensures back-to-back exams are NEVER forgotten */}
+        {hasSameDayMulti && (
+          <div className="mb-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                <AlertCircle size={12} className="text-amber-400 shrink-0" />
+                <span>Same-Day Back-to-Back ({sameDayEvents.length})</span>
+              </span>
+              <span className="text-[10px] text-amber-200/80">
+                Tap any exam to view its timer
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {sameDayEvents.map((ev, idx) => {
+                const isSelected = ev.id === activeEvent.id;
+                const timeStr = formatCountdownClockTime(ev.target_date);
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => setActiveEventId(ev.id)}
+                    className={`w-full text-left px-3 py-2 rounded-lg border transition-colors flex items-center justify-between gap-2 ${
+                      isSelected
+                        ? 'border-blue-500/60 bg-blue-500/15 text-white'
+                        : 'border-slate-700/80 bg-slate-900/70 hover:border-amber-500/40 text-slate-300'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate">
+                        {idx + 1}. {ev.title}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                        {timeStr || 'Same day'}{isSelected ? ' · Showing above' : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                        isSelected
+                          ? 'bg-blue-500/25 text-blue-200'
+                          : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {isSelected ? 'Active' : 'Switch'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Database sync note if error */}
         {dbError && (

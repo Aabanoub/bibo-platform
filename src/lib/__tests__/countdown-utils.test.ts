@@ -3,9 +3,11 @@ import {
   splitExpiredAndUpcomingCountdowns,
   pickNextActiveCountdownId,
   computeWakingHoursRemaining,
+  formatCountdownClockTime,
   formatShortDurationSummary,
   getCountdownUrgencyGuidance,
   getReflectionEncouragement,
+  getSameDayCountdowns,
   matchCountdownFolderWorkload,
 } from '../countdown-utils';
 import type { CountdownEvent } from '@/types';
@@ -101,5 +103,17 @@ describe('countdown-utils', () => {
     });
 
     expect(matchCountdownFolderWorkload('Physics Midterm', folders, tasks)).toBeNull();
+  });
+
+  it('detects and chronologically sorts multiple exams on the same local calendar day', () => {
+    const events = [
+      { id: 'e2', target_date: new Date(2027, 0, 2, 11, 0).toISOString() },
+      { id: 'e1', target_date: new Date(2027, 0, 2, 8, 30).toISOString() },
+      { id: 'e3', target_date: new Date(2027, 0, 3, 8, 30).toISOString() },
+    ];
+    const sameDay = getSameDayCountdowns(events, events[0]);
+    expect(sameDay.map((e) => e.id)).toEqual(['e1', 'e2']);
+    expect(formatCountdownClockTime(events[1].target_date)).toMatch(/8:30/);
+    expect(getSameDayCountdowns(events, events[2]).map((e) => e.id)).toEqual(['e3']);
   });
 });

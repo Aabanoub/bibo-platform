@@ -90,6 +90,50 @@ export function computeWakingHoursRemaining(diffMs: number): number {
   return Math.max(1, Math.round(rawHours * (16 / 24)));
 }
 
+/** Returns a `YYYY-MM-DD` local calendar day key for a timestamp/ISO string. */
+export function getLocalDayKey(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return null;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Formats an event's local clock time (e.g. `"8:30 AM"`), returning `""` when
+ * the timestamp is invalid.
+ */
+export function formatCountdownClockTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+/**
+ * Returns all countdown events sharing the exact same local calendar day as
+ * `activeEvent` (sorted chronologically by timestamp), so back-to-back or
+ * same-day exams are always displayed together and never missed.
+ */
+export function getSameDayCountdowns<T extends { id: string; target_date: string }>(
+  events: T[],
+  activeEvent: T | null | undefined
+): T[] {
+  if (!activeEvent) return [];
+  const activeKey = getLocalDayKey(activeEvent.target_date);
+  if (!activeKey) return [activeEvent];
+
+  const matching = events.filter((ev) => getLocalDayKey(ev.target_date) === activeKey);
+  matching.sort((a, b) => new Date(a.target_date).getTime() - new Date(b.target_date).getTime());
+  return matching;
+}
+
 /**
  * Formats remaining duration up to a target ISO date into a concise label
  * (e.g. `"2d 18h left"`, `"9h 20m left"`, or `"45m left"`).

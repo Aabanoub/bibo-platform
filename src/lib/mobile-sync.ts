@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'crypto';
 import type { CountdownEvent, Task, TaskFolder } from '@/types';
 import { computeExamSurvivalState, getExamDaysLeft } from '@/lib/exam-survival';
+import { getSameDayCountdowns } from '@/lib/countdown-utils';
 import {
   isTaskOverdue,
   calculateTaskScore,
@@ -173,9 +174,13 @@ export function buildMobileSyncSummary(input: {
 
     if (futureExams.length > 0) {
       const nextEx = futureExams[0];
+      const sameDayPeers = getSameDayCountdowns(futureExams, nextEx);
+      const extraCount = Math.max(0, sameDayPeers.length - 1);
+      const combinedTitle =
+        extraCount > 0 ? `${nextEx.title} (+${extraCount} same day)` : nextEx.title;
       const diffMs = new Date(nextEx.target_date).getTime() - now.getTime();
       primaryExam = {
-        title: nextEx.title,
+        title: combinedTitle,
         targetDate: nextEx.target_date,
         daysLeft: Math.max(0, getExamDaysLeft(nextEx.target_date, now)),
         hoursLeft: Math.max(1, Math.round(diffMs / 3_600_000)),
@@ -184,6 +189,27 @@ export function buildMobileSyncSummary(input: {
         remainingMinutes: 0,
         remainingTimeLabel: '0m',
         folderId: null,
+      };
+    }
+  }
+
+  // Flag same-day exams even when survival.primaryExam is active so Home Widget never hides the 2nd exam
+  if (primaryExam && primaryExam.targetDate && !primaryExam.title.includes('same day)')) {
+    const futureExams = input.countdowns.filter(
+      (c) =>
+        (c.category === 'exam' || /\bexam\b|\bامتحان\b/i.test(c.title)) &&
+        new Date(c.target_date).getTime() > now.getTime()
+    );
+    const sameDayPeers = getSameDayCountdowns(futureExams, {
+      id: '__primary__',
+      title: primaryExam.title,
+      category: 'exam',
+      target_date: primaryExam.targetDate,
+    });
+    if (sameDayPeers.length >= 2) {
+      primaryExam = {
+        ...primaryExam,
+        title: `${primaryExam.title} (+${sameDayPeers.length - 1} same day)`,
       };
     }
   }
