@@ -93,6 +93,7 @@ import {
 import { useNavigation } from '@/context/NavigationContext';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
 import StudyModeReportModal from '@/components/StudyModeReportModal';
+import StudyModeMorningSetupModal from '@/components/StudyModeMorningSetupModal';
 import {
   sendTelegramNotification,
   scheduleBackgroundNotification,
@@ -169,6 +170,9 @@ export default function TasksClient({
   const [isNoScheduleAlertOpen, setIsNoScheduleAlertOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isStudyReportOpen, setIsStudyReportOpen] = useState(false);
+  const [isMorningSetupOpen, setIsMorningSetupOpen] = useState(false);
+  const [isMorningSetupFirstTime, setIsMorningSetupFirstTime] = useState(false);
+  const morningSetupCheckedRef = useRef(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [aiFolderFilter, setAiFolderFilter] = useState<'all' | 'active' | 'done'>('all');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -512,7 +516,7 @@ export default function TasksClient({
         const [profRes, allScheduleRes] = await Promise.all([
           supabase
             .from('profiles')
-            .select('id, full_name, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes, daily_mood, daily_mood_date, daily_hours_available')
+            .select('id, full_name, daily_start_time, daily_end_time, high_focus_start, high_focus_end, preferred_break_duration, max_daily_study_minutes, daily_mood, daily_mood_date, daily_hours_available, daily_plan_setup_date')
             .eq('id', uid)
             .maybeSingle(),
           supabase
@@ -535,9 +539,14 @@ export default function TasksClient({
             if (profRes.data.daily_hours_available) {
               setDailyHoursAvailable(Number(profRes.data.daily_hours_available));
             }
-            setIsCheckInExpanded(false);
-          } else {
-            setIsCheckInExpanded(true);
+          }
+          setIsCheckInExpanded(false);
+          if (!morningSetupCheckedRef.current) {
+            morningSetupCheckedRef.current = true;
+            if (profRes.data.daily_plan_setup_date !== todayIso) {
+              setIsMorningSetupFirstTime(true);
+              setIsMorningSetupOpen(true);
+            }
           }
         }
         if (allScheduleRes.data) {
@@ -2660,131 +2669,70 @@ export default function TasksClient({
         </div>
       )}
 
-      {/* ── TOP-LEVEL VIEW SWITCHER + COMPACT CHECK-IN STRIP (AI FOLDERS MODE) ── */}
+      {/* ── TOP-LEVEL VIEW SWITCHER + COMPACT EDIT DAY BUTTON ── */}
       {tasksViewMode === 'ai_folders' && (
-        <div className="mb-5 space-y-3">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-            <div
-              className={`lg:col-span-7 flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 overflow-x-auto shadow-sm transition-all duration-200 ${
-                isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
+        <div className="mb-4 flex items-center gap-2">
+          <div
+            className={`flex-1 flex items-center gap-1 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 overflow-x-auto shadow-sm transition-all duration-200 ${
+              isStudyLockdownActive ? 'pointer-events-none opacity-25 select-none grayscale cursor-not-allowed' : ''
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveMainTab('tasks')}
+              className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                activeMainTab === 'tasks'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => setActiveMainTab('tasks')}
-                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-                  activeMainTab === 'tasks'
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                }`}
-              >
-                <CheckSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="sm:hidden">Tasks</span>
-                <span className="hidden sm:inline">Tasks &amp; Folders</span>
-              </button>
+              <CheckSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="sm:hidden">Tasks</span>
+              <span className="hidden sm:inline">Tasks &amp; Folders</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveMainTab('planner')}
-                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
-                  activeMainTab === 'planner'
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-[var(--bg-elevated)]/60'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={1.75} />
-                <span className="sm:hidden">AI Planner</span>
-                <span className="hidden sm:inline">AI Daily Planner</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => setActiveMainTab('planner')}
+              className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+                activeMainTab === 'planner'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-[var(--bg-elevated)]/60'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={1.75} />
+              <span className="sm:hidden">AI Planner</span>
+              <span className="hidden sm:inline">AI Daily Planner</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveMainTab('forecast')}
-                className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
-                  activeMainTab === 'forecast'
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-[var(--bg-elevated)]/60'
-                }`}
-              >
-                <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={1.75} />
-                <span className="sm:hidden">Forecast</span>
-                <span className="hidden sm:inline">Weekly Forecast</span>
-              </button>
-            </div>
-
-            {/* Compact Mood & Hours Pill Strip */}
-            <div className="lg:col-span-5 flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <Brain className="w-4 h-4 text-[var(--accent-text)] shrink-0" strokeWidth={1.75} />
-                <span className="text-xs font-medium text-zinc-100 truncate">
-                  {dailyMood === 'great' ? 'Energized' : dailyMood === 'low' ? 'Low Energy' : 'Steady'}
-                </span>
-                <span className="text-zinc-600">·</span>
-                <span className="text-xs font-semibold tabular-nums text-[var(--accent-text)] shrink-0">{dailyHoursAvailable}h</span>
-                {savingCheckIn && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-text)] shrink-0" />}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsCheckInExpanded((prev) => !prev)}
-                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-zinc-700/70 border border-[var(--border-subtle)] text-xs font-medium text-zinc-200 transition-colors"
-              >
-                {isCheckInExpanded ? 'Done' : 'Tune'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMainTab('forecast')}
+              className={`flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+                activeMainTab === 'forecast'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-[var(--bg-elevated)]/60'
+              }`}
+            >
+              <BarChart2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={1.75} />
+              <span className="sm:hidden">Forecast</span>
+              <span className="hidden sm:inline">Weekly Forecast</span>
+            </button>
           </div>
 
-          {isCheckInExpanded && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
-                  Current energy level
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    { id: 'great' as const, label: 'Energized (Tackle heavy work)' },
-                    { id: 'normal' as const, label: 'Steady (Balanced mix)' },
-                    { id: 'low' as const, label: 'Low mood (Prioritize lighter wins)' },
-                  ].map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handleSaveDailyCheckIn(m.id, dailyHoursAvailable)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                        dailyMood === m.id
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-zinc-100'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-zinc-400 hover:text-zinc-100'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                  How many hours can you study / focus today?
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[1, 2, 3, 4, 6, 8].map((hrs) => (
-                    <button
-                      key={hrs}
-                      type="button"
-                      onClick={() => handleSaveDailyCheckIn(dailyMood, hrs)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
-                        dailyHoursAvailable === hrs
-                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                          : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {hrs}h
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setIsMorningSetupFirstTime(false);
+              setIsMorningSetupOpen(true);
+            }}
+            className="shrink-0 px-3 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-blue-300 hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            title="Edit today’s study window, breaks, and tasks"
+          >
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Edit Day</span>
+            <span className="sm:hidden">Day</span>
+          </button>
         </div>
       )}
 
@@ -4671,6 +4619,61 @@ export default function TasksClient({
         allScheduleItems={allScheduleItems}
         tasks={tasks}
         folders={folders}
+      />
+
+      <StudyModeMorningSetupModal
+        isOpen={isMorningSetupOpen}
+        isFirstTimeToday={isMorningSetupFirstTime}
+        date={toLocalDateStr(new Date())}
+        userId={activeUserId || userProfile?.id || ''}
+        defaultStartTime={userProfile?.daily_start_time || '09:00'}
+        defaultEndTime={userProfile?.daily_end_time || '20:00'}
+        defaultBreakMinutes={Number(userProfile?.preferred_break_duration) || 15}
+        tasks={tasks}
+        folders={folders}
+        onClose={() => setIsMorningSetupOpen(false)}
+        onSkipToday={async () => {
+          const todayIso = toLocalDateStr(new Date());
+          setIsMorningSetupOpen(false);
+          setIsMorningSetupFirstTime(false);
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            await supabase
+              .from('profiles')
+              .update({ daily_plan_setup_date: todayIso })
+              .eq('id', user.id);
+            setUserProfile((prev: any) => (prev ? { ...prev, daily_plan_setup_date: todayIso } : prev));
+          }
+        }}
+        onSave={async ({ startTime, endTime, breakMinutes, items }) => {
+          const todayIso = toLocalDateStr(new Date());
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            await supabase
+              .from('profiles')
+              .update({
+                daily_start_time: startTime,
+                daily_end_time: endTime,
+                preferred_break_duration: breakMinutes,
+                daily_plan_setup_date: todayIso,
+              })
+              .eq('id', user.id);
+            setUserProfile((prev: any) => ({
+              ...(prev || {}),
+              daily_start_time: startTime,
+              daily_end_time: endTime,
+              preferred_break_duration: breakMinutes,
+              daily_plan_setup_date: todayIso,
+            }));
+          }
+          setPlannerDate(todayIso);
+          if (items.length > 0) {
+            await handleSaveSchedule(items);
+          }
+          setActiveMainTab('planner');
+          setIsMorningSetupOpen(false);
+          setIsMorningSetupFirstTime(false);
+        }}
       />
     </div>
   );
