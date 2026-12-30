@@ -796,15 +796,16 @@ export default function TasksClient({
    *
    * @param newItems - Updated list of daily schedule sessions from the planner.
    */
-  const handleSaveSchedule = async (newItems: DailyScheduleItem[]) => {
+  const handleSaveSchedule = async (newItems: DailyScheduleItem[], overrideDate?: string) => {
     try {
+      const targetDate = overrideDate || plannerDate;
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) return;
 
-      const itemsForToday = newItems.filter((i) => !i.date || i.date === plannerDate);
-      const itemsForOtherDates = newItems.filter((i) => i.date && i.date !== plannerDate);
+      const itemsForToday = newItems.filter((i) => !i.date || i.date === targetDate);
+      const itemsForOtherDates = newItems.filter((i) => i.date && i.date !== targetDate);
 
       // Strictly deduplicate itemsForToday before database insertion
       const seenTaskIds = new Set<string>();
@@ -823,17 +824,17 @@ export default function TasksClient({
         cleanItemsForToday.push(item);
       }
 
-      // 1. Wipe and re-save items for today's selected date
+      // 1. Wipe and re-save items for the target date only
       await supabase
         .from('daily_schedule_items')
         .delete()
         .eq('user_id', user.id)
-        .eq('date', plannerDate);
+        .eq('date', targetDate);
 
       if (cleanItemsForToday.length > 0) {
         const payload = cleanItemsForToday.map((item, idx) => ({
           user_id: user.id,
-          date: plannerDate,
+          date: targetDate,
           task_id: item.task_id || null,
           session_type: item.session_type,
           start_time: item.start_time,
@@ -853,12 +854,12 @@ export default function TasksClient({
           .select();
 
         if (insertErr) {
-          console.error('Error saving schedule for today:', insertErr);
+          console.error('Error saving schedule for target date:', insertErr);
           setError(insertErr.message);
-        } else if (inserted) {
+        } else if (inserted && targetDate === plannerDate) {
           setScheduleItems(inserted as DailyScheduleItem[]);
         }
-      } else {
+      } else if (targetDate === plannerDate) {
         setScheduleItems([]);
       }
 
@@ -2727,11 +2728,11 @@ export default function TasksClient({
               setIsMorningSetupOpen(true);
             }}
             className="shrink-0 px-3 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-blue-300 hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            title="Edit today’s study window, breaks, and tasks"
+            title="Plan today or upcoming days (31, 1, 2, 3...)"
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Edit Day</span>
-            <span className="sm:hidden">Day</span>
+            <span className="hidden sm:inline">Plan Days</span>
+            <span className="sm:hidden">Days</span>
           </button>
         </div>
       )}
@@ -4624,13 +4625,15 @@ export default function TasksClient({
       <StudyModeMorningSetupModal
         isOpen={isMorningSetupOpen}
         isFirstTimeToday={isMorningSetupFirstTime}
-        date={toLocalDateStr(new Date())}
+        todayDate={toLocalDateStr(new Date())}
+        initialDate={plannerDate}
         userId={activeUserId || userProfile?.id || ''}
         defaultStartTime={userProfile?.daily_start_time || '09:00'}
         defaultEndTime={userProfile?.daily_end_time || '20:00'}
         defaultBreakMinutes={Number(userProfile?.preferred_break_duration) || 15}
         tasks={tasks}
         folders={folders}
+        allScheduleItems={allScheduleItems}
         onClose={() => setIsMorningSetupOpen(false)}
         onSkipToday={async () => {
           const todayIso = toLocalDateStr(new Date());
@@ -4645,10 +4648,10 @@ export default function TasksClient({
             setUserProfile((prev: any) => (prev ? { ...prev, daily_plan_setup_date: todayIso } : prev));
           }
         }}
-        onSave={async ({ startTime, endTime, breakMinutes, items }) => {
+        onSave={async ({ targetDate, startTime, endTime, breakMinutes, items, keepOpenNextDay }) => {
           const todayIso = toLocalDateStr(new Date());
           const { data: { user } } = await supabase.auth.getUser();
-          if (user) {
+          if (user && targetDate === todayIso) {
             await supabase
               .from('profiles')
               .update({
@@ -4665,14 +4668,26 @@ export default function TasksClient({
               preferred_break_duration: breakMinutes,
               daily_plan_setup_date: todayIso,
             }));
+          } else if (user) {
+            // Still mark today seen if the user started by planning an upcoming day
+            await supabase
+              .from('profiles')
+              .update({ daily_plan_setup_date: todayIso })
+              .eq('id', user.id);
+            setUserProfile((prev: any) => ({
+              ...(prev || {}),
+              daily_plan_setup_date: todayIso,
+            }));
           }
-          setPlannerDate(todayIso);
-          if (items.length > 0) {
-            await handleSaveSchedule(items);
+
+          await handleSaveSchedule(items, targetDate);
+
+          if (!keepOpenNextDay) {
+            setPlannerDate(targetDate);
+            setActiveMainTab('planner');
+            setIsMorningSetupOpen(false);
+            setIsMorningSetupFirstTime(false);
           }
-          setActiveMainTab('planner');
-          setIsMorningSetupOpen(false);
-          setIsMorningSetupFirstTime(false);
         }}
       />
     </div>
