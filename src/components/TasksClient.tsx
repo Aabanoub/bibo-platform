@@ -3261,10 +3261,10 @@ export default function TasksClient({
                                   {totalCount > 0 && folderDuration.remainingMinutes > 0 && (
                                     <span
                                       className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono"
-                                      title={`Total estimated time to finish remaining tasks in ${folder.name}`}
+                                      title={`Total estimated time needed to finish remaining tasks in ${folder.name}`}
                                     >
                                       <Clock className="w-3 h-3 shrink-0 text-amber-400" />
-                                      <span>{formatEstimatedMinutes(folderDuration.remainingMinutes)} left</span>
+                                      <span>{formatEstimatedMinutes(folderDuration.remainingMinutes)} needed</span>
                                     </span>
                                   )}
 
@@ -3475,7 +3475,7 @@ export default function TasksClient({
                                     {totalCount > 0 && unfiledDuration.remainingMinutes > 0 && (
                                       <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/30 font-medium font-mono">
                                         <Clock className="w-3 h-3 shrink-0 text-amber-400" />
-                                        <span>{formatEstimatedMinutes(unfiledDuration.remainingMinutes)} left</span>
+                                        <span>{formatEstimatedMinutes(unfiledDuration.remainingMinutes)} needed</span>
                                       </span>
                                     )}
                                   </div>

@@ -240,7 +240,7 @@ export default function TaskFolderCard({
               {totalTasks > 0 && remainingMinutes > 0 && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-mono">
                   <Clock className="w-2.5 h-2.5 shrink-0" />
-                  <span>{formatEstimatedMinutes(remainingMinutes)} left</span>
+                  <span>{formatEstimatedMinutes(remainingMinutes)} needed</span>
                 </span>
               )}
               {totalTasks > 0 && remainingMinutes === 0 && totalMinutes > 0 && (
