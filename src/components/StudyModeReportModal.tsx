@@ -55,6 +55,7 @@ export default function StudyModeReportModal({
 
   const [studentName, setStudentName] = useState('Student');
   const [parentChatId, setParentChatId] = useState('');
+  const [personalChatId, setPersonalChatId] = useState('');
   const [autoSend, setAutoSend] = useState(false);
   const [sendTime, setSendTime] = useState('21:00');
   const [isSavingSettings, setIsSavingSettings] = useState(false);
@@ -88,7 +89,7 @@ export default function StudyModeReportModal({
           supabase
             .from('profiles')
             .select(
-              'full_name, study_report_chat_id, study_report_auto_send, study_report_send_time, study_report_student_label'
+              'full_name, telegram_chat_id, study_report_chat_id, study_report_auto_send, study_report_send_time, study_report_student_label'
             )
             .eq('id', user.id)
             .maybeSingle(),
@@ -110,6 +111,7 @@ export default function StudyModeReportModal({
               'Student'
           );
           setParentChatId(profile.study_report_chat_id || '');
+          setPersonalChatId(profile.telegram_chat_id || '');
           setAutoSend(Boolean(profile.study_report_auto_send));
           setSendTime(profile.study_report_send_time || '21:00');
         }
@@ -202,13 +204,13 @@ export default function StudyModeReportModal({
     }
   };
 
-  const handleSendToParent = async () => {
+  const handleSendToBots = async () => {
     setActionStatus(null);
     const trimmed = parentChatId.trim();
-    if (!/^-?\d{5,20}$/.test(trimmed)) {
+    if (trimmed && !/^-?\d{5,20}$/.test(trimmed)) {
       setActionStatus({
         type: 'err',
-        text: `Paste a valid numeric Parent Chat ID first (from @${STUDY_BOT_USERNAME}).`,
+        text: `Parent Chat ID must be numeric (from @${STUDY_BOT_USERNAME}).`,
       });
       return;
     }
@@ -224,7 +226,8 @@ export default function StudyModeReportModal({
           pdfBase64: base64,
           filename,
           caption,
-          chatIdOverride: trimmed,
+          chatIdOverride: trimmed || undefined,
+          target: 'both',
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -237,7 +240,7 @@ export default function StudyModeReportModal({
       }
       setActionStatus({
         type: 'ok',
-        text: `Report PDF sent to parent Telegram (${trimmed}) via @${STUDY_BOT_USERNAME}.`,
+        text: json?.message || 'Report PDF sent to Parent Bot and Your Personal Bot.',
       });
     } catch (err: any) {
       setActionStatus({ type: 'err', text: err?.message || 'Network error sending PDF.' });
@@ -364,7 +367,7 @@ export default function StudyModeReportModal({
             <button
               type="button"
               disabled={isSending}
-              onClick={handleSendToParent}
+              onClick={handleSendToBots}
               className="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               {isSending ? (
@@ -372,7 +375,7 @@ export default function StudyModeReportModal({
               ) : (
                 <Send className="w-4 h-4" />
               )}
-              <span>Send PDF to Parent Bot</span>
+              <span>Send to Parent &amp; My Bot</span>
             </button>
           </div>
 
@@ -398,10 +401,10 @@ export default function StudyModeReportModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs sm:text-sm font-bold text-white">
-                  Parent Telegram Bot Settings
+                  Telegram Delivery (Both Bots)
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Completely separate from your personal Daily Brief bot in Settings.
+                  Sends to <span className="text-slate-200 font-medium">Parent Bot</span> ({parentChatId ? 'linked' : 'not set'}) and <span className="text-slate-200 font-medium">Your Personal Bot</span> ({personalChatId ? 'linked' : 'link in Settings'}).
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
