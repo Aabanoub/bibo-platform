@@ -13,7 +13,7 @@ export function buildContentSecurityPolicy(
   isProd = process.env.NODE_ENV === 'production',
   nonce = ''
 ) {
-  const scriptTokens = ["'self'", 'https://challenges.cloudflare.com'];
+  const scriptTokens = ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com'];
   if (nonce) {
     scriptTokens.push(`'nonce-${nonce}'`);
   }
@@ -90,6 +90,7 @@ export function shouldSkipMiddlewareAuth(pathname) {
   if (
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/static/') ||
+    pathname.startsWith('/mediapipe/') ||
     pathname === '/api/telegram' ||
     pathname === '/api/telegram/study-webhook' ||
     pathname.startsWith('/api/cron/') ||

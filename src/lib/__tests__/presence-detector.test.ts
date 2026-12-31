@@ -4,8 +4,10 @@ import {
   computeShiftedBestPoseMatch,
   computeSilhouetteSimilarity,
   evaluateDeskPresence,
+  evaluatePoseLandmarks,
   extractCenterSignature,
   extractTwoZoneSignature,
+  type SimpleLandmark,
 } from '@/lib/presence-detector';
 
 function makeSolidFrame(r: number, g: number, b: number, width = 64, height = 48): Uint8ClampedArray {
@@ -142,5 +144,39 @@ describe('presence-detector', () => {
       evaluateDeskPresence({ ...emptyScore, faceVisible: false, threshold: 72, wasAway: false })
         .isPresent
     ).toBe(false);
+  });
+
+  it('evaluates MediaPipe PoseLandmarker upper-body landmarks accurately across frame edges & empty room', () => {
+    const makePose = (x: number, headVis: number, shoulderVis: number): SimpleLandmark[] => {
+      const lms: SimpleLandmark[] = Array.from({ length: 13 }, () => ({ x, y: 0.5, visibility: 0 }));
+      lms[0] = { x, y: 0.3, visibility: headVis }; // nose
+      lms[11] = { x: x - 0.08, y: 0.6, visibility: shoulderVis }; // left shoulder
+      lms[12] = { x: x + 0.08, y: 0.6, visibility: shoulderVis }; // right shoulder
+      return lms;
+    };
+
+    // Empty frame -> away (PAUSES timer!)
+    expect(evaluatePoseLandmarks([]).isPresent).toBe(false);
+    expect(evaluatePoseLandmarks([]).zone).toBe('away');
+
+    // Leaning far left (x=0.12) -> STILL PRESENT
+    const farLeft = evaluatePoseLandmarks([makePose(0.12, 0.92, 0.88)]);
+    expect(farLeft.isPresent).toBe(true);
+    expect(farLeft.zone).toBe('present');
+    expect(farLeft.method).toBe('mediapipe');
+
+    // Leaning far right (x=0.88) -> STILL PRESENT
+    const farRight = evaluatePoseLandmarks([makePose(0.88, 0.89, 0.85)]);
+    expect(farRight.isPresent).toBe(true);
+
+    // Head bowed down writing (head hidden, shoulders visible) -> WRITING / PRESENT
+    const writing = evaluatePoseLandmarks([makePose(0.5, 0.15, 0.9)]);
+    expect(writing.isPresent).toBe(true);
+    expect(writing.zone).toBe('writing');
+
+    // Ghost / low confidence landmarks -> AWAY (PAUSES timer!)
+    const ghost = evaluatePoseLandmarks([makePose(0.5, 0.2, 0.25)]);
+    expect(ghost.isPresent).toBe(false);
+    expect(ghost.zone).toBe('away');
   });
 });
