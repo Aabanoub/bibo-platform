@@ -78,6 +78,7 @@ import {
   Clock,
   Play,
   Pause,
+  Plus,
   CheckCircle2,
   Circle,
   FileDown,
@@ -312,6 +313,7 @@ export default function DailyPlannerView({
   const [completedTimerModal, setCompletedTimerModal] = useState<{
     type: 'study' | 'break';
     sessionTitle: string;
+    currentSession?: DailyScheduleItem;
     nextSession?: DailyScheduleItem;
   } | null>(null);
 
@@ -1088,6 +1090,7 @@ export default function DailyPlannerView({
         setCompletedTimerModal({
           type: 'study',
           sessionTitle: session.title,
+          currentSession: session,
           nextSession,
         });
       }
@@ -1095,6 +1098,102 @@ export default function DailyPlannerView({
       await handleFinishTimer(session);
     },
     [currentDaySessions, handleFinishTimer]
+  );
+
+  const handleExtendCompletedSession = useCallback(
+    async (extraMinutes: number) => {
+      const target =
+        completedTimerModal?.currentSession ||
+        currentDaySessions.find((s) => s.title === completedTimerModal?.sessionTitle);
+      if (!target) {
+        setCompletedTimerModal(null);
+        return;
+      }
+
+      const extraSeconds = extraMinutes * 60;
+      setCompletedTimerModal(null);
+
+      // Re-open this session as unfinished locally & in Supabase so completing it again logs the full finish
+      setOptimisticOverrides((prev) => {
+        const next = { ...prev, [target.id]: false };
+        if (target.task_id) next[target.task_id] = false;
+        return next;
+      });
+
+      if (userId) {
+        void logStudySessionEvent(supabase, {
+          userId,
+          sessionId: target.id,
+          taskTitle: target.title,
+          subjectName: resolveSubjectName(target),
+          eventDate: target.date || currentDate,
+          eventType: 'time_added',
+          plannedMinutes: target.duration_minutes,
+          durationSeconds: extraSeconds,
+          metadata: { addedMinutes: extraMinutes },
+        });
+        void supabase
+          .from('daily_schedule_items')
+          .update({ is_completed: false })
+          .eq('id', target.id)
+          .eq('user_id', userId);
+      }
+
+      unlockNoiseAudioContext();
+      pausedByNoiseRef.current = false;
+      setPausedByNoise(false);
+      pausedByCameraRef.current = false;
+      setPausedByCamera(false);
+      setIsFreezeMinimized(false);
+      setActiveTimerSessionId(target.id);
+      setTimerTotalDuration(extraSeconds);
+      setTimerSecondsLeft(extraSeconds);
+      setTimerRunning(true);
+      activeTimerElapsedSecondsRef.current = 0;
+
+      if (userId) {
+        const p = computePauseForSave(target.id, true, false);
+        saveActiveTimerToDb(supabase, userId, {
+          sessionId: target.id,
+          sessionType: target.session_type,
+          title: target.title,
+          durationMinutes: extraMinutes,
+          totalSeconds: extraSeconds,
+          secondsLeft: extraSeconds,
+          isRunning: true,
+          pausedSeconds: p.pausedSeconds,
+          pausedAt: p.pausedAt,
+        });
+      }
+
+      lockScreenTimerWidget.start({
+        title: `${target.title} (+${extraMinutes}m)`,
+        sessionType: target.session_type,
+        secondsLeft: extraSeconds,
+        totalSeconds: extraSeconds,
+        isRunning: true,
+        onPause: () => {
+          setTimerRunning(false);
+        },
+        onResume: () => {
+          setTimerRunning(true);
+          setIsFreezeMinimized(false);
+        },
+        onComplete: () => {
+          handleFinishTimer(target);
+        },
+      });
+    },
+    [
+      completedTimerModal,
+      currentDaySessions,
+      userId,
+      supabase,
+      resolveSubjectName,
+      currentDate,
+      computePauseForSave,
+      handleFinishTimer,
+    ]
   );
 
   // Sync snapshot refs for continuous noise monitor callbacks
@@ -3398,6 +3497,32 @@ export default function DailyPlannerView({
 
             {/* Action buttons */}
             <div className="space-y-2 pt-2 border-t border-slate-800">
+              {completedTimerModal.type === 'study' && (
+                <div className="rounded-xl bg-slate-900/80 border border-blue-500/25 p-2.5 space-y-2">
+                  <p className="text-[11px] font-semibold text-blue-200">
+                    Not finished yet? Add extra time (logged in your report):
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExtendCompletedSession(5)}
+                      className="py-2.5 px-3 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/40 text-blue-200 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+5 min</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExtendCompletedSession(10)}
+                      className="py-2.5 px-3 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/40 text-blue-200 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+10 min</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {completedTimerModal.type === 'study' &&
                 completedTimerModal.nextSession?.session_type === 'break' && (
                   <button

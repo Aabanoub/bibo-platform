@@ -113,6 +113,42 @@ describe('study-report', () => {
     expect(caption).toContain('Paused: *10m* (2 pauses)');
   });
 
+  it('aggregates +5m / +10m time_added extension events per task and in report totals', () => {
+    const sessions = [makeSession({ id: 's1', title: 'Physics Review', duration_minutes: 60, actual_duration_minutes: 75 })];
+    const events: StudySessionEventRow[] = [
+      makeEvent({ session_id: 's1', event_type: 'start', created_at: '2026-12-30T09:00:00Z' }),
+      makeEvent({
+        session_id: 's1',
+        event_type: 'time_added',
+        duration_seconds: 300,
+        metadata: { addedMinutes: 5 },
+        created_at: '2026-12-30T10:00:00Z',
+      }),
+      makeEvent({
+        session_id: 's1',
+        event_type: 'time_added',
+        duration_seconds: 600,
+        metadata: { addedMinutes: 10 },
+        created_at: '2026-12-30T10:05:00Z',
+      }),
+      makeEvent({ session_id: 's1', event_type: 'finish', duration_seconds: 75 * 60, created_at: '2026-12-30T10:15:00Z' }),
+    ];
+
+    const report = buildDailyStudyReportData({
+      date: '2026-12-30',
+      studentName: 'Abanoub',
+      sessions,
+      events,
+    });
+
+    expect(report.totalAddedMin).toBe(15);
+    expect(report.totalAddedCount).toBe(2);
+    expect(report.tasks[0].addedMin).toBe(15);
+    expect(report.tasks[0].addedCount).toBe(2);
+    expect(report.timeAddedLog).toHaveLength(2);
+    expect(buildStudyReportTelegramCaption(report)).toContain('Extra Time Added: *+15m* (2x)');
+  });
+
   it('handles empty days gracefully with zero score and no NaN values', () => {
     const report = buildDailyStudyReportData({
       date: '2026-12-30',

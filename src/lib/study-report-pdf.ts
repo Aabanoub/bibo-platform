@@ -378,7 +378,10 @@ export async function buildStudyReportPdfResult(
     {
       label: 'LESSONS FINISHED',
       value: `${report.finishedCount} / ${report.totalTaskCount}`,
-      sub: `${formatMinutesHM(report.totalPlannedDoneMin)} completed`,
+      sub:
+        report.totalAddedMin > 0
+          ? `${formatMinutesHM(report.totalPlannedDoneMin)} (+${report.totalAddedMin}m added)`
+          : `${formatMinutesHM(report.totalPlannedDoneMin)} completed`,
       accent: C.blue,
     },
   ];
@@ -634,7 +637,7 @@ export async function buildStudyReportPdfResult(
             : [
                 `${cleanPdfText(t.title)}\n${cleanPdfText(t.subject)}`,
                 t.status,
-                `${t.plannedMin}m`,
+                t.addedMin > 0 ? `${t.plannedMin}m\n(+${t.addedMin}m)` : `${t.plannedMin}m`,
                 `${t.startLabel} - ${t.finishLabel}`,
                 `${t.elapsedMin}m`,
                 `${t.concentratedMin}m`,
@@ -648,7 +651,9 @@ export async function buildStudyReportPdfResult(
   taskRows.push([
     `DAY TOTAL (${report.finishedCount}/${report.totalTaskCount} Finished)`,
     `${report.focusScore}%`,
-    `${report.totalPlannedDoneMin}m`,
+    report.totalAddedMin > 0
+      ? `${report.totalPlannedDoneMin}m\n(+${report.totalAddedMin}m)`
+      : `${report.totalPlannedDoneMin}m`,
     report.totalElapsedMin > 0 ? cleanPdfText(report.studyWindow) : '—',
     `${report.totalElapsedMin}m`,
     `${report.totalConcentratedMin}m`,
@@ -749,6 +754,37 @@ export async function buildStudyReportPdfResult(
       }
     },
   });
+
+  if (report.timeAddedLog.length > 0) {
+    const ty = ((doc as any).lastAutoTable?.finalY || 175) + 8;
+    drawSectionTitle(
+      doc,
+      margin,
+      ty,
+      'Extra Time Added Log (+5m / +10m)',
+      `${report.totalAddedCount} extension${report.totalAddedCount === 1 ? '' : 's'} · +${report.totalAddedMin} min total`,
+      contentW
+    );
+    autoTable(doc, {
+      startY: ty + 3.5,
+      margin: { left: margin, right: margin },
+      head: [['#', 'Time', 'Lesson', 'Extra Time Added']],
+      body: report.timeAddedLog.map((e, idx) => [
+        `#${idx + 1}`,
+        e.timeLabel,
+        cleanPdfText(e.taskTitle),
+        `+${e.addedMin} min`,
+      ]),
+      theme: 'striped',
+      styles: { font: 'helvetica', fontSize: 6.9, cellPadding: 2.0, lineColor: C.slate200 },
+      headStyles: { fillColor: C.blue, textColor: C.white, fontStyle: 'bold' },
+      columnStyles: {
+        0: { cellWidth: 10, halign: 'center' },
+        1: { cellWidth: 24, fontStyle: 'bold' },
+        3: { cellWidth: 28, halign: 'right', textColor: C.blue, fontStyle: 'bold' },
+      },
+    });
+  }
 
   if (report.breaks.length > 0) {
     const by = ((doc as any).lastAutoTable?.finalY || 190) + 9;

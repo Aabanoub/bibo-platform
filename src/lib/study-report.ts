@@ -7,7 +7,8 @@ export type StudyEventType =
   | 'resume'
   | 'finish'
   | 'break_start'
-  | 'break_end';
+  | 'break_end'
+  | 'time_added';
 
 export type StudyPauseSource = 'manual' | 'noise_guard' | 'webcam_away' | 'system';
 
@@ -37,12 +38,20 @@ export interface StudyPauseEpisode {
   offsetMinFromStart: number;
 }
 
+export interface StudyTimeAddedEpisode {
+  timeLabel: string;
+  taskTitle: string;
+  addedMin: number;
+}
+
 export interface StudyReportTaskSummary {
   id: string;
   title: string;
   subject: string;
   status: 'Finished' | 'In Progress' | 'Deferred';
   plannedMin: number;
+  addedMin: number;
+  addedCount: number;
   startMinOfDay: number | null;
   endMinOfDay: number | null;
   startLabel: string;
@@ -79,11 +88,14 @@ export interface DailyStudyReportData {
   totalPausedMin: number;
   totalPauseCount: number;
   totalIdleMin: number;
+  totalAddedMin: number;
+  totalAddedCount: number;
   totalBreakOverrunMin: number;
   finishedCount: number;
   totalTaskCount: number;
   tasks: StudyReportTaskSummary[];
   pauseLog: StudyPauseEpisode[];
+  timeAddedLog: StudyTimeAddedEpisode[];
   breaks: StudyReportBreakSummary[];
   pauseByReason: Array<{
     key: StudyPauseSource;
@@ -222,6 +234,7 @@ export function buildDailyStudyReportData(params: {
   }
 
   const allPauses: StudyPauseEpisode[] = [];
+  const allTimeAdded: StudyTimeAddedEpisode[] = [];
   const tasks: StudyReportTaskSummary[] = [];
 
   for (const sess of studySessions) {
@@ -234,6 +247,27 @@ export function buildDailyStudyReportData(params: {
 
     const startEv = evs.find((e) => e.event_type === 'start');
     const finishEv = [...evs].reverse().find((e) => e.event_type === 'finish');
+
+    // Collect +5m / +10m timer extension events for this task
+    const addedEvents = evs.filter((e) => e.event_type === 'time_added');
+    let addedMin = 0;
+    for (const ae of addedEvents) {
+      const metaMin =
+        ae.metadata && typeof (ae.metadata as { addedMinutes?: unknown }).addedMinutes === 'number'
+          ? (ae.metadata as { addedMinutes: number }).addedMinutes
+          : null;
+      const mins = Math.max(
+        1,
+        Math.round(metaMin ?? (ae.duration_seconds ? ae.duration_seconds / 60 : 5))
+      );
+      addedMin += mins;
+      allTimeAdded.push({
+        timeLabel: formatIsoClock(ae.created_at),
+        taskTitle: sess.title,
+        addedMin: mins,
+      });
+    }
+    const addedCount = addedEvents.length;
 
     // Pair pause -> resume (or finish) events into pause episodes
     const taskPauses: StudyPauseEpisode[] = [];
@@ -297,6 +331,8 @@ export function buildDailyStudyReportData(params: {
         subject,
         status: 'Deferred',
         plannedMin,
+        addedMin,
+        addedCount,
         startMinOfDay: parseClockToMin(sess.start_time),
         endMinOfDay: null,
         startLabel: '—',
@@ -348,6 +384,8 @@ export function buildDailyStudyReportData(params: {
       subject,
       status: sess.is_completed ? 'Finished' : 'In Progress',
       plannedMin,
+      addedMin,
+      addedCount,
       startMinOfDay,
       endMinOfDay,
       startLabel: startEv ? formatIsoClock(startEv.created_at) : startMinOfDay !== null ? formatMinOfDay(startMinOfDay) : '—',
@@ -399,6 +437,8 @@ export function buildDailyStudyReportData(params: {
   const totalPausedMin = activeTasks.reduce((s, t) => s + t.pausedMin, 0);
   const totalPauseCount = activeTasks.reduce((s, t) => s + t.pauseCount, 0);
   const totalIdleMin = activeTasks.reduce((s, t) => s + t.idleMin, 0);
+  const totalAddedMin = allTimeAdded.reduce((s, a) => s + a.addedMin, 0);
+  const totalAddedCount = allTimeAdded.length;
   const totalBreakOverrunMin = breaks.reduce((s, b) => s + b.overrunMin, 0);
 
   const focusScore =
@@ -556,11 +596,14 @@ export function buildDailyStudyReportData(params: {
     totalPausedMin,
     totalPauseCount,
     totalIdleMin,
+    totalAddedMin,
+    totalAddedCount,
     totalBreakOverrunMin,
     finishedCount: finishedTasks.length,
     totalTaskCount: studySessions.length,
     tasks,
     pauseLog: allPauses,
+    timeAddedLog: allTimeAdded,
     breaks,
     pauseByReason,
     hourlyFocus,
@@ -582,6 +625,9 @@ export function buildStudyReportTelegramCaption(report: DailyStudyReportData): s
     `• Concentrated: *${formatMinutesHM(report.totalConcentratedMin)}*`,
     `• Paused: *${report.totalPausedMin}m* (${report.totalPauseCount} pause${report.totalPauseCount === 1 ? '' : 's'})`,
     `• Lessons Finished: *${report.finishedCount}/${report.totalTaskCount}*`,
+    report.totalAddedMin > 0
+      ? `• Extra Time Added: *+${report.totalAddedMin}m* (${report.totalAddedCount}x)`
+      : null,
     report.totalIdleMin > 0 ? `• Idle / Drift: *${report.totalIdleMin}m*` : null,
   ]
     .filter((l): l is string => l !== null)
