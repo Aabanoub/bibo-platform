@@ -240,8 +240,7 @@ export function computeSilhouetteSimilarity(
 }
 
 /**
- * Compares the live frame against ALL enrolled poses (center, down, up, left, right)
- * and picks the strongest matching pose so natural study movements stay PRESENT.
+ * Compares the live frame against ALL enrolled poses using a fixed center crop.
  */
 export function computeBestPoseMatch(
   poses: TwoZoneSignature[],
@@ -264,8 +263,58 @@ export function computeBestPoseMatch(
   return { headMatch: bestHead, torsoMatch: bestTorso };
 }
 
+const HEAD_SHIFTS_X = [-0.24, -0.18, -0.12, -0.06, 0, 0.06, 0.12, 0.18, 0.24];
+const TORSO_SHIFTS_X = [-0.16, -0.12, -0.08, -0.04, 0, 0.04, 0.08, 0.12, 0.16];
+const SHIFTS_Y = [-0.04, 0, 0.04];
+
 /**
- * Evaluates smart desk presence from head + torso match scores and optional face API.
+ * Full-frame sliding-window matcher: searches left, center, and right across the
+ * entire webcam frame for any enrolled Head/Torso signature so leaning left or
+ * right stays PRESENT, while actually leaving the frame drops sharply below cutoff.
+ */
+export function computeShiftedBestPoseMatch(
+  poses: TwoZoneSignature[],
+  rgba: Uint8ClampedArray,
+  width: number = FRAME_W,
+  height: number = FRAME_H
+): { headMatch: number; torsoMatch: number } {
+  let bestHead = 0;
+  let bestTorso = 0;
+
+  for (const dy of SHIFTS_Y) {
+    // Check head across full horizontal frame width (0.28..0.72 shifted by ±0.24 -> 0.04..0.96)
+    const hy0 = Math.max(0, Math.min(0.62, 0.1 + dy));
+    const hy1 = Math.min(1, hy0 + 0.38);
+    for (const dx of HEAD_SHIFTS_X) {
+      const hx0 = Math.max(0, Math.min(0.56, 0.28 + dx));
+      const hx1 = hx0 + 0.44;
+      const headGrid = extractRegionGrid(rgba, width, height, hx0, hx1, hy0, hy1, 8, 4);
+      for (const pose of poses) {
+        const score = computeSilhouetteSimilarity(pose.head, headGrid);
+        if (score > bestHead) bestHead = score;
+      }
+    }
+
+    // Check torso/shoulders across full frame width (0.16..0.84 shifted by ±0.16 -> 0.00..1.00)
+    const ty0 = Math.max(0, Math.min(0.56, 0.48 + dy));
+    const ty1 = Math.min(1, ty0 + 0.44);
+    for (const dx of TORSO_SHIFTS_X) {
+      const tx0 = Math.max(0, Math.min(0.32, 0.16 + dx));
+      const tx1 = tx0 + 0.68;
+      const torsoGrid = extractRegionGrid(rgba, width, height, tx0, tx1, ty0, ty1, 8, 4);
+      for (const pose of poses) {
+        const score = computeSilhouetteSimilarity(pose.torso, torsoGrid);
+        if (score > bestTorso) bestTorso = score;
+      }
+    }
+  }
+
+  return { headMatch: bestHead, torsoMatch: bestTorso };
+}
+
+/**
+ * Evaluates smart desk presence from full-frame head + torso match scores and optional face API.
+ * Only marks the user `away` when NO matching person signature exists anywhere in the frame.
  */
 export function evaluateDeskPresence(input: {
   headMatch: number;
@@ -290,7 +339,11 @@ export function evaluateDeskPresence(input: {
     };
   }
 
+  // If the student's head or torso matches anywhere across the full frame
+  // (leaning left/right, stretching, looking down to write), keep the timer running.
+  const headStillInFrame = headMatch >= cutoff;
   const torsoStillSeated = torsoMatch >= Math.max(45, cutoff - 6);
+
   if (torsoStillSeated && headMatch < cutoff - 8) {
     return {
       zone: 'writing',
@@ -302,10 +355,10 @@ export function evaluateDeskPresence(input: {
     };
   }
 
-  if (torsoStillSeated || combined >= cutoff) {
+  if (torsoStillSeated || headStillInFrame || combined >= cutoff) {
     return {
       zone: 'present',
-      confidence: Math.max(torsoMatch, combined),
+      confidence: Math.max(torsoMatch, headMatch, combined),
       headMatch,
       torsoMatch,
       method: 'silhouette',
@@ -483,7 +536,12 @@ export async function startPresenceMonitor(
         }
       }
 
-      const { headMatch, torsoMatch } = computeBestPoseMatch(enrolledPoses, sig);
+      const { headMatch, torsoMatch } = computeShiftedBestPoseMatch(
+        enrolledPoses,
+        frame,
+        FRAME_W,
+        FRAME_H
+      );
       const reading = evaluateDeskPresence({
         headMatch,
         torsoMatch,
