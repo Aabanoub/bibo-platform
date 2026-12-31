@@ -87,4 +87,85 @@ describe('timer-pause', () => {
     expect(futurePaused.secondsLeft).toBe(3600);
     expect(futurePaused.pausedAt).toBe('2026-12-29T17:30:00Z');
   });
+
+  it('uses server ends_at and server_now to cancel skewed device clocks', () => {
+    const localNow = Date.now();
+    // Simulate a device whose local clock is 5 minutes BEHIND Postgres server_now
+    const serverNowMs = localNow + 5 * 60_000;
+    const serverNowIso = new Date(serverNowMs).toISOString();
+    // True remaining time on Postgres is exactly 1800s (30m)
+    const endsAtIso = new Date(serverNowMs + 1800_000).toISOString();
+
+    const stateBehind = computeAdjustedTimerState(
+      {
+        session_id: 's-srv-1',
+        session_type: 'task',
+        title: 'Physics',
+        duration_minutes: 60,
+        total_seconds: 3600,
+        seconds_left: 3600, // deliberately stale column value; ends_at must win!
+        is_running: true,
+        started_at: new Date(serverNowMs - 1800_000).toISOString(),
+        ends_at: endsAtIso,
+        updated_at: serverNowIso,
+        paused_seconds: 90,
+        paused_at: null,
+      },
+      serverNowIso
+    );
+
+    expect(stateBehind.secondsLeft).toBe(1800);
+    expect(stateBehind.endsAt).toBe(endsAtIso);
+    expect(stateBehind.pausedSeconds).toBe(90);
+    expect(stateBehind.isRunning).toBe(true);
+    expect(stateBehind.isFinished).toBe(false);
+    expect(Math.abs(stateBehind.serverClockOffsetMs - 5 * 60_000)).toBeLessThan(1500);
+
+    // Simulate a Realtime update arriving without server_now using the calibrated offset
+    const realtimeWithoutServerNow = computeAdjustedTimerState(
+      {
+        session_id: 's-srv-1',
+        session_type: 'task',
+        title: 'Physics',
+        duration_minutes: 60,
+        total_seconds: 3600,
+        seconds_left: 3600,
+        is_running: true,
+        started_at: new Date(serverNowMs - 1800_000).toISOString(),
+        ends_at: endsAtIso,
+        updated_at: serverNowIso,
+        paused_seconds: 90,
+        paused_at: null,
+      },
+      null,
+      stateBehind.serverClockOffsetMs
+    );
+    expect(realtimeWithoutServerNow.secondsLeft).toBeGreaterThanOrEqual(1799);
+    expect(realtimeWithoutServerNow.secondsLeft).toBeLessThanOrEqual(1800);
+
+    // Simulate a device whose local clock is 3 minutes AHEAD of Postgres server_now
+    const serverNowBehindMs = localNow - 3 * 60_000;
+    const serverNowBehindIso = new Date(serverNowBehindMs).toISOString();
+    const endsAtBehindIso = new Date(serverNowBehindMs + 420_000).toISOString(); // 7m left on server
+
+    const stateAhead = computeAdjustedTimerState(
+      {
+        session_id: 's-srv-2',
+        session_type: 'task',
+        title: 'Chemistry',
+        duration_minutes: 30,
+        total_seconds: 1800,
+        seconds_left: 1800,
+        is_running: true,
+        started_at: serverNowBehindIso,
+        ends_at: endsAtBehindIso,
+        updated_at: serverNowBehindIso,
+        paused_seconds: 0,
+        paused_at: null,
+      },
+      serverNowBehindIso
+    );
+    expect(stateAhead.secondsLeft).toBe(420);
+    expect(Math.abs(stateAhead.serverClockOffsetMs + 3 * 60_000)).toBeLessThan(1500);
+  });
 });

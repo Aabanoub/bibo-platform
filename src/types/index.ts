@@ -56,6 +56,8 @@ export interface ActiveStudyTimerState {
   seconds_left: number;
   is_running: boolean;
   started_at: string; // ISO timestamp
+  /** Authoritative Postgres target end timestamp while running (null while paused) */
+  ends_at?: string | null;
   updated_at: string; // ISO timestamp
   /** Total banked seconds already spent paused across all devices */
   paused_seconds?: number;

@@ -58,10 +58,16 @@ import {
 } from '@/lib/study-sound';
 import { createClient } from '@/lib/supabase';
 import {
+  fetchServerStudyTimer,
+  startServerStudyTimer,
+  pauseServerStudyTimer,
+  resumeServerStudyTimer,
+  extendServerStudyTimer,
   saveActiveTimerToDb,
   clearActiveTimerFromDb,
   loadActiveTimerFromDb,
   computeAdjustedTimerState,
+  type AdjustedTimerState,
 } from '@/lib/active-timer-sync';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
 import {
@@ -170,10 +176,14 @@ export default function DailyPlannerView({
   const [timerSecondsLeft, setTimerSecondsLeft] = useState<number>(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerTotalDuration, setTimerTotalDuration] = useState<number>(0);
+  // Supabase Client for Cross-Device Sync (declared before timer callbacks)
+  const supabase = useRef(createClient()).current;
   const pauseStateRef = useRef<PersistedTimerPause>({ bankedSeconds: 0, pausedSinceMs: null });
   const pauseSessionIdRef = useRef<string | null>(null);
   const runEndsAtMsRef = useRef<number | null>(null);
+  const serverClockOffsetMsRef = useRef<number>(0);
   const lastAppliedServerMsRef = useRef<number>(0);
+  const timerMutationSeqRef = useRef<number>(0);
   const [displayPausedSeconds, setDisplayPausedSeconds] = useState<number>(0);
   const [pendingManualPauseEventId, setPendingManualPauseEventId] = useState<string | null>(null);
   const [selectedPauseReason, setSelectedPauseReason] = useState<string | null>(null);
@@ -189,26 +199,115 @@ export default function DailyPlannerView({
   );
 
   const applyRemotePause = useCallback(
-    (sessionId: string, pausedSeconds: number, pausedAtIso: string | null, isRunning: boolean) => {
+    (
+      sessionId: string,
+      pausedSeconds: number,
+      pausedAtIso: string | null,
+      isRunning: boolean,
+      clockOffsetMs = serverClockOffsetMsRef.current
+    ) => {
+      const serverNowMs = Date.now() + (Number.isFinite(clockOffsetMs) ? clockOffsetMs : 0);
       const parsedMs = !isRunning && pausedAtIso ? new Date(pausedAtIso).getTime() : NaN;
       const next: PersistedTimerPause = {
         bankedSeconds: Math.max(0, Math.floor(pausedSeconds || 0)),
         pausedSinceMs: !isRunning
           ? Number.isFinite(parsedMs)
             ? parsedMs
-            : Date.now()
+            : serverNowMs
           : null,
       };
       pauseSessionIdRef.current = sessionId;
       pauseStateRef.current = next;
       savePersistedPause(sessionId, next);
-      setDisplayPausedSeconds(computeTotalPausedSeconds(next, Date.now()));
+      setDisplayPausedSeconds(computeTotalPausedSeconds(next, serverNowMs));
     },
     []
   );
 
+  const applyAuthoritativeTimer = useCallback(
+    (
+      state: AdjustedTimerState,
+      opts?: { showCompletionModal?: boolean; clearOnFinishUserId?: string | null; isRpcConfirm?: boolean }
+    ): boolean => {
+      if (Number.isFinite(state.serverClockOffsetMs)) {
+        serverClockOffsetMsRef.current = state.serverClockOffsetMs;
+      }
+      const incomingMs = state.updatedAt ? new Date(state.updatedAt).getTime() : 0;
+      if (Number.isFinite(incomingMs) && incomingMs > 0) {
+        if (incomingMs < lastAppliedServerMsRef.current) {
+          return false;
+        }
+        lastAppliedServerMsRef.current = incomingMs;
+      }
+
+      if (state.isFinished) {
+        runEndsAtMsRef.current = null;
+        if (opts?.showCompletionModal) {
+          if (state.sessionType === 'break') {
+            playBreakFinishedAlarm();
+            setCompletedTimerModal({
+              type: 'break',
+              sessionTitle: state.title,
+            });
+          } else {
+            playStudyFinishedAlarm();
+            setCompletedTimerModal({
+              type: 'study',
+              sessionTitle: state.title,
+            });
+          }
+        }
+        setActiveTimerSessionId(null);
+        setTimerRunning(false);
+        lockScreenTimerWidget.stop();
+        if (opts?.clearOnFinishUserId) {
+          void clearActiveTimerFromDb(supabase, opts.clearOnFinishUserId);
+        }
+        return true;
+      }
+
+      // Convert Postgres `ends_at` into local epoch ms by subtracting serverClockOffsetMs
+      // => (runEndsAtMsRef.current - Date.now()) === (ends_at - server_now) at all times!
+      const effectiveOffset = Number.isFinite(state.serverClockOffsetMs)
+        ? state.serverClockOffsetMs
+        : serverClockOffsetMsRef.current;
+      runEndsAtMsRef.current = state.isRunning
+        ? state.endsAt
+          ? new Date(state.endsAt).getTime() - effectiveOffset
+          : Date.now() + state.secondsLeft * 1000
+        : null;
+
+      applyRemotePause(
+        state.sessionId,
+        state.pausedSeconds,
+        state.pausedAt,
+        state.isRunning,
+        effectiveOffset
+      );
+      setActiveTimerSessionId(state.sessionId);
+      setTimerTotalDuration(state.totalSeconds);
+      setTimerSecondsLeft(state.secondsLeft);
+      setTimerRunning(state.isRunning);
+      lockScreenTimerWidget.update(state.secondsLeft, state.isRunning);
+
+      if (state.isRunning) {
+        if (!opts?.isRpcConfirm) {
+          pausedByNoiseRef.current = false;
+          setPausedByNoise(false);
+          pausedByCameraRef.current = false;
+          setPausedByCamera(false);
+        }
+        if (state.sessionType !== 'break') {
+          setIsFreezeMinimized(false);
+        }
+      }
+      return true;
+    },
+    [applyRemotePause, supabase]
+  );
+
   const computePauseForSave = useCallback((sessionId: string, nextRunning: boolean, isNew = false) => {
-    const now = Date.now();
+    const now = Date.now() + serverClockOffsetMsRef.current;
     if (isNew) {
       const fresh: PersistedTimerPause = { bankedSeconds: 0, pausedSinceMs: null };
       pauseSessionIdRef.current = sessionId;
@@ -319,8 +418,7 @@ export default function DailyPlannerView({
     nextSession?: DailyScheduleItem;
   } | null>(null);
 
-  // Supabase Client & User Authentication for Cross-Device Sync
-  const supabase = useRef(createClient()).current;
+  // User Authentication for Cross-Device Sync
   const [userId, setUserId] = useState<string | null>(null);
 
   const activeTimerElapsedSecondsRef = useRef<number>(0);
@@ -416,7 +514,7 @@ export default function DailyPlannerView({
       }
     }
 
-    const now = Date.now();
+    const now = Date.now() + serverClockOffsetMsRef.current;
     if (!timerRunning) {
       if (!pauseStateRef.current.pausedSinceMs) {
         pauseStateRef.current = {
@@ -432,7 +530,12 @@ export default function DailyPlannerView({
     }
 
     const syncDisplay = () => {
-      setDisplayPausedSeconds(computeTotalPausedSeconds(pauseStateRef.current, Date.now()));
+      setDisplayPausedSeconds(
+        computeTotalPausedSeconds(
+          pauseStateRef.current,
+          Date.now() + serverClockOffsetMsRef.current
+        )
+      );
     };
     syncDisplay();
 
@@ -494,49 +597,23 @@ export default function DailyPlannerView({
         if (!user) return;
         setUserId(user.id);
 
-        // Load active timer state from Supabase (e.g. started on phone or another tab)
-        const remoteTimer = await loadActiveTimerFromDb(supabase, user.id);
-        if (remoteTimer && remoteTimer.sessionId) {
-          if (remoteTimer.isFinished) {
-            // Finished while device was away: play alarm and show completion modal
-            if (remoteTimer.sessionType === 'break') {
-              playBreakFinishedAlarm();
-              setCompletedTimerModal({
-                type: 'break',
-                sessionTitle: remoteTimer.title,
-              });
-            } else {
-              playStudyFinishedAlarm();
-              setCompletedTimerModal({
-                type: 'study',
-                sessionTitle: remoteTimer.title,
-              });
-            }
-            await clearActiveTimerFromDb(supabase, user.id);
-          } else {
-            // Restore active timer + exact cross-device paused time from Supabase
-            applyRemotePause(
-              remoteTimer.sessionId,
-              remoteTimer.pausedSeconds,
-              remoteTimer.pausedAt,
-              remoteTimer.isRunning
-            );
-            if (remoteTimer.updatedAt) {
-              const ms = new Date(remoteTimer.updatedAt).getTime();
-              if (Number.isFinite(ms) && ms > lastAppliedServerMsRef.current) {
-                lastAppliedServerMsRef.current = ms;
-              }
-            }
-            runEndsAtMsRef.current = remoteTimer.isRunning
-              ? Date.now() + remoteTimer.secondsLeft * 1000
-              : null;
-            setActiveTimerSessionId(remoteTimer.sessionId);
-            setTimerTotalDuration(remoteTimer.totalSeconds);
-            setTimerSecondsLeft(remoteTimer.secondsLeft);
-            setTimerRunning(remoteTimer.isRunning);
-            if (remoteTimer.isRunning) {
-              setIsFreezeMinimized(false);
-            }
+        // Load active timer + authoritative Postgres `server_now`
+        const rpc = await fetchServerStudyTimer(supabase);
+        if (rpc.ok) {
+          serverClockOffsetMsRef.current = rpc.serverClockOffsetMs;
+          if (rpc.state) {
+            applyAuthoritativeTimer(rpc.state, {
+              showCompletionModal: true,
+              clearOnFinishUserId: user.id,
+            });
+          }
+        } else {
+          const remoteTimer = await loadActiveTimerFromDb(supabase, user.id);
+          if (remoteTimer && remoteTimer.sessionId) {
+            applyAuthoritativeTimer(remoteTimer, {
+              showCompletionModal: true,
+              clearOnFinishUserId: user.id,
+            });
           }
         }
       } catch (e) {
@@ -545,7 +622,7 @@ export default function DailyPlannerView({
     }
 
     initAuthAndTimer();
-  }, [supabase, applyRemotePause]);
+  }, [supabase, applyAuthoritativeTimer]);
 
   // Realtime Broadcast across other open devices
   useEffect(() => {
@@ -563,53 +640,17 @@ export default function DailyPlannerView({
         },
         (payload: any) => {
           if (payload.eventType === 'DELETE') {
+            runEndsAtMsRef.current = null;
             setActiveTimerSessionId(null);
             setTimerRunning(false);
+            lockScreenTimerWidget.stop();
           } else if (payload.new) {
-            const adjusted = computeAdjustedTimerState(payload.new as any);
-            const incomingMs = adjusted.updatedAt ? new Date(adjusted.updatedAt).getTime() : 0;
-            // Reject stale out-of-order packets so old state can never overwrite newer phone/web state
-            if (Number.isFinite(incomingMs) && incomingMs > 0) {
-              if (incomingMs < lastAppliedServerMsRef.current) {
-                return;
-              }
-              lastAppliedServerMsRef.current = incomingMs;
-            }
-            if (adjusted.isFinished) {
-              runEndsAtMsRef.current = null;
-              if (adjusted.sessionType === 'break') {
-                playBreakFinishedAlarm();
-                setCompletedTimerModal({
-                  type: 'break',
-                  sessionTitle: adjusted.title,
-                });
-              } else {
-                playStudyFinishedAlarm();
-                setCompletedTimerModal({
-                  type: 'study',
-                  sessionTitle: adjusted.title,
-                });
-              }
-              setActiveTimerSessionId(null);
-              setTimerRunning(false);
-            } else {
-              runEndsAtMsRef.current = adjusted.isRunning
-                ? Date.now() + adjusted.secondsLeft * 1000
-                : null;
-              applyRemotePause(
-                adjusted.sessionId,
-                adjusted.pausedSeconds,
-                adjusted.pausedAt,
-                adjusted.isRunning
-              );
-              setActiveTimerSessionId(adjusted.sessionId);
-              setTimerTotalDuration(adjusted.totalSeconds);
-              setTimerSecondsLeft(adjusted.secondsLeft);
-              setTimerRunning(adjusted.isRunning);
-              if (adjusted.isRunning) {
-                setIsFreezeMinimized(false);
-              }
-            }
+            const adjusted = computeAdjustedTimerState(
+              payload.new as any,
+              null,
+              serverClockOffsetMsRef.current
+            );
+            applyAuthoritativeTimer(adjusted, { showCompletionModal: true });
           }
         }
       )
@@ -618,7 +659,7 @@ export default function DailyPlannerView({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [userId, supabase, applyRemotePause]);
+  }, [userId, supabase, applyAuthoritativeTimer]);
 
   /**
    * Maps the user's selected noise sensitivity preset to a numeric ambient
@@ -865,17 +906,24 @@ export default function DailyPlannerView({
       setPausedByNoise(false);
       setTimerRunning(false);
       if (userId) {
+        timerMutationSeqRef.current += 1;
         const p = computePauseForSave(session.id, false);
-        saveActiveTimerToDb(supabase, userId, {
-          sessionId: session.id,
-          sessionType: session.session_type,
-          title: session.title,
-          durationMinutes: session.duration_minutes,
-          totalSeconds: timerTotalDuration,
-          secondsLeft: timerSecondsLeft,
-          isRunning: false,
-          pausedSeconds: p.pausedSeconds,
-          pausedAt: p.pausedAt,
+        void pauseServerStudyTimer(supabase).then((res) => {
+          if (res.ok && res.state) {
+            applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+          } else if (!res.ok) {
+            void saveActiveTimerToDb(supabase, userId, {
+              sessionId: session.id,
+              sessionType: session.session_type,
+              title: session.title,
+              durationMinutes: session.duration_minutes,
+              totalSeconds: timerTotalDuration,
+              secondsLeft: timerSecondsLeft,
+              isRunning: false,
+              pausedSeconds: p.pausedSeconds,
+              pausedAt: p.pausedAt,
+            });
+          }
         });
         logStudySessionEvent(supabase, {
           userId,
@@ -915,23 +963,35 @@ export default function DailyPlannerView({
     setTimerTotalDuration(initialSeconds);
     setTimerSecondsLeft(initialSeconds);
     runEndsAtMsRef.current = Date.now() + initialSeconds * 1000;
-    lastAppliedServerMsRef.current = Date.now();
     setTimerRunning(true);
     activeTimerElapsedSecondsRef.current = 0;
     lastNoiseCheckedSecondRef.current = 0;
 
     if (userId) {
+      timerMutationSeqRef.current += 1;
       const p = computePauseForSave(session.id, true, true);
-      saveActiveTimerToDb(supabase, userId, {
+      void startServerStudyTimer(supabase, {
         sessionId: session.id,
         sessionType: session.session_type,
         title: session.title,
         durationMinutes: session.duration_minutes,
         totalSeconds: initialSeconds,
-        secondsLeft: initialSeconds,
-        isRunning: true,
-        pausedSeconds: p.pausedSeconds,
-        pausedAt: p.pausedAt,
+      }).then((res) => {
+        if (res.ok && res.state) {
+          applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+        } else if (!res.ok) {
+          void saveActiveTimerToDb(supabase, userId, {
+            sessionId: session.id,
+            sessionType: session.session_type,
+            title: session.title,
+            durationMinutes: session.duration_minutes,
+            totalSeconds: initialSeconds,
+            secondsLeft: initialSeconds,
+            isRunning: true,
+            pausedSeconds: p.pausedSeconds,
+            pausedAt: p.pausedAt,
+          });
+        }
       });
       setPendingManualPauseEventId(null);
       setSelectedPauseReason(null);
@@ -1179,22 +1239,33 @@ export default function DailyPlannerView({
       setTimerTotalDuration(extraSeconds);
       setTimerSecondsLeft(extraSeconds);
       runEndsAtMsRef.current = Date.now() + extraSeconds * 1000;
-      lastAppliedServerMsRef.current = Date.now();
       setTimerRunning(true);
       activeTimerElapsedSecondsRef.current = 0;
 
       if (userId) {
+        timerMutationSeqRef.current += 1;
         const p = computePauseForSave(target.id, true, false);
-        saveActiveTimerToDb(supabase, userId, {
+        void extendServerStudyTimer(supabase, {
           sessionId: target.id,
           sessionType: target.session_type,
           title: target.title,
-          durationMinutes: extraMinutes,
-          totalSeconds: extraSeconds,
-          secondsLeft: extraSeconds,
-          isRunning: true,
-          pausedSeconds: p.pausedSeconds,
-          pausedAt: p.pausedAt,
+          extraSeconds,
+        }).then((res) => {
+          if (res.ok && res.state) {
+            applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+          } else if (!res.ok) {
+            void saveActiveTimerToDb(supabase, userId, {
+              sessionId: target.id,
+              sessionType: target.session_type,
+              title: target.title,
+              durationMinutes: extraMinutes,
+              totalSeconds: extraSeconds,
+              secondsLeft: extraSeconds,
+              isRunning: true,
+              pausedSeconds: p.pausedSeconds,
+              pausedAt: p.pausedAt,
+            });
+          }
         });
       }
 
@@ -1224,6 +1295,7 @@ export default function DailyPlannerView({
       resolveSubjectName,
       currentDate,
       computePauseForSave,
+      applyAuthoritativeTimer,
       handleFinishTimer,
     ]
   );
@@ -1292,17 +1364,24 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            timerMutationSeqRef.current += 1;
             const p = computePauseForSave(s.id, false);
-            saveActiveTimerToDb(supabase, snap.userId, {
-              sessionId: s.id,
-              sessionType: s.session_type,
-              title: s.title,
-              durationMinutes: s.duration_minutes,
-              totalSeconds: snap.timerTotalDuration,
-              secondsLeft: snap.timerSecondsLeft,
-              isRunning: false,
-              pausedSeconds: p.pausedSeconds,
-              pausedAt: p.pausedAt,
+            void pauseServerStudyTimer(supabase).then((res) => {
+              if (res.ok && res.state) {
+                applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+              } else if (!res.ok) {
+                void saveActiveTimerToDb(supabase, snap.userId!, {
+                  sessionId: s.id,
+                  sessionType: s.session_type,
+                  title: s.title,
+                  durationMinutes: s.duration_minutes,
+                  totalSeconds: snap.timerTotalDuration,
+                  secondsLeft: snap.timerSecondsLeft,
+                  isRunning: false,
+                  pausedSeconds: p.pausedSeconds,
+                  pausedAt: p.pausedAt,
+                });
+              }
             });
             void logStudySessionEvent(supabase, {
               userId: snap.userId,
@@ -1331,17 +1410,24 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            timerMutationSeqRef.current += 1;
             const p = computePauseForSave(s.id, true);
-            saveActiveTimerToDb(supabase, snap.userId, {
-              sessionId: s.id,
-              sessionType: s.session_type,
-              title: s.title,
-              durationMinutes: s.duration_minutes,
-              totalSeconds: snap.timerTotalDuration,
-              secondsLeft: snap.timerSecondsLeft,
-              isRunning: true,
-              pausedSeconds: p.pausedSeconds,
-              pausedAt: p.pausedAt,
+            void resumeServerStudyTimer(supabase).then((res) => {
+              if (res.ok && res.state) {
+                applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+              } else if (!res.ok) {
+                void saveActiveTimerToDb(supabase, snap.userId!, {
+                  sessionId: s.id,
+                  sessionType: s.session_type,
+                  title: s.title,
+                  durationMinutes: s.duration_minutes,
+                  totalSeconds: snap.timerTotalDuration,
+                  secondsLeft: snap.timerSecondsLeft,
+                  isRunning: true,
+                  pausedSeconds: p.pausedSeconds,
+                  pausedAt: p.pausedAt,
+                });
+              }
             });
             void logStudySessionEvent(supabase, {
               userId: snap.userId,
@@ -1428,17 +1514,24 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            timerMutationSeqRef.current += 1;
             const p = computePauseForSave(s.id, false);
-            saveActiveTimerToDb(supabase, snap.userId, {
-              sessionId: s.id,
-              sessionType: s.session_type,
-              title: s.title,
-              durationMinutes: s.duration_minutes,
-              totalSeconds: snap.timerTotalDuration,
-              secondsLeft: snap.timerSecondsLeft,
-              isRunning: false,
-              pausedSeconds: p.pausedSeconds,
-              pausedAt: p.pausedAt,
+            void pauseServerStudyTimer(supabase).then((res) => {
+              if (res.ok && res.state) {
+                applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+              } else if (!res.ok) {
+                void saveActiveTimerToDb(supabase, snap.userId!, {
+                  sessionId: s.id,
+                  sessionType: s.session_type,
+                  title: s.title,
+                  durationMinutes: s.duration_minutes,
+                  totalSeconds: snap.timerTotalDuration,
+                  secondsLeft: snap.timerSecondsLeft,
+                  isRunning: false,
+                  pausedSeconds: p.pausedSeconds,
+                  pausedAt: p.pausedAt,
+                });
+              }
             });
             void logStudySessionEvent(supabase, {
               userId: snap.userId,
@@ -1466,17 +1559,24 @@ export default function DailyPlannerView({
         if (snap.userId && snap.activeTimerSessionId) {
           const s = snap.currentDaySessions.find((item) => item.id === snap.activeTimerSessionId);
           if (s) {
+            timerMutationSeqRef.current += 1;
             const p = computePauseForSave(s.id, true);
-            saveActiveTimerToDb(supabase, snap.userId, {
-              sessionId: s.id,
-              sessionType: s.session_type,
-              title: s.title,
-              durationMinutes: s.duration_minutes,
-              totalSeconds: snap.timerTotalDuration,
-              secondsLeft: snap.timerSecondsLeft,
-              isRunning: true,
-              pausedSeconds: p.pausedSeconds,
-              pausedAt: p.pausedAt,
+            void resumeServerStudyTimer(supabase).then((res) => {
+              if (res.ok && res.state) {
+                applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+              } else if (!res.ok) {
+                void saveActiveTimerToDb(supabase, snap.userId!, {
+                  sessionId: s.id,
+                  sessionType: s.session_type,
+                  title: s.title,
+                  durationMinutes: s.duration_minutes,
+                  totalSeconds: snap.timerTotalDuration,
+                  secondsLeft: snap.timerSecondsLeft,
+                  isRunning: true,
+                  pausedSeconds: p.pausedSeconds,
+                  pausedAt: p.pausedAt,
+                });
+              }
             });
             void logStudySessionEvent(supabase, {
               userId: snap.userId,
@@ -1519,40 +1619,22 @@ export default function DailyPlannerView({
     if (!userId) return;
 
     const reconcile = async () => {
+      const seqBefore = timerMutationSeqRef.current;
       try {
-        const remote = await loadActiveTimerFromDb(supabase, userId);
-        if (!remote) {
+        const rpc = await fetchServerStudyTimer(supabase);
+        if (!rpc.ok) return; // Never wipe active timer on transient network blip
+        if (seqBefore !== timerMutationSeqRef.current) return; // Mutation occurred mid-flight
+        serverClockOffsetMsRef.current = rpc.serverClockOffsetMs;
+        if (!rpc.state) {
           if (activeTimerSessionId) {
             runEndsAtMsRef.current = null;
             setActiveTimerSessionId(null);
             setTimerRunning(false);
+            lockScreenTimerWidget.stop();
           }
           return;
         }
-        const incomingMs = remote.updatedAt ? new Date(remote.updatedAt).getTime() : 0;
-        if (Number.isFinite(incomingMs) && incomingMs > 0) {
-          if (incomingMs < lastAppliedServerMsRef.current) return;
-          lastAppliedServerMsRef.current = incomingMs;
-        }
-        if (remote.isFinished) {
-          runEndsAtMsRef.current = null;
-          setActiveTimerSessionId(null);
-          setTimerRunning(false);
-          return;
-        }
-        runEndsAtMsRef.current = remote.isRunning
-          ? Date.now() + remote.secondsLeft * 1000
-          : null;
-        applyRemotePause(
-          remote.sessionId,
-          remote.pausedSeconds,
-          remote.pausedAt,
-          remote.isRunning
-        );
-        setActiveTimerSessionId(remote.sessionId);
-        setTimerTotalDuration(remote.totalSeconds);
-        setTimerSecondsLeft(remote.secondsLeft);
-        setTimerRunning(remote.isRunning);
+        applyAuthoritativeTimer(rpc.state);
       } catch {
         // Non-fatal network blip; next focus/interval will reconcile
       }
@@ -1580,12 +1662,12 @@ export default function DailyPlannerView({
       window.removeEventListener('online', onFocusOrOnline);
       if (heartbeat) clearInterval(heartbeat);
     };
-  }, [userId, supabase, activeTimerSessionId, applyRemotePause]);
+  }, [userId, supabase, activeTimerSessionId, applyAuthoritativeTimer]);
 
   // Wall-clock Timer Tick handler (ZERO drift even when Chrome throttles background tabs or sleeps!)
   useEffect(() => {
     if (timerRunning) {
-      if (!runEndsAtMsRef.current || Math.abs(runEndsAtMsRef.current - Date.now() - timerSecondsLeft * 1000) > 2500) {
+      if (!runEndsAtMsRef.current) {
         runEndsAtMsRef.current = Date.now() + timerSecondsLeft * 1000;
       }
       const tick = () => {
@@ -2405,7 +2487,6 @@ export default function DailyPlannerView({
                         ? Math.max(0, Math.ceil((runEndsAtMsRef.current - Date.now()) / 1000))
                         : timerSecondsLeft;
                     runEndsAtMsRef.current = nextRunning ? Date.now() + exactLeft * 1000 : null;
-                    lastAppliedServerMsRef.current = Date.now();
                     if (!nextRunning) setTimerSecondsLeft(exactLeft);
                     if (nextRunning) {
                       unlockNoiseAudioContext();
@@ -2416,22 +2497,32 @@ export default function DailyPlannerView({
                     pausedByCameraRef.current = false;
                     setPausedByCamera(false);
                     setTimerRunning(nextRunning);
-                    lockScreenTimerWidget.update(timerSecondsLeft, nextRunning);
+                    lockScreenTimerWidget.update(exactLeft, nextRunning);
                     if (nextRunning) {
                       setIsFreezeMinimized(false);
                     }
                     if (userId && activeSession) {
+                      timerMutationSeqRef.current += 1;
                       const p = computePauseForSave(activeSession.id, nextRunning);
-                      saveActiveTimerToDb(supabase, userId, {
-                        sessionId: activeSession.id,
-                        sessionType: activeSession.session_type,
-                        title: activeSession.title,
-                        durationMinutes: activeSession.duration_minutes,
-                        totalSeconds: timerTotalDuration,
-                        secondsLeft: exactLeft,
-                        isRunning: nextRunning,
-                        pausedSeconds: p.pausedSeconds,
-                        pausedAt: p.pausedAt,
+                      const rpcPromise = nextRunning
+                        ? resumeServerStudyTimer(supabase)
+                        : pauseServerStudyTimer(supabase);
+                      void rpcPromise.then((res) => {
+                        if (res.ok && res.state) {
+                          applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+                        } else if (!res.ok) {
+                          void saveActiveTimerToDb(supabase, userId, {
+                            sessionId: activeSession.id,
+                            sessionType: activeSession.session_type,
+                            title: activeSession.title,
+                            durationMinutes: activeSession.duration_minutes,
+                            totalSeconds: timerTotalDuration,
+                            secondsLeft: exactLeft,
+                            isRunning: nextRunning,
+                            pausedSeconds: p.pausedSeconds,
+                            pausedAt: p.pausedAt,
+                          });
+                        }
                       });
                       if (!nextRunning) {
                         logStudySessionEvent(supabase, {
@@ -2671,22 +2762,31 @@ export default function DailyPlannerView({
                         ? Math.max(0, Math.ceil((runEndsAtMsRef.current - Date.now()) / 1000))
                         : timerSecondsLeft;
                     runEndsAtMsRef.current = nextRunning ? Date.now() + exactLeft * 1000 : null;
-                    lastAppliedServerMsRef.current = Date.now();
                     if (!nextRunning) setTimerSecondsLeft(exactLeft);
                     setTimerRunning(nextRunning);
                     lockScreenTimerWidget.update(exactLeft, nextRunning);
                     if (userId && activeSession) {
+                      timerMutationSeqRef.current += 1;
                       const p = computePauseForSave(activeSession.id, nextRunning);
-                      saveActiveTimerToDb(supabase, userId, {
-                        sessionId: activeSession.id,
-                        sessionType: activeSession.session_type,
-                        title: activeSession.title,
-                        durationMinutes: activeSession.duration_minutes,
-                        totalSeconds: timerTotalDuration,
-                        secondsLeft: exactLeft,
-                        isRunning: nextRunning,
-                        pausedSeconds: p.pausedSeconds,
-                        pausedAt: p.pausedAt,
+                      const rpcPromise = nextRunning
+                        ? resumeServerStudyTimer(supabase)
+                        : pauseServerStudyTimer(supabase);
+                      void rpcPromise.then((res) => {
+                        if (res.ok && res.state) {
+                          applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+                        } else if (!res.ok) {
+                          void saveActiveTimerToDb(supabase, userId, {
+                            sessionId: activeSession.id,
+                            sessionType: activeSession.session_type,
+                            title: activeSession.title,
+                            durationMinutes: activeSession.duration_minutes,
+                            totalSeconds: timerTotalDuration,
+                            secondsLeft: exactLeft,
+                            isRunning: nextRunning,
+                            pausedSeconds: p.pausedSeconds,
+                            pausedAt: p.pausedAt,
+                          });
+                        }
                       });
                       if (!nextRunning) {
                         logStudySessionEvent(supabase, {
@@ -2738,17 +2838,24 @@ export default function DailyPlannerView({
                     setIsFreezeMinimized(false);
                     lockScreenTimerWidget.update(timerSecondsLeft, true);
                     if (userId && activeSession) {
+                      timerMutationSeqRef.current += 1;
                       const p = computePauseForSave(activeSession.id, true);
-                      saveActiveTimerToDb(supabase, userId, {
-                        sessionId: activeSession.id,
-                        sessionType: activeSession.session_type,
-                        title: activeSession.title,
-                        durationMinutes: activeSession.duration_minutes,
-                        totalSeconds: timerTotalDuration,
-                        secondsLeft: timerSecondsLeft,
-                        isRunning: true,
-                        pausedSeconds: p.pausedSeconds,
-                        pausedAt: p.pausedAt,
+                      void resumeServerStudyTimer(supabase).then((res) => {
+                        if (res.ok && res.state) {
+                          applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+                        } else if (!res.ok) {
+                          void saveActiveTimerToDb(supabase, userId, {
+                            sessionId: activeSession.id,
+                            sessionType: activeSession.session_type,
+                            title: activeSession.title,
+                            durationMinutes: activeSession.duration_minutes,
+                            totalSeconds: timerTotalDuration,
+                            secondsLeft: timerSecondsLeft,
+                            isRunning: true,
+                            pausedSeconds: p.pausedSeconds,
+                            pausedAt: p.pausedAt,
+                          });
+                        }
                       });
                       setPendingManualPauseEventId(null);
                       setSelectedPauseReason(null);
@@ -3522,17 +3629,24 @@ export default function DailyPlannerView({
                   if (userId && activeTimerSessionId) {
                     const s = currentDaySessions.find((item) => item.id === activeTimerSessionId);
                     if (s) {
+                      timerMutationSeqRef.current += 1;
                       const p = computePauseForSave(s.id, true);
-                      saveActiveTimerToDb(supabase, userId, {
-                        sessionId: s.id,
-                        sessionType: s.session_type,
-                        title: s.title,
-                        durationMinutes: s.duration_minutes,
-                        totalSeconds: timerTotalDuration,
-                        secondsLeft: timerSecondsLeft,
-                        isRunning: true,
-                        pausedSeconds: p.pausedSeconds,
-                        pausedAt: p.pausedAt,
+                      void resumeServerStudyTimer(supabase).then((res) => {
+                        if (res.ok && res.state) {
+                          applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+                        } else if (!res.ok) {
+                          void saveActiveTimerToDb(supabase, userId, {
+                            sessionId: s.id,
+                            sessionType: s.session_type,
+                            title: s.title,
+                            durationMinutes: s.duration_minutes,
+                            totalSeconds: timerTotalDuration,
+                            secondsLeft: timerSecondsLeft,
+                            isRunning: true,
+                            pausedSeconds: p.pausedSeconds,
+                            pausedAt: p.pausedAt,
+                          });
+                        }
                       });
                     }
                   }

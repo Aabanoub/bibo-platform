@@ -1,7 +1,9 @@
 // ============================================================================
 // Cross-Device Active Study Timer Synchronization Service
-// Synchronizes active timer state across phones, tablets, and desktops using
-// Supabase database persistence, wall-clock time delta adjustment, and Realtime broadcast.
+// Server-authoritative architecture: Postgres `clock_timestamp()` is the single
+// source of truth. Devices call atomic SECURITY INVOKER RPCs and render
+// `ends_at - (Date.now() + serverClockOffsetMs)` so drift between phone and
+// laptop is mathematically zero even with skewed device clocks.
 // ============================================================================
 
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -20,21 +22,52 @@ export interface AdjustedTimerState {
   pausedSeconds: number;
   /** ISO timestamp when the current pause started (null while running) */
   pausedAt: string | null;
-  /** Server/writer ISO timestamp used to reject stale out-of-order Realtime packets */
+  /** Authoritative Postgres end timestamp while running (null while paused) */
+  endsAt: string | null;
+  /** Offset (server_now - local Date.now()) in ms to cancel device clock skew */
+  serverClockOffsetMs: number;
+  /** Server/writer ISO timestamp used to reject stale out-of-order packets */
   updatedAt: string | null;
 }
 
+export type ServerTimerRpcResult =
+  | {
+      ok: true;
+      state: AdjustedTimerState | null;
+      serverClockOffsetMs: number;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
 /**
- * Calculates current seconds left and synchronized pause state based on
- * elapsed real-world wall-clock time.
+ * Calculates current seconds left and synchronized pause state using the
+ * authoritative Postgres clock (`ends_at` + `server_now`) when available.
  */
 export function computeAdjustedTimerState(
-  saved: ActiveStudyTimerState
+  saved: ActiveStudyTimerState,
+  serverNowIso?: string | null,
+  knownClockOffsetMs = 0
 ): AdjustedTimerState {
-  const nowMs = Date.now();
+  const localNowMs = Date.now();
+  const parsedServerNow = serverNowIso ? new Date(serverNowIso).getTime() : NaN;
+  const serverClockOffsetMs = Number.isFinite(parsedServerNow)
+    ? parsedServerNow - localNowMs
+    : Number.isFinite(knownClockOffsetMs)
+      ? knownClockOffsetMs
+      : 0;
+  const effectiveNowMs = Number.isFinite(parsedServerNow)
+    ? parsedServerNow
+    : localNowMs + serverClockOffsetMs;
+
   const pausedSeconds = Math.max(0, Math.floor(Number(saved.paused_seconds) || 0));
   const updatedAt = saved.updated_at || saved.started_at || null;
-  const safeTotal = Math.max(1, Math.floor(Number(saved.total_seconds) || 0));
+  const rawTotal =
+    Number(saved.total_seconds) ||
+    Number((saved as unknown as { total_duration_seconds?: number }).total_duration_seconds) ||
+    0;
+  const safeTotal = Math.max(1, Math.floor(rawTotal));
   const rawLeft = Math.max(0, Math.min(safeTotal, Math.floor(Number(saved.seconds_left) || 0)));
 
   if (!saved.is_running) {
@@ -42,63 +75,229 @@ export function computeAdjustedTimerState(
     let pausedAt = saved.paused_at || updatedAt || null;
     if (pausedAt) {
       const pMs = new Date(pausedAt).getTime();
-      if (!Number.isFinite(pMs) || pMs > nowMs + 60_000) {
-        pausedAt = updatedAt || new Date(nowMs).toISOString();
+      if (!Number.isFinite(pMs) || pMs > effectiveNowMs + 60_000) {
+        pausedAt = updatedAt || new Date(effectiveNowMs).toISOString();
       }
     }
     return {
       sessionId: saved.session_id,
       sessionType: saved.session_type || 'task',
       title: saved.title,
-      durationMinutes: saved.duration_minutes || Math.round(safeTotal / 60),
+      durationMinutes: saved.duration_minutes || Math.max(1, Math.round(safeTotal / 60)),
       totalSeconds: safeTotal,
       secondsLeft: rawLeft,
       isRunning: false,
       isFinished: rawLeft <= 0,
       pausedSeconds,
       pausedAt,
+      endsAt: null,
+      serverClockOffsetMs,
       updatedAt,
     };
   }
 
-  // Timer was running: compute seconds elapsed since started_at timestamp
+  // Preferred path: server-authoritative `ends_at` vs calibrated Postgres clock
+  const endsAtMs = saved.ends_at ? new Date(saved.ends_at).getTime() : NaN;
+  if (Number.isFinite(endsAtMs)) {
+    const adjustedLeft = Math.max(
+      0,
+      Math.min(safeTotal, Math.ceil((endsAtMs - effectiveNowMs) / 1000))
+    );
+    return {
+      sessionId: saved.session_id,
+      sessionType: saved.session_type || 'task',
+      title: saved.title,
+      durationMinutes: saved.duration_minutes || Math.max(1, Math.round(safeTotal / 60)),
+      totalSeconds: safeTotal,
+      secondsLeft: adjustedLeft,
+      isRunning: adjustedLeft > 0,
+      isFinished: adjustedLeft <= 0,
+      pausedSeconds,
+      pausedAt: null,
+      endsAt: saved.ends_at || null,
+      serverClockOffsetMs,
+      updatedAt,
+    };
+  }
+
+  // Legacy fallback (rows without `ends_at`): compute elapsed since started_at
   const startedAtMs = saved.started_at ? new Date(saved.started_at).getTime() : NaN;
   if (!Number.isFinite(startedAtMs)) {
     return {
       sessionId: saved.session_id,
       sessionType: saved.session_type || 'task',
       title: saved.title,
-      durationMinutes: saved.duration_minutes || Math.round(safeTotal / 60),
+      durationMinutes: saved.duration_minutes || Math.max(1, Math.round(safeTotal / 60)),
       totalSeconds: safeTotal,
       secondsLeft: rawLeft,
       isRunning: false,
       isFinished: rawLeft <= 0,
       pausedSeconds,
       pausedAt: saved.paused_at || updatedAt || null,
+      endsAt: null,
+      serverClockOffsetMs,
       updatedAt,
     };
   }
-  const elapsedSec = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
+
+  const elapsedSec = Math.max(0, Math.floor((effectiveNowMs - startedAtMs) / 1000));
   const adjustedLeft = Math.max(0, rawLeft - elapsedSec);
 
   return {
     sessionId: saved.session_id,
     sessionType: saved.session_type || 'task',
     title: saved.title,
-    durationMinutes: saved.duration_minutes || Math.round(safeTotal / 60),
+    durationMinutes: saved.duration_minutes || Math.max(1, Math.round(safeTotal / 60)),
     totalSeconds: safeTotal,
     secondsLeft: adjustedLeft,
     isRunning: adjustedLeft > 0,
     isFinished: adjustedLeft <= 0,
     pausedSeconds,
     pausedAt: null,
+    endsAt: null,
+    serverClockOffsetMs,
     updatedAt,
   };
 }
 
+function parseRpcTimerPayload(data: unknown): {
+  state: AdjustedTimerState | null;
+  serverClockOffsetMs: number;
+} {
+  const localNowMs = Date.now();
+  const payload = data as { timer?: ActiveStudyTimerState | null; server_now?: string | null } | null;
+  const serverNowIso = payload?.server_now ?? null;
+  const parsedServerNow = serverNowIso ? new Date(serverNowIso).getTime() : NaN;
+  const serverClockOffsetMs = Number.isFinite(parsedServerNow)
+    ? parsedServerNow - localNowMs
+    : 0;
+
+  if (!payload?.timer?.session_id) {
+    return { state: null, serverClockOffsetMs };
+  }
+
+  return {
+    state: computeAdjustedTimerState(payload.timer, serverNowIso),
+    serverClockOffsetMs,
+  };
+}
+
 /**
- * Saves or updates the active study timer (including cross-device paused time)
- * in Supabase for real-time sync across phone, tablet, and laptop.
+ * Fetches the active study timer + authoritative Postgres `server_now`.
+ */
+export async function fetchServerStudyTimer(
+  supabase: SupabaseClient
+): Promise<ServerTimerRpcResult> {
+  try {
+    const { data, error } = await supabase.rpc('get_study_timer');
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const parsed = parseRpcTimerPayload(data);
+    return { ok: true, ...parsed };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'RPC error' };
+  }
+}
+
+/**
+ * Starts a fresh study/break timer using Postgres's clock as the single source of truth.
+ */
+export async function startServerStudyTimer(
+  supabase: SupabaseClient,
+  params: {
+    sessionId: string;
+    sessionType: ScheduleSessionType;
+    title: string;
+    durationMinutes: number;
+    totalSeconds: number;
+  }
+): Promise<ServerTimerRpcResult> {
+  try {
+    const { data, error } = await supabase.rpc('start_study_timer', {
+      p_session_id: params.sessionId,
+      p_session_type: params.sessionType,
+      p_title: params.title,
+      p_duration_minutes: Math.max(1, Math.round(params.durationMinutes)),
+      p_total_seconds: Math.max(1, Math.floor(params.totalSeconds)),
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const parsed = parseRpcTimerPayload(data);
+    return { ok: true, ...parsed };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'RPC error' };
+  }
+}
+
+/**
+ * Atomically pauses the active study timer using Postgres's clock (idempotent).
+ */
+export async function pauseServerStudyTimer(
+  supabase: SupabaseClient
+): Promise<ServerTimerRpcResult> {
+  try {
+    const { data, error } = await supabase.rpc('pause_study_timer');
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const parsed = parseRpcTimerPayload(data);
+    return { ok: true, ...parsed };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'RPC error' };
+  }
+}
+
+/**
+ * Atomically resumes the active study timer and banks exact Postgres paused seconds (idempotent).
+ */
+export async function resumeServerStudyTimer(
+  supabase: SupabaseClient
+): Promise<ServerTimerRpcResult> {
+  try {
+    const { data, error } = await supabase.rpc('resume_study_timer');
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const parsed = parseRpcTimerPayload(data);
+    return { ok: true, ...parsed };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'RPC error' };
+  }
+}
+
+/**
+ * Atomically extends a study timer (+5m / +10m) using Postgres's clock.
+ */
+export async function extendServerStudyTimer(
+  supabase: SupabaseClient,
+  params: {
+    sessionId: string;
+    sessionType: ScheduleSessionType;
+    title: string;
+    extraSeconds: number;
+  }
+): Promise<ServerTimerRpcResult> {
+  try {
+    const { data, error } = await supabase.rpc('extend_study_timer', {
+      p_session_id: params.sessionId,
+      p_session_type: params.sessionType,
+      p_title: params.title,
+      p_extra_seconds: Math.max(60, Math.floor(params.extraSeconds)),
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const parsed = parseRpcTimerPayload(data);
+    return { ok: true, ...parsed };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'RPC error' };
+  }
+}
+
+/**
+ * Saves or updates the active study timer (legacy fallback when RPC is unavailable).
  */
 export async function saveActiveTimerToDb(
   supabase: SupabaseClient,
@@ -115,11 +314,13 @@ export async function saveActiveTimerToDb(
     pausedAt?: string | null;
   }
 ): Promise<void> {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const safePausedSeconds = Math.max(0, Math.floor(Number(state.pausedSeconds) || 0));
   const safePausedAt = state.isRunning ? null : state.pausedAt || nowIso;
   const safeTotal = Math.max(1, Math.floor(Number(state.totalSeconds) || 0));
   const safeLeft = Math.max(0, Math.min(safeTotal, Math.floor(Number(state.secondsLeft) || 0)));
+  const endsAtIso = state.isRunning ? new Date(nowMs + safeLeft * 1000).toISOString() : null;
 
   const payload: ActiveStudyTimerState = {
     session_id: state.sessionId,
@@ -130,6 +331,7 @@ export async function saveActiveTimerToDb(
     seconds_left: safeLeft,
     is_running: state.isRunning,
     started_at: nowIso,
+    ends_at: endsAtIso,
     updated_at: nowIso,
     paused_seconds: safePausedSeconds,
     paused_at: safePausedAt,
@@ -140,7 +342,7 @@ export async function saveActiveTimerToDb(
     const { error: tableErr } = await supabase.from('active_study_timers').upsert({
       user_id: userId,
       ...payload,
-      total_duration_seconds: state.totalSeconds,
+      total_duration_seconds: safeTotal,
     });
 
     if (tableErr) {
@@ -184,17 +386,23 @@ export async function clearActiveTimerFromDb(
 }
 
 /**
- * Loads the active study timer from Supabase
+ * Loads the active study timer from Supabase (prefers server-authoritative RPC).
  */
 export async function loadActiveTimerFromDb(
   supabase: SupabaseClient,
   userId: string
 ): Promise<AdjustedTimerState | null> {
   try {
-    // 1. Check active_study_timers table
+    // 1. Preferred: atomic RPC returning timer + authoritative Postgres `server_now`
+    const rpc = await fetchServerStudyTimer(supabase);
+    if (rpc.ok) {
+      return rpc.state;
+    }
+
+    // 2. Fallback: direct active_study_timers table read
     const { data: tableData, error: tableErr } = await supabase
       .from('active_study_timers')
-      .select('session_id, session_type, title, duration_minutes, total_seconds, total_duration_seconds, seconds_left, is_running, started_at, updated_at, paused_seconds, paused_at')
+      .select('session_id, session_type, title, duration_minutes, total_seconds, total_duration_seconds, seconds_left, is_running, started_at, ends_at, updated_at, paused_seconds, paused_at')
       .eq('user_id', userId)
       .maybeSingle();
 
@@ -210,7 +418,7 @@ export async function loadActiveTimerFromDb(
       return computeAdjustedTimerState(normalized);
     }
 
-    // 2. Check profiles.active_study_timer fallback
+    // 3. Fallback: profiles.active_study_timer
     const { data: profileData } = await supabase
       .from('profiles')
       .select('active_study_timer')
