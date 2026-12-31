@@ -25,16 +25,17 @@ export interface SimpleLandmark {
   y: number;
   z?: number;
   visibility?: number;
+  presence?: number;
 }
 
 /**
  * Evaluates real MediaPipe PoseLandmarker upper-body landmarks to determine if
  * a human is present anywhere in the camera frame (left, center, right, or head-down writing).
- * Returns `away` ONLY when no human head or shoulders are clearly visible.
+ * Checks BOTH `visibility` and `presence` so empty chairs/jackets never fool the detector.
  */
 export function evaluatePoseLandmarks(
   allPoses: SimpleLandmark[][] | null | undefined,
-  minVisibility = 0.5
+  minConfidence = 0.55
 ): PresenceReading {
   if (!Array.isArray(allPoses) || allPoses.length === 0) {
     return {
@@ -47,11 +48,17 @@ export function evaluatePoseLandmarks(
     };
   }
 
-  let bestHeadVis = 0;
-  let bestShoulderVis = 0;
+  let bestHeadScore = 0;
+  let bestShoulderScore = 0;
 
   const isInFrame = (lm: SimpleLandmark | undefined) =>
     Boolean(lm && lm.x >= -0.05 && lm.x <= 1.05 && lm.y >= -0.05 && lm.y <= 1.08);
+
+  const landmarkScore = (lm: SimpleLandmark): number => {
+    const vis = lm.visibility ?? 0.8;
+    const pres = lm.presence ?? vis;
+    return Math.min(vis, pres);
+  };
 
   for (const pose of allPoses) {
     if (!Array.isArray(pose) || pose.length < 13) continue;
@@ -59,26 +66,26 @@ export function evaluatePoseLandmarks(
     for (const idx of [0, 2, 5, 7, 8]) {
       const lm = pose[idx];
       if (isInFrame(lm)) {
-        const v = lm.visibility ?? 0.8;
-        if (v > bestHeadVis) bestHeadVis = v;
+        const s = landmarkScore(lm);
+        if (s > bestHeadScore) bestHeadScore = s;
       }
     }
     // Shoulders: left (11), right (12)
     for (const idx of [11, 12]) {
       const lm = pose[idx];
       if (isInFrame(lm)) {
-        const v = lm.visibility ?? 0.8;
-        if (v > bestShoulderVis) bestShoulderVis = v;
+        const s = landmarkScore(lm);
+        if (s > bestShoulderScore) bestShoulderScore = s;
       }
     }
   }
 
-  const headMatch = Math.round(Math.min(1, bestHeadVis) * 100);
-  const torsoMatch = Math.round(Math.min(1, bestShoulderVis) * 100);
+  const headMatch = Math.round(Math.min(1, bestHeadScore) * 100);
+  const torsoMatch = Math.round(Math.min(1, bestShoulderScore) * 100);
   const confidence = Math.max(headMatch, torsoMatch);
 
-  const headVisible = bestHeadVis >= minVisibility;
-  const shoulderVisible = bestShoulderVis >= minVisibility;
+  const headVisible = bestHeadScore >= minConfidence;
+  const shoulderVisible = bestShoulderScore >= minConfidence;
 
   if (shoulderVisible && !headVisible) {
     return {
@@ -114,10 +121,13 @@ export function evaluatePoseLandmarks(
 
 let cachedPoseLandmarkerPromise: Promise<{
   detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: SimpleLandmark[][] };
-} | null> | null = null;
+} | { error: string }> | null = null;
 
-async function getPoseLandmarker() {
-  if (typeof window === 'undefined') return null;
+async function getPoseLandmarker(): Promise<
+  | { detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: SimpleLandmark[][] } }
+  | { error: string }
+> {
+  if (typeof window === 'undefined') return { error: 'Not running in browser.' };
   if (cachedPoseLandmarkerPromise) return cachedPoseLandmarkerPromise;
 
   cachedPoseLandmarkerPromise = (async () => {
@@ -125,36 +135,36 @@ async function getPoseLandmarker() {
       const visionMod = await import('@mediapipe/tasks-vision');
       const { FilesetResolver, PoseLandmarker } = visionMod;
       const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+      const modelOpts = {
+        runningMode: 'VIDEO' as const,
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.6,
+        minPosePresenceConfidence: 0.6,
+        minTrackingConfidence: 0.6,
+      };
       try {
         return await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: '/mediapipe/models/pose_landmarker_lite.task',
             delegate: 'GPU',
           },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minPosePresenceConfidence: 0.5,
-          minTrackingConfidence: 0.5,
+          ...modelOpts,
         });
-      } catch {
-        // Fallback to CPU delegate on older GPUs / drivers without WebGL support
+      } catch (gpuErr) {
+        console.warn('[PresenceDetector] GPU delegate unavailable, falling back to CPU:', gpuErr);
         return await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: '/mediapipe/models/pose_landmarker_lite.task',
             delegate: 'CPU',
           },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minPosePresenceConfidence: 0.5,
-          minTrackingConfidence: 0.5,
+          ...modelOpts,
         });
       }
     } catch (err) {
-      console.warn('[PresenceDetector] MediaPipe PoseLandmarker failed to load:', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[PresenceDetector] MediaPipe PoseLandmarker failed to load:', err);
       cachedPoseLandmarkerPromise = null;
-      return null;
+      return { error: `Pose AI failed to load: ${msg}` };
     }
   })();
 
@@ -172,6 +182,7 @@ export interface PresenceMonitorOptions {
   onReading?: (reading: PresenceReading) => void;
   onLeaveFrame?: (reading: PresenceReading) => void;
   onReturnFrame?: (reading: PresenceReading) => void;
+  onEngineError?: (message: string) => void;
   initialAway?: boolean;
 }
 
@@ -615,25 +626,32 @@ export async function startPresenceMonitor(
     let presentStreak = 0;
     let isAway = Boolean(options.initialAway);
     let stopped = false;
-    let faceApiBroken = false;
     let lastVideoTime = -1;
+    let lastSentTimestampMs = 0;
+    let isInferencing = false;
     let poseLandmarker: {
       detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: SimpleLandmark[][] };
     } | null = null;
     let poseLoading = true;
+    let poseLoadError: string | null = null;
 
     // Load real Google MediaPipe PoseLandmarker Lite (100% self-hosted in /mediapipe/)
     void getPoseLandmarker().then((loaded) => {
+      if (stopped) return;
+      if ('error' in loaded) {
+        poseLoadError = loaded.error;
+        poseLoading = false;
+        options.onEngineError?.(loaded.error);
+        return;
+      }
       poseLandmarker = loaded;
       poseLoading = false;
     });
 
-    const timer = setInterval(async () => {
-      if (stopped || !videoEl || videoEl.readyState < 2) return;
+    const timer = setInterval(() => {
+      if (stopped || isInferencing || !videoEl || videoEl.readyState < 2) return;
+      if (videoEl.videoWidth === 0 || videoEl.videoHeight === 0) return;
 
-      let reading: PresenceReading | null = null;
-
-      // ── 1. PRIMARY ENGINE: Real MediaPipe PoseLandmarker Lite ──────────────
       if (poseLoading) {
         options.onReading?.({
           zone: 'calibrating',
@@ -646,91 +664,30 @@ export async function startPresenceMonitor(
         return;
       }
 
-      if (poseLandmarker) {
-        if (videoEl.currentTime === lastVideoTime) return;
-        lastVideoTime = videoEl.currentTime;
-        try {
-          const result = poseLandmarker.detectForVideo(videoEl, performance.now());
-          reading = evaluatePoseLandmarks(result?.landmarks, 0.5);
-        } catch (err) {
-          console.warn('[PresenceDetector] Pose frame error:', err);
-          reading = null;
-        }
+      if (poseLoadError || !poseLandmarker) {
+        return;
       }
 
-      // ── 2. FALLBACK (only if WASM/model failed to load on device) ──────────
-      if (!reading) {
-        try {
-          ctx.drawImage(videoEl, 0, 0, FRAME_W, FRAME_H);
-        } catch {
-          return;
-        }
+      if (videoEl.currentTime === lastVideoTime) return;
+      lastVideoTime = videoEl.currentTime;
 
-        const frame = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
-        const sig = extractTwoZoneSignature(frame, FRAME_W, FRAME_H);
+      // Guarantee strictly increasing integer timestamp required by MediaPipe VIDEO mode
+      const nowMs = Math.max(lastSentTimestampMs + 1, Math.floor(performance.now()));
+      lastSentTimestampMs = nowMs;
 
-        if (enrolledPoses.length === 0) {
-          if (warmupTicks < 2) {
-            warmupTicks += 1;
-            options.onReading?.({
-              zone: 'calibrating',
-              confidence: warmupTicks * 20,
-              headMatch: 0,
-              torsoMatch: 0,
-              method: 'silhouette',
-              isPresent: true,
-            });
-            return;
-          }
-          for (let i = 0; i < sig.head.length; i++) {
-            headAcc[i] += sig.head[i];
-            torsoAcc[i] += sig.torso[i];
-          }
-          calibrationSamples += 1;
-          if (calibrationSamples >= 3) {
-            const head = new Uint8Array(sig.head.length);
-            const torso = new Uint8Array(sig.torso.length);
-            for (let i = 0; i < head.length; i++) {
-              head[i] = Math.round(headAcc[i] / calibrationSamples);
-              torso[i] = Math.round(torsoAcc[i] / calibrationSamples);
-            }
-            enrolledPoses = [{ head, torso }];
-          }
-          options.onReading?.({
-            zone: 'calibrating',
-            confidence: 40 + Math.round((calibrationSamples / 3) * 60),
-            headMatch: 0,
-            torsoMatch: 0,
-            method: 'silhouette',
-            isPresent: true,
-          });
-          return;
-        }
-
-        let faceVisible = false;
-        if (faceDetector && !faceApiBroken) {
-          try {
-            const faces = await faceDetector.detect(canvas);
-            faceVisible = Array.isArray(faces) && faces.length > 0;
-          } catch {
-            faceApiBroken = true;
-          }
-        }
-
-        const { headMatch, torsoMatch } = computeShiftedBestPoseMatch(
-          enrolledPoses,
-          frame,
-          FRAME_W,
-          FRAME_H
-        );
-        reading = evaluateDeskPresence({
-          headMatch,
-          torsoMatch,
-          faceVisible,
-          threshold: presenceThreshold,
-          wasAway: isAway,
-        });
+      isInferencing = true;
+      let reading: PresenceReading;
+      try {
+        const result = poseLandmarker.detectForVideo(videoEl, nowMs);
+        reading = evaluatePoseLandmarks(result?.landmarks, 0.55);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[PresenceDetector] Pose frame error:', err);
+        options.onEngineError?.(`Pose detection error: ${msg}`);
+        isInferencing = false;
+        return;
       }
+      isInferencing = false;
 
       options.onReading?.(reading);
 

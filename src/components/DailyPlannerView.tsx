@@ -1380,8 +1380,12 @@ export default function DailyPlannerView({
         if (cancelled) return;
         setPresenceReading(reading);
       },
+      onEngineError: (msg) => {
+        if (cancelled) return;
+        setPresenceError(msg);
+      },
       onLeaveFrame: (reading) => {
-        if (cancelled || calibrationOpenRef.current) return;
+        if (cancelled) return;
         pausedByCameraRef.current = true;
         setPausedByCamera(true);
         setPresenceReading(reading);
@@ -1469,10 +1473,6 @@ export default function DailyPlannerView({
       }
       setPresenceError(null);
       presenceMonitorRef.current = res;
-      // Prompt first-time laptop users once to enroll 5 study poses (Center, Down, Up, Left, Right)
-      if (loadEnrolledPoses().length === 0 && !calibrationDismissed) {
-        setCalibrationOpen(true);
-      }
     });
 
     return () => {
@@ -1480,7 +1480,7 @@ export default function DailyPlannerView({
       presenceMonitorRef.current?.stop();
       presenceMonitorRef.current = null;
     };
-  }, [shouldMonitorPresence, supabase, presenceRetryNonce, cameraThreshold, calibrationDismissed]);
+  }, [shouldMonitorPresence, supabase, presenceRetryNonce, cameraThreshold]);
 
   // Timer Tick handler (1s interval)
   useEffect(() => {
@@ -2217,20 +2217,20 @@ export default function DailyPlannerView({
                             />
                             <span className="truncate">
                               {pausedByCamera
-                                ? 'Stood Up / Away — Timer Paused'
+                                ? 'No Person in Frame — Timer Paused'
                                 : presenceReading?.zone === 'calibrating'
-                                ? 'Calibrating Desk Presence...'
+                                ? 'Loading MediaPipe AI...'
                                 : presenceReading?.zone === 'writing'
-                                ? `Writing / Head Down • ${presenceReading.torsoMatch}%`
+                                ? `AI Writing • ${presenceReading.torsoMatch}%`
                                 : presenceReading?.zone === 'away'
-                                ? `Leaving desk? (${presenceReading.confidence}%)`
+                                ? `No Person Detected! Pausing...`
                                 : presenceReading
-                                ? `In Frame • ${presenceReading.confidence}%`
-                                : 'Desk Presence Active'}
+                                ? `AI Person In Frame • ${presenceReading.confidence}%`
+                                : 'Starting AI Camera...'}
                             </span>
                           </div>
                           <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            Head-down OK • pauses only when you stand up &amp; leave (~3s)
+                            Google Pose AI • left/right &amp; writing OK • pauses when empty (~1.8s)
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                             <button
