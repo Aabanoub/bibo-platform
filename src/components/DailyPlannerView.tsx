@@ -1422,7 +1422,7 @@ export default function DailyPlannerView({
         }
       },
       onReturnFrame: (reading) => {
-        if (cancelled || !pausedByCameraRef.current) return;
+        if (cancelled || !pausedByCameraRef.current || pausedByNoiseRef.current) return;
         pausedByCameraRef.current = false;
         setPausedByCamera(false);
         setPresenceReading(reading);
@@ -1480,7 +1480,7 @@ export default function DailyPlannerView({
       presenceMonitorRef.current?.stop();
       presenceMonitorRef.current = null;
     };
-  }, [shouldMonitorPresence, supabase, presenceRetryNonce, cameraThreshold]);
+  }, [shouldMonitorPresence, supabase, presenceRetryNonce]);
 
   // Timer Tick handler (1s interval)
   useEffect(() => {
@@ -2217,7 +2217,7 @@ export default function DailyPlannerView({
                             />
                             <span className="truncate">
                               {pausedByCamera
-                                ? 'No Person in Frame — Timer Paused'
+                                ? 'Paused — Waiting for You to Return'
                                 : presenceReading?.zone === 'calibrating'
                                 ? 'Loading MediaPipe AI...'
                                 : presenceReading?.zone === 'writing'

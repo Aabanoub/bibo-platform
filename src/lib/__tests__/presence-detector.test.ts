@@ -178,5 +178,12 @@ describe('presence-detector', () => {
     const ghost = evaluatePoseLandmarks([makePose(0.5, 0.2, 0.25)]);
     expect(ghost.isPresent).toBe(false);
     expect(ghost.zone).toBe('away');
+
+    // Close-up cropped laptop re-entry: high visibility (0.85) even if presence (0.25) is low -> RESUMES!
+    const reentryPose = makePose(0.5, 0.85, 0.82);
+    reentryPose[0].presence = 0.25;
+    reentryPose[11].presence = 0.25;
+    const resumed = evaluatePoseLandmarks([reentryPose], 0.55, true);
+    expect(resumed.isPresent).toBe(true);
   });
 });

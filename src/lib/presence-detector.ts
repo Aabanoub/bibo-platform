@@ -35,7 +35,8 @@ export interface SimpleLandmark {
  */
 export function evaluatePoseLandmarks(
   allPoses: SimpleLandmark[][] | null | undefined,
-  minConfidence = 0.55
+  minConfidence = 0.55,
+  wasAway = false
 ): PresenceReading {
   if (!Array.isArray(allPoses) || allPoses.length === 0) {
     return {
@@ -54,11 +55,11 @@ export function evaluatePoseLandmarks(
   const isInFrame = (lm: SimpleLandmark | undefined) =>
     Boolean(lm && lm.x >= -0.05 && lm.x <= 1.05 && lm.y >= -0.05 && lm.y <= 1.08);
 
-  const landmarkScore = (lm: SimpleLandmark): number => {
-    const vis = lm.visibility ?? 0.8;
-    const pres = lm.presence ?? vis;
-    return Math.min(vis, pres);
-  };
+  // Use landmark `visibility` rather than `Math.min(visibility, presence)` because
+  // cropped laptop webcams frequently report low `presence` even with a clear upper body
+  // (visibility 0.85+) right as the student sits back down.
+  const landmarkScore = (lm: SimpleLandmark): number =>
+    typeof lm.visibility === 'number' ? lm.visibility : typeof lm.presence === 'number' ? lm.presence : 0.8;
 
   for (const pose of allPoses) {
     if (!Array.isArray(pose) || pose.length < 13) continue;
@@ -84,8 +85,10 @@ export function evaluatePoseLandmarks(
   const torsoMatch = Math.round(Math.min(1, bestShoulderScore) * 100);
   const confidence = Math.max(headMatch, torsoMatch);
 
-  const headVisible = bestHeadScore >= minConfidence;
-  const shoulderVisible = bestShoulderScore >= minConfidence;
+  // Slightly easier threshold when resuming from away so returning immediately resumes timer
+  const effectiveMin = wasAway ? Math.min(minConfidence, 0.42) : minConfidence;
+  const headVisible = bestHeadScore >= effectiveMin;
+  const shoulderVisible = bestShoulderScore >= effectiveMin;
 
   if (shoulderVisible && !headVisible) {
     return {
@@ -119,6 +122,8 @@ export function evaluatePoseLandmarks(
   };
 }
 
+let lastGlobalPoseTimestampMs = 0;
+
 let cachedPoseLandmarkerPromise: Promise<{
   detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: SimpleLandmark[][] };
 } | { error: string }> | null = null;
@@ -138,9 +143,9 @@ async function getPoseLandmarker(): Promise<
       const modelOpts = {
         runningMode: 'VIDEO' as const,
         numPoses: 1,
-        minPoseDetectionConfidence: 0.6,
-        minPosePresenceConfidence: 0.6,
-        minTrackingConfidence: 0.6,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
       };
       try {
         return await PoseLandmarker.createFromOptions(vision, {
@@ -627,7 +632,6 @@ export async function startPresenceMonitor(
     let isAway = Boolean(options.initialAway);
     let stopped = false;
     let lastVideoTime = -1;
-    let lastSentTimestampMs = 0;
     let isInferencing = false;
     let poseLandmarker: {
       detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: SimpleLandmark[][] };
@@ -671,15 +675,15 @@ export async function startPresenceMonitor(
       if (videoEl.currentTime === lastVideoTime) return;
       lastVideoTime = videoEl.currentTime;
 
-      // Guarantee strictly increasing integer timestamp required by MediaPipe VIDEO mode
-      const nowMs = Math.max(lastSentTimestampMs + 1, Math.floor(performance.now()));
-      lastSentTimestampMs = nowMs;
+      // Guarantee globally monotonic integer timestamp for singleton MediaPipe VIDEO graph
+      const nowMs = Math.max(lastGlobalPoseTimestampMs + 1, Math.floor(performance.now()));
+      lastGlobalPoseTimestampMs = nowMs;
 
       isInferencing = true;
       let reading: PresenceReading;
       try {
         const result = poseLandmarker.detectForVideo(videoEl, nowMs);
-        reading = evaluatePoseLandmarks(result?.landmarks, 0.55);
+        reading = evaluatePoseLandmarks(result?.landmarks, 0.55, isAway);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error('[PresenceDetector] Pose frame error:', err);
