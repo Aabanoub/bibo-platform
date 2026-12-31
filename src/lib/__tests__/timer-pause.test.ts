@@ -68,5 +68,23 @@ describe('timer-pause', () => {
     });
     expect(running.pausedSeconds).toBe(264);
     expect(running.pausedAt).toBeNull();
+    expect(running.updatedAt).toBeTruthy();
+
+    // Corrupt future paused_at or out-of-range seconds_left are clamped safely
+    const futurePaused = computeAdjustedTimerState({
+      session_id: 's-2',
+      session_type: 'task',
+      title: 'Clamp Test',
+      duration_minutes: 60,
+      total_seconds: 3600,
+      seconds_left: 99999,
+      is_running: false,
+      started_at: '2026-12-29T17:00:00Z',
+      updated_at: '2026-12-29T17:30:00Z',
+      paused_seconds: 47,
+      paused_at: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    expect(futurePaused.secondsLeft).toBe(3600);
+    expect(futurePaused.pausedAt).toBe('2026-12-29T17:30:00Z');
   });
 });

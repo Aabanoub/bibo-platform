@@ -172,6 +172,8 @@ export default function DailyPlannerView({
   const [timerTotalDuration, setTimerTotalDuration] = useState<number>(0);
   const pauseStateRef = useRef<PersistedTimerPause>({ bankedSeconds: 0, pausedSinceMs: null });
   const pauseSessionIdRef = useRef<string | null>(null);
+  const runEndsAtMsRef = useRef<number | null>(null);
+  const lastAppliedServerMsRef = useRef<number>(0);
   const [displayPausedSeconds, setDisplayPausedSeconds] = useState<number>(0);
   const [pendingManualPauseEventId, setPendingManualPauseEventId] = useState<string | null>(null);
   const [selectedPauseReason, setSelectedPauseReason] = useState<string | null>(null);
@@ -403,10 +405,15 @@ export default function DailyPlannerView({
       return;
     }
 
-    // Load persisted pause state when switching to a session (e.g., page refresh)
+    // Always trust the active Supabase timer row over stale localStorage when switching sessions
+    // (only fall back to localStorage if this session was never synced remotely)
     if (pauseSessionIdRef.current !== activeTimerSessionId) {
       pauseSessionIdRef.current = activeTimerSessionId;
-      pauseStateRef.current = loadPersistedPause(activeTimerSessionId);
+      if (!userId) {
+        pauseStateRef.current = loadPersistedPause(activeTimerSessionId);
+      } else {
+        pauseStateRef.current = { bankedSeconds: 0, pausedSinceMs: null };
+      }
     }
 
     const now = Date.now();
@@ -514,6 +521,15 @@ export default function DailyPlannerView({
               remoteTimer.pausedAt,
               remoteTimer.isRunning
             );
+            if (remoteTimer.updatedAt) {
+              const ms = new Date(remoteTimer.updatedAt).getTime();
+              if (Number.isFinite(ms) && ms > lastAppliedServerMsRef.current) {
+                lastAppliedServerMsRef.current = ms;
+              }
+            }
+            runEndsAtMsRef.current = remoteTimer.isRunning
+              ? Date.now() + remoteTimer.secondsLeft * 1000
+              : null;
             setActiveTimerSessionId(remoteTimer.sessionId);
             setTimerTotalDuration(remoteTimer.totalSeconds);
             setTimerSecondsLeft(remoteTimer.secondsLeft);
@@ -551,7 +567,16 @@ export default function DailyPlannerView({
             setTimerRunning(false);
           } else if (payload.new) {
             const adjusted = computeAdjustedTimerState(payload.new as any);
+            const incomingMs = adjusted.updatedAt ? new Date(adjusted.updatedAt).getTime() : 0;
+            // Reject stale out-of-order packets so old state can never overwrite newer phone/web state
+            if (Number.isFinite(incomingMs) && incomingMs > 0) {
+              if (incomingMs < lastAppliedServerMsRef.current) {
+                return;
+              }
+              lastAppliedServerMsRef.current = incomingMs;
+            }
             if (adjusted.isFinished) {
+              runEndsAtMsRef.current = null;
               if (adjusted.sessionType === 'break') {
                 playBreakFinishedAlarm();
                 setCompletedTimerModal({
@@ -568,6 +593,9 @@ export default function DailyPlannerView({
               setActiveTimerSessionId(null);
               setTimerRunning(false);
             } else {
+              runEndsAtMsRef.current = adjusted.isRunning
+                ? Date.now() + adjusted.secondsLeft * 1000
+                : null;
               applyRemotePause(
                 adjusted.sessionId,
                 adjusted.pausedSeconds,
@@ -886,6 +914,8 @@ export default function DailyPlannerView({
     const initialSeconds = session.duration_minutes * 60;
     setTimerTotalDuration(initialSeconds);
     setTimerSecondsLeft(initialSeconds);
+    runEndsAtMsRef.current = Date.now() + initialSeconds * 1000;
+    lastAppliedServerMsRef.current = Date.now();
     setTimerRunning(true);
     activeTimerElapsedSecondsRef.current = 0;
     lastNoiseCheckedSecondRef.current = 0;
@@ -1148,6 +1178,8 @@ export default function DailyPlannerView({
       setActiveTimerSessionId(target.id);
       setTimerTotalDuration(extraSeconds);
       setTimerSecondsLeft(extraSeconds);
+      runEndsAtMsRef.current = Date.now() + extraSeconds * 1000;
+      lastAppliedServerMsRef.current = Date.now();
       setTimerRunning(true);
       activeTimerElapsedSecondsRef.current = 0;
 
@@ -1482,21 +1514,99 @@ export default function DailyPlannerView({
     };
   }, [shouldMonitorPresence, supabase, presenceRetryNonce]);
 
-  // Timer Tick handler (1s interval)
+  // Periodic & wake-up reconciliation so laptop and phone ALWAYS agree even if WebSocket drops or tab sleeps
+  useEffect(() => {
+    if (!userId) return;
+
+    const reconcile = async () => {
+      try {
+        const remote = await loadActiveTimerFromDb(supabase, userId);
+        if (!remote) {
+          if (activeTimerSessionId) {
+            runEndsAtMsRef.current = null;
+            setActiveTimerSessionId(null);
+            setTimerRunning(false);
+          }
+          return;
+        }
+        const incomingMs = remote.updatedAt ? new Date(remote.updatedAt).getTime() : 0;
+        if (Number.isFinite(incomingMs) && incomingMs > 0) {
+          if (incomingMs < lastAppliedServerMsRef.current) return;
+          lastAppliedServerMsRef.current = incomingMs;
+        }
+        if (remote.isFinished) {
+          runEndsAtMsRef.current = null;
+          setActiveTimerSessionId(null);
+          setTimerRunning(false);
+          return;
+        }
+        runEndsAtMsRef.current = remote.isRunning
+          ? Date.now() + remote.secondsLeft * 1000
+          : null;
+        applyRemotePause(
+          remote.sessionId,
+          remote.pausedSeconds,
+          remote.pausedAt,
+          remote.isRunning
+        );
+        setActiveTimerSessionId(remote.sessionId);
+        setTimerTotalDuration(remote.totalSeconds);
+        setTimerSecondsLeft(remote.secondsLeft);
+        setTimerRunning(remote.isRunning);
+      } catch {
+        // Non-fatal network blip; next focus/interval will reconcile
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void reconcile();
+      }
+    };
+    const onFocusOrOnline = () => {
+      void reconcile();
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocusOrOnline);
+    window.addEventListener('online', onFocusOrOnline);
+
+    // Gentle 12s reconciliation only while a study timer is active
+    const heartbeat = activeTimerSessionId ? setInterval(reconcile, 12_000) : null;
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      if (heartbeat) clearInterval(heartbeat);
+    };
+  }, [userId, supabase, activeTimerSessionId, applyRemotePause]);
+
+  // Wall-clock Timer Tick handler (ZERO drift even when Chrome throttles background tabs or sleeps!)
   useEffect(() => {
     if (timerRunning) {
-      timerRef.current = setInterval(() => {
-        activeTimerElapsedSecondsRef.current += 1;
-        setTimerSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-      }, 1000);
-    } else if (timerRef.current) {
-      clearInterval(timerRef.current);
+      if (!runEndsAtMsRef.current || Math.abs(runEndsAtMsRef.current - Date.now() - timerSecondsLeft * 1000) > 2500) {
+        runEndsAtMsRef.current = Date.now() + timerSecondsLeft * 1000;
+      }
+      const tick = () => {
+        const endMs = runEndsAtMsRef.current;
+        if (!endMs) return;
+        const remaining = Math.max(0, Math.ceil((endMs - Date.now()) / 1000));
+        activeTimerElapsedSecondsRef.current = Math.max(0, timerTotalDuration - remaining);
+        setTimerSecondsLeft(remaining);
+      };
+      tick();
+      timerRef.current = setInterval(tick, 1000);
+    } else {
+      runEndsAtMsRef.current = null;
+      if (timerRef.current) clearInterval(timerRef.current);
     }
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [timerRunning]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerRunning, timerTotalDuration]);
 
   // Synchronize lock-screen timer widget & handle natural completion outside setState updater
   useEffect(() => {
@@ -2290,6 +2400,13 @@ export default function DailyPlannerView({
                   onClick={() => {
                     if (isCompletingSession) return;
                     const nextRunning = !timerRunning;
+                    const exactLeft =
+                      !nextRunning && runEndsAtMsRef.current
+                        ? Math.max(0, Math.ceil((runEndsAtMsRef.current - Date.now()) / 1000))
+                        : timerSecondsLeft;
+                    runEndsAtMsRef.current = nextRunning ? Date.now() + exactLeft * 1000 : null;
+                    lastAppliedServerMsRef.current = Date.now();
+                    if (!nextRunning) setTimerSecondsLeft(exactLeft);
                     if (nextRunning) {
                       unlockNoiseAudioContext();
                     }
@@ -2311,7 +2428,7 @@ export default function DailyPlannerView({
                         title: activeSession.title,
                         durationMinutes: activeSession.duration_minutes,
                         totalSeconds: timerTotalDuration,
-                        secondsLeft: timerSecondsLeft,
+                        secondsLeft: exactLeft,
                         isRunning: nextRunning,
                         pausedSeconds: p.pausedSeconds,
                         pausedAt: p.pausedAt,
@@ -2549,8 +2666,15 @@ export default function DailyPlannerView({
                   onClick={() => {
                     if (isCompletingSession) return;
                     const nextRunning = !timerRunning;
+                    const exactLeft =
+                      !nextRunning && runEndsAtMsRef.current
+                        ? Math.max(0, Math.ceil((runEndsAtMsRef.current - Date.now()) / 1000))
+                        : timerSecondsLeft;
+                    runEndsAtMsRef.current = nextRunning ? Date.now() + exactLeft * 1000 : null;
+                    lastAppliedServerMsRef.current = Date.now();
+                    if (!nextRunning) setTimerSecondsLeft(exactLeft);
                     setTimerRunning(nextRunning);
-                    lockScreenTimerWidget.update(timerSecondsLeft, nextRunning);
+                    lockScreenTimerWidget.update(exactLeft, nextRunning);
                     if (userId && activeSession) {
                       const p = computePauseForSave(activeSession.id, nextRunning);
                       saveActiveTimerToDb(supabase, userId, {
@@ -2559,7 +2683,7 @@ export default function DailyPlannerView({
                         title: activeSession.title,
                         durationMinutes: activeSession.duration_minutes,
                         totalSeconds: timerTotalDuration,
-                        secondsLeft: timerSecondsLeft,
+                        secondsLeft: exactLeft,
                         isRunning: nextRunning,
                         pausedSeconds: p.pausedSeconds,
                         pausedAt: p.pausedAt,

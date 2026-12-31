@@ -20,6 +20,8 @@ export interface AdjustedTimerState {
   pausedSeconds: number;
   /** ISO timestamp when the current pause started (null while running) */
   pausedAt: string | null;
+  /** Server/writer ISO timestamp used to reject stale out-of-order Realtime packets */
+  updatedAt: string | null;
 }
 
 /**
@@ -29,56 +31,68 @@ export interface AdjustedTimerState {
 export function computeAdjustedTimerState(
   saved: ActiveStudyTimerState
 ): AdjustedTimerState {
+  const nowMs = Date.now();
   const pausedSeconds = Math.max(0, Math.floor(Number(saved.paused_seconds) || 0));
+  const updatedAt = saved.updated_at || saved.started_at || null;
+  const safeTotal = Math.max(1, Math.floor(Number(saved.total_seconds) || 0));
+  const rawLeft = Math.max(0, Math.min(safeTotal, Math.floor(Number(saved.seconds_left) || 0)));
 
   if (!saved.is_running) {
-    const pausedAt = saved.paused_at || saved.updated_at || null;
+    // Clamp paused_at safely so a corrupt/future timestamp cannot jump paused time wildly
+    let pausedAt = saved.paused_at || updatedAt || null;
+    if (pausedAt) {
+      const pMs = new Date(pausedAt).getTime();
+      if (!Number.isFinite(pMs) || pMs > nowMs + 60_000) {
+        pausedAt = updatedAt || new Date(nowMs).toISOString();
+      }
+    }
     return {
       sessionId: saved.session_id,
       sessionType: saved.session_type || 'task',
       title: saved.title,
-      durationMinutes: saved.duration_minutes || Math.round(saved.total_seconds / 60),
-      totalSeconds: saved.total_seconds,
-      secondsLeft: saved.seconds_left,
+      durationMinutes: saved.duration_minutes || Math.round(safeTotal / 60),
+      totalSeconds: safeTotal,
+      secondsLeft: rawLeft,
       isRunning: false,
-      isFinished: saved.seconds_left <= 0,
+      isFinished: rawLeft <= 0,
       pausedSeconds,
       pausedAt,
+      updatedAt,
     };
   }
 
   // Timer was running: compute seconds elapsed since started_at timestamp
   const startedAtMs = saved.started_at ? new Date(saved.started_at).getTime() : NaN;
   if (!Number.isFinite(startedAtMs)) {
-    const safeLeft = Math.max(0, saved.seconds_left);
     return {
       sessionId: saved.session_id,
       sessionType: saved.session_type || 'task',
       title: saved.title,
-      durationMinutes: saved.duration_minutes || Math.round(saved.total_seconds / 60),
-      totalSeconds: saved.total_seconds,
-      secondsLeft: safeLeft,
+      durationMinutes: saved.duration_minutes || Math.round(safeTotal / 60),
+      totalSeconds: safeTotal,
+      secondsLeft: rawLeft,
       isRunning: false,
-      isFinished: safeLeft <= 0,
+      isFinished: rawLeft <= 0,
       pausedSeconds,
-      pausedAt: saved.paused_at || saved.updated_at || null,
+      pausedAt: saved.paused_at || updatedAt || null,
+      updatedAt,
     };
   }
-  const nowMs = Date.now();
   const elapsedSec = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
-  const adjustedLeft = Math.max(0, saved.seconds_left - elapsedSec);
+  const adjustedLeft = Math.max(0, rawLeft - elapsedSec);
 
   return {
     sessionId: saved.session_id,
     sessionType: saved.session_type || 'task',
     title: saved.title,
-    durationMinutes: saved.duration_minutes || Math.round(saved.total_seconds / 60),
-    totalSeconds: saved.total_seconds,
+    durationMinutes: saved.duration_minutes || Math.round(safeTotal / 60),
+    totalSeconds: safeTotal,
     secondsLeft: adjustedLeft,
     isRunning: adjustedLeft > 0,
     isFinished: adjustedLeft <= 0,
     pausedSeconds,
     pausedAt: null,
+    updatedAt,
   };
 }
 
@@ -104,14 +118,16 @@ export async function saveActiveTimerToDb(
   const nowIso = new Date().toISOString();
   const safePausedSeconds = Math.max(0, Math.floor(Number(state.pausedSeconds) || 0));
   const safePausedAt = state.isRunning ? null : state.pausedAt || nowIso;
+  const safeTotal = Math.max(1, Math.floor(Number(state.totalSeconds) || 0));
+  const safeLeft = Math.max(0, Math.min(safeTotal, Math.floor(Number(state.secondsLeft) || 0)));
 
   const payload: ActiveStudyTimerState = {
     session_id: state.sessionId,
     session_type: state.sessionType,
     title: state.title,
     duration_minutes: state.durationMinutes,
-    total_seconds: state.totalSeconds,
-    seconds_left: state.secondsLeft,
+    total_seconds: safeTotal,
+    seconds_left: safeLeft,
     is_running: state.isRunning,
     started_at: nowIso,
     updated_at: nowIso,
