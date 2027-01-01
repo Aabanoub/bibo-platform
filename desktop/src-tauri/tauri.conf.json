@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Evolve",
+  "version": "1.0.0",
+  "identifier": "com.abanoub.evolve",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Evolve",
+        "url": "https://bibo-platform.vercel.app",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "visible": true
+      },
+      {
+        "label": "mini",
+        "title": "Evolve Timer",
+        "url": "mini.html",
+        "width": 268,
+        "height": 104,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null,
+      "capabilities": ["default"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "Abanoub",
+    "shortDescription": "Evolve AI Study, Focus & Personal OS",
+    "longDescription": "Native Windows companion for Evolve with Study Mode App Blocker, Website Focus Shield, Reset Mode DNS Protection, Floating Mini Timer, and System Tray.",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

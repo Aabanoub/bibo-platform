@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Evolve Timer</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b1120;
+        color: #f8fafc;
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      }
+      .shell {
+        width: 100%;
+        height: 100%;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        background: linear-gradient(145deg, rgba(15, 23, 42, 0.98), rgba(7, 11, 20, 0.98));
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        cursor: grab;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: #93c5fd;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: #22c55e;
+        flex-shrink: 0;
+      }
+      .dot.paused {
+        background: #f59e0b;
+      }
+      .dot.idle {
+        background: #64748b;
+      }
+      .close-btn {
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        font-size: 13px;
+        line-height: 1;
+        padding: 2px 5px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .close-btn:hover {
+        background: rgba(148, 163, 184, 0.16);
+        color: #f8fafc;
+      }
+      .bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .clock {
+        font-variant-numeric: tabular-nums;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #f8fafc;
+      }
+      .paused-tag {
+        font-size: 10px;
+        color: #fbbf24;
+        margin-top: -2px;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .btn {
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        background: rgba(30, 41, 59, 0.85);
+        color: #e2e8f0;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: rgba(51, 65, 85, 0.95);
+      }
+      .btn-primary {
+        border-color: rgba(59, 130, 246, 0.45);
+        background: #2563eb;
+        color: #ffffff;
+      }
+      .btn-primary:hover {
+        background: #3b82f6;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell" id="drag-area">
+      <div class="top" data-tauri-drag-region>
+        <div class="badge" data-tauri-drag-region>
+          <span class="dot idle" id="status-dot"></span>
+          <span id="session-title" data-tauri-drag-region>Evolve Ready</span>
+        </div>
+        <button type="button" class="close-btn" id="btn-hide" title="Hide mini timer">✕</button>
+      </div>
+      <div class="bottom">
+        <div>
+          <div class="clock" id="clock">00:00</div>
+          <div class="paused-tag" id="paused-tag" style="display: none">Paused</div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="btn-toggle" style="display: none">
+            Pause
+          </button>
+          <button type="button" class="btn" id="btn-open">Open</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tauri = window.__TAURI__;
+      const titleEl = document.getElementById('session-title');
+      const dotEl = document.getElementById('status-dot');
+      const clockEl = document.getElementById('clock');
+      const pausedEl = document.getElementById('paused-tag');
+      const toggleBtn = document.getElementById('btn-toggle');
+      const openBtn = document.getElementById('btn-open');
+      const hideBtn = document.getElementById('btn-hide');
+
+      let currentRunning = false;
+      let currentActive = false;
+
+      function formatClock(sec) {
+        const s = Math.max(0, Math.floor(Number(sec) || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const r = s % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+      }
+
+      function applyState(payload) {
+        if (!payload || !payload.active) {
+          currentActive = false;
+          currentRunning = false;
+          titleEl.textContent = 'Evolve Ready';
+          clockEl.textContent = '00:00';
+          dotEl.className = 'dot idle';
+          pausedEl.style.display = 'none';
+          toggleBtn.style.display = 'none';
+          return;
+        }
+        currentActive = true;
+        currentRunning = Boolean(payload.isRunning);
+        titleEl.textContent = payload.title || 'Study Session';
+        clockEl.textContent = formatClock(payload.secondsLeft);
+        dotEl.className = currentRunning ? 'dot' : 'dot paused';
+        toggleBtn.style.display = 'inline-flex';
+        toggleBtn.textContent = currentRunning ? 'Pause' : 'Resume';
+        if (!currentRunning || (payload.pausedSeconds && payload.pausedSeconds > 0)) {
+          pausedEl.style.display = 'block';
+          pausedEl.textContent = currentRunning
+            ? `Paused ${formatClock(payload.pausedSeconds)}`
+            : `Paused · ${formatClock(payload.pausedSeconds || 0)}`;
+        } else {
+          pausedEl.style.display = 'none';
+        }
+      }
+
+      document.getElementById('drag-area').addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        tauri?.core?.invoke('start_mini_drag').catch(() => {
+          tauri?.window?.getCurrentWindow?.()?.startDragging?.().catch(() => {});
+        });
+      });
+
+      openBtn.addEventListener('click', () => {
+        tauri?.core?.invoke('show_main_window').catch(() => {});
+      });
+
+      hideBtn.addEventListener('click', () => {
+        tauri?.core?.invoke('set_mini_timer_visible', { visible: false }).catch(() => {});
+      });
+
+      toggleBtn.addEventListener('click', () => {
+        if (!currentActive) return;
+        tauri?.core?.invoke('emit_timer_action', {
+          action: currentRunning ? 'pause' : 'resume',
+        }).catch(() => {});
+      });
+
+      if (tauri?.event?.listen) {
+        tauri.event.listen('evolve://timer-update', (event) => {
+          applyState(event.payload);
+        });
+      }
+      if (tauri?.core?.invoke) {
+        tauri.core
+          .invoke('get_mini_timer_state')
+          .then((state) => applyState(state))
+          .catch(() => {});
+      }
+    </script>
+  </body>
+</html>

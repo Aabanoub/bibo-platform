@@ -5,6 +5,10 @@ import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase';
 import { getSwrCache, setSwrCache } from '@/lib/swr-cache';
 import { syncAndroidFocusBlock } from '@/lib/android-focus-blocker';
+import { isDesktopApp, syncDesktopFocusBlock } from '@/lib/desktop-bridge';
+const DesktopControlModal = dynamic(() => import('@/components/DesktopControlModal'), {
+  ssr: false,
+});
 import type { CountdownEvent, FolderType, Task, TaskPriority, TaskStatus, TaskFolder, TaskDifficulty, DailyScheduleItem } from '@/types';
 import { FOLDER_COLORS, FOLDER_ICONS } from '@/lib/folder-styles';
 const TaskFolderModal = dynamic(() => import('@/components/TaskFolderModal'), {
@@ -89,6 +93,7 @@ import {
   BarChart2,
   FileDown,
   Lock,
+  Monitor,
 } from 'lucide-react';
 import { useNavigation } from '@/context/NavigationContext';
 import { generateDailySchedulePdf } from '@/lib/daily-schedule-pdf';
@@ -197,6 +202,13 @@ export default function TasksClient({
       localStorage.setItem('tasks_sort_by', nextSort);
     }
   };
+
+  const [desktopAppReady, setDesktopAppReady] = useState(false);
+  const [isDesktopControlsOpen, setIsDesktopControlsOpen] = useState(false);
+
+  useEffect(() => {
+    setDesktopAppReady(isDesktopApp());
+  }, []);
 
   useEffect(() => {
     if (!isToolsMenuOpen) return;
@@ -1347,6 +1359,11 @@ export default function TasksClient({
         Math.max(15, existing.duration_minutes || task.estimated_duration || 45) * 60,
         existing.title || task.title
       );
+      syncDesktopFocusBlock(
+        true,
+        Math.max(15, existing.duration_minutes || task.estimated_duration || 45) * 60,
+        existing.title || task.title
+      );
       return;
     }
 
@@ -1411,6 +1428,7 @@ export default function TasksClient({
       setScheduleItems((prev) => [...prev, sessionItem]);
       setAutoStartSessionRequest({ session: sessionItem, nonce: Date.now() });
       syncAndroidFocusBlock(true, duration * 60, sessionItem.title || task.title);
+      syncDesktopFocusBlock(true, duration * 60, sessionItem.title || task.title);
     } catch (err) {
       console.error('handleStartTaskFocus error:', err);
     }
@@ -2475,6 +2493,26 @@ export default function TasksClient({
                       </p>
                     </div>
                   </button>
+
+                  {desktopAppReady && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
+                        setIsDesktopControlsOpen(true);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-blue-500/15 text-left flex items-center gap-2.5 text-xs font-semibold text-blue-200 transition-colors"
+                    >
+                      <Monitor className="w-4 h-4 text-blue-400 shrink-0" />
+                      <div>
+                        <p className="leading-tight">Windows PC Controls</p>
+                        <p className="text-[10px] font-normal text-slate-400">
+                          App blocker, websites &amp; mini timer
+                        </p>
+                      </div>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -4692,6 +4730,13 @@ export default function TasksClient({
           }
         }}
       />
+
+      {desktopAppReady && (
+        <DesktopControlModal
+          isOpen={isDesktopControlsOpen}
+          onClose={() => setIsDesktopControlsOpen(false)}
+        />
+      )}
     </div>
   );
 }

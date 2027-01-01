@@ -35,6 +35,13 @@ import {
   syncAndroidFocusBlock,
 } from '@/lib/android-focus-blocker';
 import {
+  isDesktopApp,
+  syncDesktopFocusBlock,
+  updateDesktopMiniTimer,
+  listenDesktopTimerAction,
+} from '@/lib/desktop-bridge';
+import DesktopControlModal from '@/components/DesktopControlModal';
+import {
   clearPersistedPause,
   computeTotalPausedSeconds,
   formatPausedDuration,
@@ -468,8 +475,11 @@ export default function DailyPlannerView({
   }, [activeTimerSessionId, timerRunning, isFreezeMinimized, scheduleItems]);
 
   const [androidBlockerReady, setAndroidBlockerReady] = useState(false);
+  const [desktopAppReady, setDesktopAppReady] = useState(false);
+  const [desktopControlsOpen, setDesktopControlsOpen] = useState(false);
   useEffect(() => {
     setAndroidBlockerReady(isAndroidFocusBlockerAvailable());
+    setDesktopAppReady(isDesktopApp());
   }, []);
 
   // ── WALL-CLOCK PAUSED TIME TRACKER (accurate across tab switches, app backgrounding & refreshes) ──
@@ -568,8 +578,76 @@ export default function DailyPlannerView({
       remainingSec,
       activeSession?.title || 'Study Lockdown'
     );
+    syncDesktopFocusBlock(
+      isLockdown,
+      remainingSec,
+      activeSession?.title || 'Study Lockdown'
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTimerSessionId, timerRunning, scheduleItems]);
+
+  // Push live timer ticks to the Windows Desktop Floating Mini Timer (no-op outside Tauri)
+  useEffect(() => {
+    if (!desktopAppReady) return;
+    const activeSession = scheduleItems.find((s) => s.id === activeTimerSessionId);
+    updateDesktopMiniTimer({
+      active: Boolean(activeTimerSessionId),
+      title: activeSession?.title || 'Study Session',
+      secondsLeft: timerSecondsLeft,
+      totalSeconds: timerTotalDuration,
+      isRunning: timerRunning,
+      pausedSeconds: displayPausedSeconds,
+    });
+  }, [
+    desktopAppReady,
+    activeTimerSessionId,
+    scheduleItems,
+    timerSecondsLeft,
+    timerTotalDuration,
+    timerRunning,
+    displayPausedSeconds,
+  ]);
+
+  // Handle Pause / Resume clicks from the Windows Desktop Floating Mini Timer
+  useEffect(() => {
+    if (!desktopAppReady) return;
+    return listenDesktopTimerAction((action) => {
+      if (!activeTimerSessionId || isCompletingSession) return;
+      const nextRunning = action === 'resume';
+      const exactLeft =
+        !nextRunning && runEndsAtMsRef.current
+          ? Math.max(0, Math.ceil((runEndsAtMsRef.current - Date.now()) / 1000))
+          : timerSecondsLeft;
+      runEndsAtMsRef.current = nextRunning ? Date.now() + exactLeft * 1000 : null;
+      if (!nextRunning) setTimerSecondsLeft(exactLeft);
+      if (nextRunning) unlockNoiseAudioContext();
+      pausedByNoiseRef.current = false;
+      setPausedByNoise(false);
+      pausedByCameraRef.current = false;
+      setPausedByCamera(false);
+      setTimerRunning(nextRunning);
+      if (nextRunning) setIsFreezeMinimized(false);
+      if (userId) {
+        timerMutationSeqRef.current += 1;
+        const rpc = nextRunning
+          ? resumeServerStudyTimer(supabase)
+          : pauseServerStudyTimer(supabase);
+        void rpc.then((res) => {
+          if (res.ok && res.state) {
+            applyAuthoritativeTimer(res.state, { isRpcConfirm: true });
+          }
+        });
+      }
+    });
+  }, [
+    desktopAppReady,
+    activeTimerSessionId,
+    isCompletingSession,
+    timerSecondsLeft,
+    userId,
+    supabase,
+    applyAuthoritativeTimer,
+  ]);
 
   // Clean lockdown broadcast on unmount
   useEffect(() => {
@@ -580,6 +658,7 @@ export default function DailyPlannerView({
         })
       );
       syncAndroidFocusBlock(false, 0);
+      syncDesktopFocusBlock(false, 0);
     };
   }, []);
 
@@ -2202,6 +2281,16 @@ export default function DailyPlannerView({
                     >
                       <Shield className="w-3 h-3" />
                       <span>Allowed Apps</span>
+                    </button>
+                  )}
+                  {desktopAppReady && (
+                    <button
+                      type="button"
+                      onClick={() => setDesktopControlsOpen(true)}
+                      className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/35 text-blue-300 hover:bg-blue-500/25 flex items-center gap-1.5 font-semibold transition-colors"
+                    >
+                      <Shield className="w-3 h-3" />
+                      <span>PC Controls</span>
                     </button>
                   )}
                 </div>
@@ -3836,6 +3925,13 @@ export default function DailyPlannerView({
         }}
         onCreateFollowUpTask={onCreateQuickTask}
       />
+
+      {desktopAppReady && (
+        <DesktopControlModal
+          isOpen={desktopControlsOpen}
+          onClose={() => setDesktopControlsOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Evolve</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: #070b14;
+        color: #f8fafc;
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 24px;
+      }
+      .card {
+        max-width: 420px;
+        width: 100%;
+        padding: 32px 28px;
+        border-radius: 20px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 700;
+        margin-bottom: 10px;
+        letter-spacing: -0.02em;
+      }
+      p {
+        font-size: 13px;
+        line-height: 1.55;
+        color: #94a3b8;
+        margin-bottom: 22px;
+      }
+      button {
+        background: #2563eb;
+        color: #ffffff;
+        border: none;
+        padding: 10px 22px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #3b82f6;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Evolve for Windows</h1>
+      <p id="status">Connecting to Evolve cloud workspace...</p>
+      <button type="button" onclick="retry()">Retry Connection</button>
+    </div>
+    <script>
+      const TARGET = 'https://bibo-platform.vercel.app';
+      function retry() {
+        document.getElementById('status').textContent = 'Connecting to Evolve cloud workspace...';
+        window.location.href = TARGET;
+      }
+      setTimeout(() => {
+        if (navigator.onLine) {
+          window.location.href = TARGET;
+        } else {
+          document.getElementById('status').textContent =
+            'You appear to be offline. Reconnect to the internet and click Retry.';
+        }
+      }, 600);
+    </script>
+  </body>
+</html>

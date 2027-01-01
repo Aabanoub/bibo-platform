@@ -1,0 +1,81 @@
+name: Build Windows Desktop App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Generate Windows Icons from Evolve Logo
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2 icon ..\public\icon.png
+
+      - name: Build Tauri v2 Windows Installers (.exe & .msi)
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis,msi
+
+      - name: Collect Release Installers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path win-out | Out-Null
+          $nsis = Get-ChildItem -Path "desktop\src-tauri\target\release\bundle\nsis" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $msi = Get-ChildItem -Path "desktop\src-tauri\target\release\bundle\msi" -Filter "*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $nsis) { throw "NSIS .exe installer not found" }
+          Copy-Item $nsis.FullName "win-out\Evolve-Windows-Setup.exe" -Force
+          if ($msi) {
+            Copy-Item $msi.FullName "win-out\Evolve-Windows.msi" -Force
+          }
+          $ver = (Get-Content "desktop\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $meta = @{
+            version = $ver
+            exeUrl = "https://github.com/Aabanoub/bibo-platform/releases/download/latest-windows/Evolve-Windows-Setup.exe"
+            msiUrl = "https://github.com/Aabanoub/bibo-platform/releases/download/latest-windows/Evolve-Windows.msi"
+            builtAt = (Get-Date).ToUniversalTime().ToString("o")
+          } | ConvertTo-Json
+          Set-Content -Path "win-out\version.json" -Value $meta -Encoding UTF8
+          Get-ChildItem "win-out" | Format-Table Name, Length
+
+      - name: Upload Windows Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Evolve-Windows-Installers
+          path: win-out/*
+          retention-days: 90
+
+      - name: Publish to latest-windows GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (gh release view latest-windows 2>$null) {
+            gh release upload latest-windows win-out/* --clobber
+          } else {
+            gh release create latest-windows win-out/* `
+              --title "Evolve Windows Desktop App (Latest)" `
+              --notes "Download Evolve-Windows-Setup.exe (recommended) or Evolve-Windows.msi to install Evolve on Windows with Study App Blocker, Website Shield, Floating Mini Timer, and System Tray."
+          }
+        shell: pwsh
